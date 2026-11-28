@@ -141,7 +141,7 @@ class CliAgentBackend(QObject):
         if self.process.state() != QProcess.ProcessState.NotRunning:
             self._aborting = True
             self.process.terminate()
-            QTimer.singleShot(2500, lambda: self.process.kill()
+            QTimer.singleShot(2500, self.process, lambda: self.process.kill()
                               if self.process.state() != QProcess.ProcessState.NotRunning else None)
 
     def shutdown(self):

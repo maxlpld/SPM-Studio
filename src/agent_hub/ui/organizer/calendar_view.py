@@ -948,7 +948,7 @@ class CalendarWindow(QMainWindow):
         self._shortcuts()
         self.apply_theme()
         self.set_view(self.view)
-        QTimer.singleShot(0, lambda: self.grid.scroll_to_hour(self.grid.first_hour))
+        QTimer.singleShot(0, self, lambda: self.grid.scroll_to_hour(self.grid.first_hour))
 
     # ---- chrome
     def _toolbar(self):
@@ -1333,7 +1333,7 @@ QPushButton#calSeg:checked {{ background: {t('selection')}; font-weight: 600; }}
             menu.addAction(theme.dot_icon(o['color']), f"{when}   {o['title']}",
                            lambda occ=o: (self.set_date(occ['start'].date() if isinstance(occ['start'], dt.datetime)
                                                         else occ['start']), self.set_view('day'),
-                                          QTimer.singleShot(50, lambda: self.show_popup(occ, self.cursor().pos()))))
+                                          QTimer.singleShot(50, self, lambda: self.show_popup(occ, self.cursor().pos()))))
         if not found:
             menu.addAction('No event found').setEnabled(False)
         menu.exec(self.search.mapToGlobal(self.search.rect().bottomLeft()))

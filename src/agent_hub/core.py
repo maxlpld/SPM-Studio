@@ -615,7 +615,7 @@ class ChatRun(QObject):
                 b._hub_ready = True
                 if self.pending_prompt is not None:
                     message, self.pending_prompt = self.pending_prompt, None
-                    QTimer.singleShot(150, lambda m=message: b.prompt(m))
+                    QTimer.singleShot(150, b, lambda m=message: b.prompt(m))
             backend.ready.connect(ready)
         elif info['kind'] in ('claude-code', 'codex'):
             cls = _cli_class()
@@ -867,7 +867,7 @@ class ChatRun(QObject):
             self.backend.abort()
             if self.backend_info and self.backend_info['kind'] in ('claude-code', 'codex', 'ollama', 'api'):
                 return                                   # their settled signal follows
-            QTimer.singleShot(4000, lambda: self._settled() if self.busy else None)
+            QTimer.singleShot(4000, self, lambda: self._settled() if self.busy else None)
 
     def shutdown(self):
         self._drop_backend()

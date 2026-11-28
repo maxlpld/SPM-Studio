@@ -188,6 +188,7 @@ def test_classic_assistant_migration_copies_and_never_modifies(tmp_path, monkeyp
                                     {'role': 'assistant', 'content': 'Use the lattice tool.'}])
     old_files = {p: p.read_bytes() for p in aiconf.base_dir().rglob('*') if p.is_file()}
     from PySide6.QtCore import QSettings
+    QSettings('SPM Studio', 'Agent Hub').remove('detached')        # earlier tests may have set it
     main = QSettings(str(tmp_path / 'main.ini'), QSettings.Format.IniFormat)
     main.setValue('ai_dock_floating', True)
     from agent_hub import host

@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TARGET = ROOT / 'src' / 'agent_hub'
 PIN = ROOT / 'src' / 'spm_studio' / 'assistant' / 'agent_hub.pin.json'
 SKIP = ('__pycache__', '.pyc')
+TEXT = ('.py', '.ts', '.svg', '.json', '.md', '.txt')
 
 
 def tree_sha256(folder: Path) -> str:
@@ -31,7 +32,10 @@ def tree_sha256(folder: Path) -> str:
         if p.is_dir() or any(s in str(p) for s in SKIP):
             continue
         rel = p.relative_to(folder).as_posix()
-        h.update(rel.encode() + b'\0' + p.read_bytes() + b'\0')
+        data = p.read_bytes()
+        if p.suffix in TEXT:                 # a Windows checkout may turn LF into CRLF: same file, same hash
+            data = data.replace(b'\r\n', b'\n')
+        h.update(rel.encode() + b'\0' + data + b'\0')
     return h.hexdigest()
 
 

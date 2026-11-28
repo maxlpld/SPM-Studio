@@ -311,7 +311,7 @@ class HubWidget(QWidget):
         self.banner.setText('  ' + text)
         self.banner.setVisible(bool(text))
         if text:
-            QTimer.singleShot(15000, lambda: self.banner.hide())
+            QTimer.singleShot(15000, self.banner, self.banner.hide)
 
     def toggle_full_access(self):
         conf = dict(self.core.conf)
