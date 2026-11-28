@@ -1,0 +1,10 @@
+{
+ "package": "agent-hub",
+ "version": "0.3.1",
+ "contract": [
+  1,
+  1
+ ],
+ "commit": "e17a57f509f5df80796f7d111dc5644177d78636",
+ "tree_sha256": "77aa6bec6d4f816c380ac36668ec75eb63e16d95537d682cb9d50050715d2ccb"
+}
