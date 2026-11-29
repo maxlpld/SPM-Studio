@@ -495,10 +495,10 @@ class MainWindow(QMainWindow):
                                      'subtasks; tasks with a deadline appear in the calendar (own window)')
         self.todo_button.setObjectName('OpenTodoV0012')
         self.todo_button.clicked.connect(self.open_todo)
-        # v0.1.0: calendar (works without any AI connected)
+        # v0.0.21: calendar (works without any AI connected)
         self.calendar_button=tool_button('Calendar','calendar','Calendar: day, week, month and schedule views, '
                                          'reminders, .ics import / export, subscriptions (own window)')
-        self.calendar_button.setObjectName('OpenCalendarV010')
+        self.calendar_button.setObjectName('OpenCalendarV0021')
         self.calendar_button.clicked.connect(self.open_calendar)
         self.topbar.addWidget(self.latex_button)
         self.topbar.addWidget(self.slides_button)
@@ -1184,7 +1184,7 @@ class MainWindow(QMainWindow):
         if missing:raise RuntimeError('Unregistered keyboard actions: '+', '.join(sorted(missing)))
 
     def _create_ai_dock(self):
-        # v0.1.0: the AI assistant is Agent Hub (spm_studio/assistant). Nothing is imported or started until it is
+        # v0.0.21: the AI assistant is Agent Hub (spm_studio/assistant). Nothing is imported or started until it is
         # first opened; then it is a docked panel that can be detached into its own window and docked back.
         from spm_studio.assistant.controller import AssistantController
         from spm_studio.assistant.organizer import Organizer
@@ -1209,7 +1209,7 @@ class MainWindow(QMainWindow):
         self.ai_toolbar_button.setChecked(self.ai_dock.is_open())
 
     def _keep_builtin_assistant(self):
-        """v0.1.0: the assistant is built in. An older extension that adds its own assistant panel must not take
+        """v0.0.21: the assistant is built in. An older extension that adds its own assistant panel must not take
         over the Assistant button or Ctrl+Alt+A (newer extensions check ``agent_hub_builtin`` themselves)."""
         try:
             self.ai_toolbar_button.clicked.disconnect()

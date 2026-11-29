@@ -1,6 +1,6 @@
-"""To-do list & notes window (v0.0.12; v0.1.0: upgraded in place).
+"""To-do list & notes window (v0.0.12; v0.0.21: upgraded in place).
 
-From 0.1.0 the window is the upgraded to-do list (lists with colour and icon, tags, priority, deadline and start
+From 0.0.21 the window is the upgraded to-do list (lists with colour and icon, tags, priority, deadline and start
 date, repeat, subtasks, links, Today / Upcoming / Overdue / Completed, search, sort, filter, drag and drop, quick add
 in plain language, the Notes page, keep on top, done-task style, erase with a kept copy, and the assistant actions
 "do it", "plan", "write from my notes"). Tasks with a deadline appear in the calendar, linked both ways. The first

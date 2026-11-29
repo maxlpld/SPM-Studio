@@ -459,7 +459,7 @@ def test_literature_page_connects_zotero_with_one_click(qt_home, monkeypatch):
     monkeypatch.setattr(literature, 'ZOTERO_LOCAL', 'http://127.0.0.1:9/api')
     monkeypatch.setattr(literature, 'ZOTERO_CONNECTOR', 'http://127.0.0.1:9/connector/ping')
     window = QMainWindow()
-    dialog = LiteraturePage(window)                 # v0.1.0: a page of the assistant's own settings
+    dialog = LiteraturePage(window)                 # v0.0.21: a page of the assistant's own settings
     dialog.show()
     assert 'Not connected' in dialog.zotero_state.text() and not dialog.zotero_disconnect.isEnabled()
     # nothing on the computer: a clear sentence and the advanced choices open
@@ -503,7 +503,7 @@ def test_consensus_sign_in_happens_in_the_settings_window(qt_home, monkeypatch):
     from types import SimpleNamespace
     monkeypatch.setattr(literature_page, 'QDesktopServices', SimpleNamespace(openUrl=browser))
     try:
-        dialog = literature_page.LiteraturePage(QMainWindow())     # v0.1.0: in the assistant's settings
+        dialog = literature_page.LiteraturePage(QMainWindow())     # v0.0.21: in the assistant's settings
         dialog.show()
         assert 'Not connected' in dialog.consensus_state.text() and not dialog.consensus_enabled.isEnabled()
         assert dialog.consensus_signin.text() == 'Sign in to Consensus'
@@ -533,7 +533,7 @@ def test_consensus_sign_in_happens_in_the_settings_window(qt_home, monkeypatch):
 
 
 def test_chat_runs_the_lookup_the_assistant_asked_for(qt_home, monkeypatch):
-    # v0.1.0: Agent Hub hands the reply to SPM Studio's host, which runs the lookup and sends the results back
+    # v0.0.21: Agent Hub hands the reply to SPM Studio's host, which runs the lookup and sends the results back
     tmp_path, app = qt_home
     from test_v007_literature_connections import make_zotero
     from spm_studio.ai import literature

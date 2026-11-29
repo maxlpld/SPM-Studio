@@ -26,7 +26,7 @@ def build_page(dialog):
             window.refresh_document_buttons()
         except Exception:
             pass
-        # v0.1.0: the assistant reads the editors' instructions with every new message (nothing to restart)
+        # v0.0.21: the assistant reads the editors' instructions with every new message (nothing to restart)
 
     def folder_row(box_layout, title, hint, key, root_fn):
         row = QWidget()

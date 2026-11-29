@@ -1,4 +1,4 @@
-"""SPM Studio 0.1.0 — the AI assistant is Agent Hub (pinned engine in src/agent_hub), with calendar, to-do
+"""SPM Studio 0.0.21 — the AI assistant is Agent Hub (pinned engine in src/agent_hub), with calendar, to-do
 and e-mail. Calendar recurrence, .ics round trip, reminders, the to-do ↔ calendar link (no duplicates), the
 first to-do list copied once, the e-mail send rule (no bypass, also with full access and automatic modes),
 migration of the classic assistant, no AI options left in the main Settings, no start-up cost, no emoji, and a
@@ -247,7 +247,7 @@ def test_no_ai_options_left_in_the_main_settings(tmp_path, monkeypatch):
     assert not found, found
     lines = [t for t in texts if re.search(r'\bassistant\b', t, re.I) and 'AI assistant: open its settings' not in t]
     assert not [l for l in lines if 'to-do' not in l.lower() and 'assistant can read' not in l], lines
-    button = dialog.findChild(QPushButton, 'OpenAssistantSettingsV010')
+    button = dialog.findChild(QPushButton, 'OpenAssistantSettingsV0021')
     assert button is not None and button.text() == 'Open its settings'
     dialog.close()
     win.close()

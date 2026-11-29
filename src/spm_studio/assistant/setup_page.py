@@ -1,4 +1,4 @@
-"""“SPM Studio assistant & Pi setup” — a page of the Agent Hub settings (0.1.0: moved here from SPM Studio's
+"""“SPM Studio assistant & Pi setup” — a page of the Agent Hub settings (0.0.21: moved here from SPM Studio's
 main Settings). It opens the same dialogs as before, which edit the same settings, so nothing was lost or copied:
 the Pi that SPM Studio installs and manages (router, local Judge, accounts), and the classic connection choice
 (Pi, Claude Code, Codex, a direct API key) that Agent Hub also offers as models."""

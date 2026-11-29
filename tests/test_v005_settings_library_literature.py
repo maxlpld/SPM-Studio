@@ -542,7 +542,7 @@ def test_dock_close_buttons_are_large_enough_to_see(window):
     from spm_studio.shared.appearance import DOCK_CLOSE_BUTTON, DOCK_CLOSE_ICON
     assert DOCK_CLOSE_ICON >= 18 and DOCK_CLOSE_BUTTON >= 26
     window.log_dock.show()
-    window.ai_dock.show()                           # v0.1.0: the assistant (Agent Hub) panel
+    window.ai_dock.show()                           # v0.0.21: the assistant (Agent Hub) panel
     QApplication.processEvents()
     for dock in (window.log_dock, window.ai_dock.dock):
         close = dock.spm_close_button
@@ -577,7 +577,7 @@ def test_tools_list_has_no_status_glyph_and_readme_button_opens(window, monkeypa
     panel.set_run_state('idle')
     assert panel.activity.isHidden()
     assert window.logs.progress.property('role') == 'activity' and window.logs.progress.maximumWidth() >= 300
-    # v0.1.0: the assistant shows its progress in its own panel (spinner on the chat tab), no strip here
+    # v0.0.21: the assistant shows its progress in its own panel (spinner on the chat tab), no strip here
 
 
 def test_settings_window_pages_and_library_actions(window, tmp_path, monkeypatch):
@@ -587,7 +587,7 @@ def test_settings_window_pages_and_library_actions(window, tmp_path, monkeypatch
     dialog = SettingsDialog(window, 'about')
     dialog.show()
     QApplication.processEvents()
-    # v0.0.20: + appearance; v0.1.0: Literature moved to the assistant's own settings
+    # v0.0.20: + appearance; v0.0.21: Literature moved to the assistant's own settings
     assert [p[0] for p in PAGES] == ['general', 'appearance', 'library', 'documents', 'updates',
                                      'tutorials', 'beta', 'about']
     assert dialog.stack.currentIndex() == 7
@@ -617,7 +617,7 @@ def test_settings_window_pages_and_library_actions(window, tmp_path, monkeypatch
     assert window.profile_combo.findData('Multipass') >= 0          # back without restarting
     assert window.profile_combo.findData('KPFM_v7') < 0
     dialog.close()
-    # literature page (v0.1.0: in the assistant's settings) reflects the saved settings and saves them
+    # literature page (v0.0.21: in the assistant's settings) reflects the saved settings and saves them
     from spm_studio.assistant.literature_page import LiteraturePage
     page = LiteraturePage(window)
     page.consensus_enabled.setChecked(True)

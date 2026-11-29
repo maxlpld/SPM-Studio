@@ -193,7 +193,7 @@ def test_beta_activation_checks_and_installs_like_an_update(window, service, mon
 
 
 def test_simple_todo_window(window, home, monkeypatch):
-    # v0.1.0: the upgraded to-do window — empty hint, quick add, details, done, delete
+    # v0.0.21: the upgraded to-do window — empty hint, quick add, details, done, delete
     from PySide6.QtWidgets import QMessageBox
     win = window.documents.open_todo()
     win.select_view('all')
