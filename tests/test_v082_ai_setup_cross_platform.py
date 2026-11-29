@@ -4,6 +4,7 @@ Runs without Qt, network, credentials or hardware: a fake Pi CLI (Node script) a
 a fake Ollama HTTP server stand in for the real programs.
 """
 import json
+import sys
 import shutil
 import stat
 import tarfile
@@ -394,7 +395,11 @@ def test_release_tree_contains_no_secrets_or_private_state():
     pattern = re.compile(r'(sk-(?=[A-Za-z0-9_-]*\d)(?:ant-|or-v1-|proj-)?[A-Za-z0-9_-]{24,}|AIza[0-9A-Za-z_-]{30,}|ghp_[A-Za-z0-9]{30,}'
                          r'|xox[bpa]-[A-Za-z0-9-]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY)')
     hits = []
-    for p in ROOT.rglob('*'):
+    # exactly what a release archive contains (tools/release_tools.py), so a local virtual environment or build
+    # folder inside the checkout is not mistaken for released content
+    sys.path.insert(0, str(ROOT / 'tools'))
+    import release_tools
+    for p in release_tools.release_files():
         if not p.is_file() or p.suffix in ('.otf', '.png', '.ico', '.icns', '.pyc') or '.git' in p.parts:
             continue
         if p.name in ('auth.json', '.env') or p.suffix in ('.pem', '.key', '.sqlite', '.db'):
