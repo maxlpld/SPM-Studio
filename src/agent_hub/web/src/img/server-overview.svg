@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 400" width="860" height="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif">
+  <title>Agent Hub on a home server or VPS, reached through Tailscale</title>
+  <style>
+    text { stroke: none; }
+    .ov-t { fill: var(--text, #2A2723); font-size: 15px; font-weight: 600; }
+    .ov-s { fill: var(--muted, #6F6A62); font-size: 12.5px; }
+    .ov-a { fill: var(--muted, #6F6A62); font-size: 12px; }
+    .ov-box { fill: var(--surface, #FFFFFF); stroke: var(--border, #CFC8BB); stroke-width: 1.75; }
+    .ov-main { fill: var(--surface, #FFFFFF); stroke: var(--accent, #C8673A); stroke-width: 2; }
+    .ov-host { fill: none; stroke: var(--subtle, #9A948A); stroke-width: 1.75; stroke-dasharray: 2 0; }
+    .ov-net { fill: var(--selection, #F3D9C9); fill-opacity: .45; stroke: var(--accent, #C8673A); stroke-width: 1.75; stroke-dasharray: 6 5; }
+    .ov-ln { stroke: var(--muted, #6F6A62); stroke-width: 1.75; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+    .ov-ic { stroke: var(--accent, #C8673A); stroke-width: 1.75; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+    .ov-no { stroke: var(--error, #C94A3F); stroke-width: 1.75; fill: none; stroke-linecap: round; }
+    .ov-nt { fill: var(--error, #C94A3F); font-size: 12px; }
+    @media (prefers-color-scheme: dark) {
+      .ov-t { fill: var(--text, #ECE8E1); } .ov-s, .ov-a { fill: var(--muted, #A59F95); }
+      .ov-box, .ov-main { fill: var(--surface, #262523); } .ov-box { stroke: var(--border, #4A4740); }
+      .ov-net { fill: var(--selection, #4A3428); } .ov-ln { stroke: var(--muted, #A59F95); }
+    }
+  </style>
+  <defs>
+    <marker id="ov-ar" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M1 1 9 5 1 9" class="ov-ln"/>
+    </marker>
+  </defs>
+
+  <!-- clients -->
+  <rect class="ov-box" x="20" y="60" width="200" height="92" rx="12"/>
+  <g transform="translate(36 76) scale(1.25)"><rect class="ov-ic" x="5" y="5" width="14" height="10" rx="1.2"/><path class="ov-ic" d="M3 18.5h18"/></g>
+  <text class="ov-t" x="72" y="96">Your PC</text>
+  <text class="ov-s" x="36" y="130">SPM Studio or the</text>
+  <text class="ov-s" x="36" y="146">Agent Hub app</text>
+
+  <rect class="ov-box" x="20" y="232" width="200" height="92" rx="12"/>
+  <g transform="translate(36 248) scale(1.25)"><rect class="ov-ic" x="7" y="2.5" width="10" height="19" rx="2"/><path class="ov-ic" d="M11 18.5h2"/></g>
+  <text class="ov-t" x="72" y="268">Your iPhone</text>
+  <text class="ov-s" x="36" y="302">The web app on the</text>
+  <text class="ov-s" x="36" y="318">home screen</text>
+
+  <!-- tailscale -->
+  <rect class="ov-net" x="268" y="28" width="96" height="324" rx="14"/>
+  <text class="ov-t" x="316" y="186" text-anchor="middle">Tailscale</text>
+  <text class="ov-s" x="316" y="204" text-anchor="middle">private link</text>
+
+  <!-- server -->
+  <rect class="ov-host" x="412" y="28" width="236" height="324" rx="14"/>
+  <text class="ov-s" x="428" y="52">Home server or VPS</text>
+  <rect class="ov-main" x="428" y="66" width="204" height="270" rx="12"/>
+  <g transform="translate(442 80) scale(1.25)"><rect class="ov-ic" x="4" y="4" width="16" height="6.5" rx="1.5"/><rect class="ov-ic" x="4" y="13.5" width="16" height="6.5" rx="1.5"/></g>
+  <text class="ov-t" x="478" y="100">Agent Hub engine</text>
+  <rect class="ov-box" x="444" y="126" width="172" height="52" rx="9"/>
+  <text class="ov-t" x="460" y="148" style="font-size:13.5px">Agents</text>
+  <text class="ov-s" x="460" y="166">Claude Code · Codex · Pi</text>
+  <rect class="ov-box" x="444" y="188" width="172" height="52" rx="9"/>
+  <text class="ov-t" x="460" y="210" style="font-size:13.5px">Chats and approvals</text>
+  <text class="ov-s" x="460" y="228">calendar · to-do · e-mail</text>
+  <rect class="ov-box" x="444" y="250" width="172" height="52" rx="9"/>
+  <text class="ov-t" x="460" y="272" style="font-size:13.5px">Skills and repositories</text>
+  <text class="ov-s" x="460" y="290">~/github on the server</text>
+
+  <!-- cloud -->
+  <rect class="ov-box" x="696" y="140" width="148" height="104" rx="12"/>
+  <g transform="translate(710 152) scale(1.25)"><path class="ov-ic" d="M7 18.5a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.5 1.5 3.8 3.8 0 0 1-.4 7.5z"/></g>
+  <text class="ov-t" x="746" y="172">Cloud AIs</text>
+  <text class="ov-s" x="710" y="206">your Claude, ChatGPT</text>
+  <text class="ov-s" x="710" y="222">and Pi accounts</text>
+
+  <!-- arrows: one line each -->
+  <path class="ov-ln" d="M220 106 H428" marker-start="url(#ov-ar)" marker-end="url(#ov-ar)"/>
+  <text class="ov-a" x="324" y="98" text-anchor="middle">messages, files, approvals</text>
+  <path class="ov-ln" d="M220 278 H428" marker-start="url(#ov-ar)" marker-end="url(#ov-ar)"/>
+  <text class="ov-a" x="324" y="270" text-anchor="middle">chats, approvals, alerts</text>
+  <path class="ov-ln" d="M632 192 H696" marker-end="url(#ov-ar)"/>
+  <text class="ov-a" x="638" y="182">prompts</text>
+
+  <!-- nothing public -->
+  <path class="ov-no" d="M316 368 v18"/>
+  <text class="ov-nt" x="316" y="396" text-anchor="middle">no port open to the internet</text>
+</svg>

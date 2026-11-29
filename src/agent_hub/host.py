@@ -160,8 +160,25 @@ class Host:
 _current: Host = Host()
 
 
+class IncompatibleHost(RuntimeError):
+    """The host was written for another major version of the contract."""
+
+
+def check_host(host: Host) -> str:
+    """'' when Agent Hub can serve this host; otherwise a sentence for the user. A host may declare the contract
+    it was written for (``contract = (1, 1)``); minor versions only add optional methods, a major version breaks."""
+    wanted = tuple(getattr(host, 'contract', CONTRACT[:1] + (0,)))
+    if wanted[:1] != CONTRACT[:1] or wanted > CONTRACT:
+        return (f'{getattr(host, "label", "This application")} needs Agent Hub host contract {".".join(map(str, wanted))}, '
+                f'but this Agent Hub provides {".".join(map(str, CONTRACT))}. Update the application or Agent Hub.')
+    return ''
+
+
 def set_host(host: Host) -> Host:
     global _current
+    problem = check_host(host)
+    if problem:
+        raise IncompatibleHost(problem)
     _current = host
     return host
 

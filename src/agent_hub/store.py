@@ -243,7 +243,7 @@ class Store:
         chat = self.get_chat(chat_id)
         if chat is None:
             raise KeyError(chat_id)
-        for key in ('mode', 'links', 'spec', 'draft', 'backend', 'budget'):
+        for key in ('mode', 'links', 'spec', 'draft', 'backend', 'budget', 'worktree'):
             if key in fields:
                 chat[key] = fields[key]
         self.save_chat(chat)

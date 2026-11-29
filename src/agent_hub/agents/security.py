@@ -41,6 +41,7 @@ def redact(value:str) -> str:
 class CredentialStore:
     """Use a real OS keyring if present; otherwise credentials exist only in RAM."""
     _volatile={}
+    vault=None      # engine.vault.Vault on a headless server without keyring (encrypted file, owner only)
 
     def __init__(self):
         self.keyring=None
@@ -63,6 +64,9 @@ class CredentialStore:
                 self.keyring.set_password('spm-studio-ai',provider,value)
                 return 'Stored in OS keyring'
             except Exception:pass
+        if self.vault is not None:
+            self.vault.set('spm-studio-ai',provider,value)
+            return 'Stored in the encrypted server file'
         self._volatile[key]=value
         return 'Session-only (no secure keyring available)'
 
@@ -76,10 +80,15 @@ class CredentialStore:
                 value=self.keyring.get_password('spm-studio-ai',provider)
                 if value:return value
             except Exception:pass
+        if self.vault is not None:
+            value=self.vault.get('spm-studio-ai',provider)
+            if value:return value
         return os.getenv(names.get(provider,''),'') if provider in names else ''
 
     def clear(self,provider:str):
         self._volatile.pop('spm-studio-ai:'+provider,None)
+        if self.vault is not None:
+            self.vault.delete('spm-studio-ai',provider)
         if self.keyring is not None:
             try:self.keyring.delete_password('spm-studio-ai',provider)
             except Exception:pass

@@ -1,0 +1,774 @@
+"""Routes of ``/api/v1`` (documented in docs/API.md). Every route runs engine changes on the engine loop."""
+from __future__ import annotations
+
+import base64
+import datetime as dt
+import json
+import re
+import threading
+import time
+from pathlib import Path
+
+from .. import __version__
+from . import API_VERSION
+from .server import ApiError, dumps
+
+
+class Route:
+    def __init__(self, method, pattern, fn, public=False, local=False):
+        self.method = method
+        self.regex = re.compile('^' + re.sub(r'\{(\w+)\}', r'(?P<\1>[^/]+)', pattern) + '$')
+        self.fn = fn
+        self.public = public
+        self.local = local
+
+
+class Api:
+    def __init__(self, server):
+        self.server = server
+        self.engine = server.engine
+        self.routes: list[Route] = []
+        r = self.add
+        # ---- engine, pairing, devices
+        r('GET', '/api/v1/hello', self.hello, public=True)
+        r('POST', '/api/v1/pair', self.pair, public=True)
+        r('GET', '/api/v1/state', self.state)
+        r('GET', '/api/v1/events', self.events_since)
+        r('GET', '/api/v1/me', lambda q: q.device)
+        r('GET', '/api/v1/devices', lambda q: {'devices': self.server.devices.list()})
+        r('POST', '/api/v1/devices/pairing', self.new_pairing, local=True)
+        r('PATCH', '/api/v1/devices/{id}', self.rename_device, local=True)
+        r('DELETE', '/api/v1/devices/{id}', self.revoke_device, local=True)
+        # ---- projects and chats
+        r('GET', '/api/v1/projects', lambda q: {'projects': self.call(self.engine.store.projects)})
+        r('POST', '/api/v1/projects', self.add_project)
+        r('PATCH', '/api/v1/projects/{id}', self.update_project)
+        r('DELETE', '/api/v1/projects/{id}', self.delete_project)
+        r('GET', '/api/v1/chats', self.list_chats)
+        r('POST', '/api/v1/chats', self.new_chat)
+        r('GET', '/api/v1/chats/{id}', self.get_chat)
+        r('PATCH', '/api/v1/chats/{id}', self.update_chat)
+        r('DELETE', '/api/v1/chats/{id}', self.delete_chat)
+        r('POST', '/api/v1/chats/{id}/send', self.send)
+        r('POST', '/api/v1/chats/{id}/stop', lambda q: self.run_action(q, 'stop'))
+        r('POST', '/api/v1/chats/{id}/regenerate', lambda q: self.run_action(q, 'regenerate'))
+        r('POST', '/api/v1/chats/{id}/resume', lambda q: self.run_action(q, 'resume'))
+        r('POST', '/api/v1/chats/{id}/edit-last', self.edit_last)
+        r('POST', '/api/v1/chats/{id}/final-prompt', self.final_prompt)
+        r('POST', '/api/v1/chats/{id}/execute', self.execute)
+        r('POST', '/api/v1/chats/{id}/approval', self.approval)
+        r('POST', '/api/v1/chats/{id}/route', self.route_answer)
+        r('POST', '/api/v1/chats/{id}/budget', self.budget_answer)
+        r('POST', '/api/v1/chats/{id}/tool', self.tool_answer)
+        r('POST', '/api/v1/chats/{id}/move', self.move_chat)
+        r('GET', '/api/v1/chats/{id}/worktree', lambda q: self.call(self.engine.worktrees.info, q.params['id']))
+        r('POST', '/api/v1/chats/{id}/worktree/{action}', self.worktree_action)
+        r('GET', '/api/v1/worktrees', lambda q: {'worktrees': self.call(self.engine.worktrees.all)})
+        # ---- models, usage, settings, providers
+        r('GET', '/api/v1/backends', self.backends)
+        r('POST', '/api/v1/backends/refresh', self.refresh_backends)
+        r('GET', '/api/v1/usage', self.usage)
+        r('GET', '/api/v1/settings', lambda q: self.call(lambda: dict(self.engine.conf)))
+        r('PUT', '/api/v1/settings', self.put_settings)
+        r('GET', '/api/v1/providers', self.providers)
+        r('POST', '/api/v1/providers', self.add_provider)
+        r('DELETE', '/api/v1/providers/{id}', self.remove_provider)
+        # ---- skills and tool servers
+        r('GET', '/api/v1/skills', self.skills)
+        r('POST', '/api/v1/skills/prepare', self.skill_prepare)
+        r('POST', '/api/v1/skills/approve', self.skill_approve)
+        r('POST', '/api/v1/skills/reject', self.skill_reject)
+        r('PATCH', '/api/v1/skills/{name}', self.skill_toggle)
+        r('DELETE', '/api/v1/skills/{name}', self.skill_remove)
+        r('POST', '/api/v1/skills/{name}/update', self.skill_update)
+        # ---- calendar, to-do, e-mail
+        r('GET', '/api/v1/calendar/calendars', lambda q: {'calendars': self.org_call(
+            lambda o: o.calendar.calendars())})
+        r('POST', '/api/v1/calendar/calendars', self.calendar_add)
+        r('PATCH', '/api/v1/calendar/calendars/{id}', self.calendar_change)
+        r('POST', '/api/v1/calendar/subscriptions', self.calendar_subscribe)
+        r('GET', '/api/v1/calendar/events', self.calendar_events)
+        r('POST', '/api/v1/calendar/events', self.calendar_create)
+        r('PATCH', '/api/v1/calendar/events/{id}', self.calendar_update)
+        r('DELETE', '/api/v1/calendar/events/{id}', self.calendar_delete)
+        r('GET', '/api/v1/calendar/search', lambda q: {'events': self.org_call(
+            lambda o: o.calendar.search(q.q('q')))})
+        r('GET', '/api/v1/calendar/ics', self.calendar_ics)
+        r('POST', '/api/v1/calendar/ics', self.calendar_import)
+        r('GET', '/api/v1/todo/lists', self.todo_lists)
+        r('POST', '/api/v1/todo/lists', self.todo_add_list)
+        r('GET', '/api/v1/todo/tasks', self.todo_tasks)
+        r('POST', '/api/v1/todo/tasks', self.todo_create)
+        r('POST', '/api/v1/todo/quick', self.todo_quick)
+        r('PATCH', '/api/v1/todo/tasks/{id}', self.todo_update)
+        r('DELETE', '/api/v1/todo/tasks/{id}', self.todo_delete)
+        r('GET', '/api/v1/mail/accounts', lambda q: {'accounts': self.org_call(
+            lambda o: [self._account(a) for a in o.mail.accounts()])})
+        r('GET', '/api/v1/mail/messages', self.mail_messages)
+        r('GET', '/api/v1/outbox', lambda q: {'items': self.org_call(lambda o: o.mail.outbox.items())})
+        r('POST', '/api/v1/outbox/{id}/send', self.outbox_send)
+        r('PATCH', '/api/v1/outbox/{id}', self.outbox_edit)
+        r('DELETE', '/api/v1/outbox/{id}', self.outbox_discard)
+        r('GET', '/api/v1/reminders/summary', lambda q: getattr(getattr(self.engine, 'ticker', None), 'summary', {}))
+        # ---- notifications, voice
+        r('GET', '/api/v1/push/key', self.push_key)
+        r('POST', '/api/v1/push/subscribe', self.push_subscribe)
+        r('DELETE', '/api/v1/push/subscribe', self.push_unsubscribe)
+        r('POST', '/api/v1/push/test', self.push_test)
+        r('POST', '/api/v1/voice/transcribe', self.transcribe)
+        r('GET', '/api/v1/voice/status', self.voice_status)
+        # ---- moving a setup, profiles, diagnostics, service
+        r('GET', '/api/v1/export', self.export_setup)
+        r('POST', '/api/v1/import', self.import_setup, local=True)
+        r('GET', '/api/v1/profile', self.export_profile)
+        r('POST', '/api/v1/profile', self.import_profile)
+        r('GET', '/api/v1/diagnose', self.diagnose)
+        r('GET', '/api/v1/service', self.service_status)
+        r('POST', '/api/v1/service', self.service_set, local=True)
+
+    def add(self, method, pattern, fn, public=False, local=False):
+        self.routes.append(Route(method, pattern, fn, public, local))
+
+    def match(self, method, path):
+        for route in self.routes:
+            if route.method == method:
+                m = route.regex.match(path)
+                if m:
+                    return route, m.groupdict()
+        return None, {}
+
+    def call(self, fn, *args, timeout=30.0):
+        return self.engine.call(fn, *args, timeout=timeout)
+
+    def org_call(self, fn):
+        return self.call(lambda: fn(self.engine.organizer))
+
+    def chat_or_404(self, chat_id: str) -> dict:
+        chat = self.engine.store.get_chat(chat_id)
+        if chat is None:
+            raise KeyError('no such chat')
+        return chat
+
+    # ====================================================================== engine
+    def hello(self, q):
+        return {'name': 'Agent Hub', 'version': __version__, 'api': API_VERSION, 'epoch': self.engine.events.epoch,
+                'contract': list(__import__('agent_hub.host', fromlist=['CONTRACT']).CONTRACT),
+                'pairing_required': True, 'push': self.server.push is not None}
+
+    def pair(self, q):
+        token = self.server.devices.pair(str(q.get('code', '')), str(q.get('name', '')), q.client)
+        if token is None:
+            raise ApiError(403, 'wrong or expired pairing code')
+        device = self.server.devices.verify(token)
+        self.engine.events.publish('devices.changed')
+        return {'token': token, 'device': device}
+
+    def new_pairing(self, q):
+        code = self.server.devices.new_code(str(q.get('name', '')))
+        base = str(q.get('base') or (('https://' + self.engine.conf['serve_hosts'][0]) if self.engine.conf.get(
+            'serve_hosts') else self.server.url)).rstrip('/')
+        link = f'{base}/#pair={code["code"]}'
+        from .devices import qr_svg
+        return dict(code, link=link, qr=qr_svg(link))
+
+    def rename_device(self, q):
+        if not self.server.devices.rename(q.params['id'], str(q.get('name', ''))):
+            raise KeyError('no such device')
+        return {'devices': self.server.devices.list()}
+
+    def revoke_device(self, q):
+        if not self.server.devices.revoke(q.params['id']):
+            raise KeyError('no such device')
+        if self.server.push is not None:
+            self.server.push.unsubscribe(device=q.params['id'])
+        self.engine.events.publish('devices.changed')
+        return {'devices': self.server.devices.list()}
+
+    def state(self, q):
+        snap = self.call(self.engine.snapshot)
+        snap.update(version=__version__, mode=self.engine.conf.get('mode', ''),
+                    interrupted=[c for c, r in snap['runs'].items() if r['state'] == 'interrupted'])
+        return snap
+
+    def events_since(self, q):
+        """Long-poll fallback of the WebSocket: events after ``since`` (waits up to 25 s)."""
+        since = int(q.q('since', '0') or 0)
+        if q.q('epoch') and q.q('epoch') != self.engine.events.epoch:
+            return {'resync': True, 'epoch': self.engine.events.epoch, 'seq': self.engine.events.seq, 'events': []}
+        events, complete = self.engine.events.since(since)
+        if not events and complete:
+            events = self.engine.events.wait(since, float(q.q('wait', '25') or 25))
+        return {'resync': not complete, 'epoch': self.engine.events.epoch, 'seq': self.engine.events.seq,
+                'events': events}
+
+    def stream(self, ws, device, since: int, epoch: str):
+        events = self.engine.events
+        resync = bool(epoch and epoch != events.epoch)
+        backlog, complete = ([], True) if resync else events.since(since)
+        resync = resync or not complete
+        seq = events.seq if resync else since
+        ws.send(json.dumps({'type': 'hello', 'epoch': events.epoch, 'seq': events.seq, 'resync': resync,
+                            'device': device}))
+        if not resync:
+            for e in backlog:
+                ws.send(dumps(e).decode('utf8'))
+                seq = e['seq']
+
+        def reader():
+            while not ws.closed:
+                if ws.receive(timeout=None) is None:
+                    break
+        threading.Thread(target=reader, daemon=True).start()
+        last_ping = time.time()
+        while not ws.closed:
+            batch = events.wait(seq, 15)
+            for e in batch:
+                if not ws.send(dumps(e).decode('utf8')):
+                    return
+                seq = e['seq']
+            if time.time() - last_ping > 20:
+                last_ping = time.time()
+                if not ws.ping():
+                    return
+            if device.get('id') not in {d['id'] for d in self.server.devices.list()}:
+                ws.close(4401)                     # a revoked device loses its open streams
+                return
+
+    # ====================================================================== projects / chats
+    def add_project(self, q):
+        name = str(q.get('name', '')).strip()
+        if not name:
+            raise ValueError('a project needs a name')
+        p = self.call(self.engine.store.add_project, name, str(q.get('instructions', '')), str(q.get('folder', '')))
+        self.engine.chats_changed()
+        return p
+
+    def update_project(self, q):
+        fields = {k: v for k, v in (q.body or {}).items() if k in ('name', 'instructions', 'folder', 'color', 'icon',
+                                                                   'pinned', 'archived', 'order')}
+        p = self.call(lambda: self.engine.store.update_project(q.params['id'], **fields))
+        self.engine.chats_changed()
+        return p
+
+    def delete_project(self, q):
+        n = self.call(self.engine.store.delete_project, q.params['id'], bool(q.get('delete_chats', False)))
+        self.engine.chats_changed()
+        return {'chats_deleted': n}
+
+    def list_chats(self, q):
+        archived = {'1': True, 'true': True, 'all': None}.get(q.q('archived'), False)
+        project = q.q('project') or None
+        chats = self.call(lambda: self.engine.store.chats(project=project, query=q.q('q'), archived=archived))
+        runs = self.call(lambda: {c: r.state for c, r in self.engine.runs.items()})
+        return {'chats': [dict(c, state=runs.get(c['id'], 'idle')) for c in chats]}
+
+    def new_chat(self, q):
+        def make():
+            chat = self.engine.store.new_chat(project=str(q.get('project', '')), backend=str(q.get('backend', 'auto')),
+                                              title=str(q.get('title', '')))
+            if q.get('mode') == 'brainstorm':
+                self.engine.store.set_meta(chat['id'], mode='brainstorm')
+            self.engine.chats_changed(chat['id'])
+            return self.engine.store.get_chat(chat['id'])
+        return self.call(make)
+
+    def get_chat(self, q):
+        def get():
+            chat = self.chat_or_404(q.params['id'])
+            run = self.engine.runs.get(chat['id'])
+            return dict(chat, run=run.snapshot() if run else None)
+        return self.call(get)
+
+    def update_chat(self, q):
+        cid = q.params['id']
+
+        def update():
+            self.chat_or_404(cid)
+            body = q.body or {}
+            if 'title' in body:
+                self.engine.store.rename_chat(cid, str(body['title']))
+            if 'project' in body:
+                self.engine.store.move_chat(cid, str(body['project']))
+            for flag in ('pinned', 'archived'):
+                if flag in body:
+                    self.engine.store.set_flag(cid, flag, bool(body[flag]))
+            meta = {k: body[k] for k in ('backend', 'mode', 'budget') if k in body}
+            if meta:
+                self.engine.store.set_meta(cid, **meta)
+            self.engine.chats_changed(cid)
+            return self.engine.store.get_chat(cid)
+        return self.call(update)
+
+    def delete_chat(self, q):
+        cid = q.params['id']
+
+        def delete():
+            run = self.engine.runs.get(cid)
+            if run is not None and (run.busy or run.state == 'queued'):
+                raise RuntimeError('stop the chat first')
+            if run is not None:
+                run.shutdown()
+                self.engine.runs.pop(cid, None)
+            self.engine.store.delete_chat(cid)
+            self.engine.chats_changed(cid)
+        self.call(delete)
+        return {'deleted': cid}
+
+    def send(self, q):
+        cid = q.params['id']
+        text = str(q.get('text', '')).strip()
+        attachments = q.get('attachments') or []
+        parts = []
+        for a in attachments[:10]:
+            if isinstance(a, dict) and a.get('text'):
+                parts.append(f"[Attached file: {str(a.get('name', 'file'))[:120]}]\n{str(a['text'])[:200000]}")
+        if parts:
+            text = (text + '\n\n' if text else '') + '\n\n'.join(parts)
+        if not text:
+            raise ValueError('empty message')
+
+        def go():
+            chat = self.chat_or_404(cid)
+            backend = str(q.get('backend') or chat.get('backend') or 'auto')
+            if q.get('backend'):
+                self.engine.store.set_meta(cid, backend=backend)
+            run = self.engine.run_for(cid)
+            if run.state == 'interrupted':
+                run.set_state('idle')
+            if not run.send(text, backend):
+                raise RuntimeError('this chat is busy: wait for the reply or stop it')
+            return run.snapshot()
+        return self.call(go)
+
+    def run_action(self, q, action):
+        cid = q.params['id']
+
+        def go():
+            self.chat_or_404(cid)
+            run = self.engine.run_for(cid)
+            result = getattr(run, action)()
+            return dict(run.snapshot(), result=result)
+        return self.call(go)
+
+    def edit_last(self, q):
+        cid = q.params['id']
+
+        def go():
+            run = self.engine.run_for(cid)
+            if run.busy:
+                raise RuntimeError('stop the chat first')
+            text = self.engine.store.edit_last_user(cid)
+            self.engine.chats_changed(cid)
+            return {'text': text}
+        return self.call(go)
+
+    def final_prompt(self, q):
+        cid = q.params['id']
+        return self.call(lambda: self.engine.generate_final_prompt(cid).snapshot())
+
+    def execute(self, q):
+        prompt = str(q.get('prompt', '')).strip()
+        if not prompt:
+            raise ValueError('no prompt')
+        return self.call(lambda: self.engine.start_execution(q.params['id'], prompt, str(q.get('backend', 'auto'))))
+
+    def approval(self, q):
+        cid = q.params['id']
+
+        def go():
+            run = self.engine.runs.get(cid)
+            if run is None or not run.answer_approval(str(q.get('choice', '')), str(q.get('card', '')),
+                                                      (q.device or {}).get('name', '')):
+                raise RuntimeError('this approval is no longer waiting (already answered on another device?)')
+            return run.snapshot()
+        return self.call(go)
+
+    def route_answer(self, q):
+        return self._card_answer(q, lambda run: run.resume_after_route(str(q.get('choice', '')), str(q.get('card', ''))))
+
+    def budget_answer(self, q):
+        return self._card_answer(q, lambda run: run.answer_budget(str(q.get('choice', '')), str(q.get('card', ''))))
+
+    def tool_answer(self, q):
+        return self._card_answer(q, lambda run: run.answer_tool(str(q.get('card', '')), bool(q.get('allow'))))
+
+    def _card_answer(self, q, fn):
+        cid = q.params['id']
+
+        def go():
+            run = self.engine.runs.get(cid)
+            if run is None or not fn(run):
+                raise RuntimeError('this card is no longer waiting')
+            return run.snapshot()
+        return self.call(go)
+
+    def move_chat(self, q):
+        cid, project = q.params['id'], str(q.get('project', ''))
+
+        def go():
+            self.engine.store.move_chat(cid, project)
+            self.engine.chats_changed(cid)
+            return self.engine.store.get_chat(cid)
+        return self.call(go)
+
+    def worktree_action(self, q):
+        cid, action = q.params['id'], q.params['action']
+        wt = self.engine.worktrees
+        fn = {'review': wt.review, 'merge': wt.merge, 'pr': wt.open_pr, 'keep': wt.keep_working,
+              'discard': wt.discard, 'venv': wt.ensure_venv}.get(action)
+        if fn is None:
+            raise KeyError('unknown worktree action')
+        if action == 'review':                      # CI can take long: off the engine loop
+            return fn(cid)
+        return self.call(fn, cid, timeout=600)
+
+    # ====================================================================== models, usage, settings
+    def backends(self, q):
+        return {'backends': self.call(lambda: [{k: v for k, v in b.items() if k not in ('env', 'connection')}
+                                               for b in self.engine.backends])}
+
+    def refresh_backends(self, q):
+        self.call(self.engine.refresh_backends, timeout=60)
+        return self.backends(q)
+
+    def usage(self, q):
+        from ..limits import human_reset
+
+        def get():
+            rows = self.engine.ledger.summary()
+            groups = sorted({b['group'] for b in self.engine.backends} | {r['group'] for r in rows})
+            limits = {}
+            for g in groups:
+                keys = [g] if g != 'api' else ['api:' + str(b.get('provider', '')) for b in self.engine.backends
+                                               if b['group'] == 'api']
+                for k in keys:
+                    entry = self.engine.limits.get(k)
+                    if entry:
+                        for w in entry.get('windows', {}).values():
+                            w['resets_in'] = human_reset(w.get('resets_at'))
+                    limits[k] = entry            # None: the provider reported nothing ("limit n/a")
+            return {'usage': rows, 'limits': limits}
+        return self.call(get)
+
+    SECRET_KEYS = re.compile(r'(?i)(key|token|secret|password)')
+
+    def put_settings(self, q):
+        body = {k: v for k, v in (q.body or {}).items() if not self.SECRET_KEYS.search(k) or k in (
+            'listen_everywhere_acknowledged',)}
+        if (body.get('listen_everywhere') and not body.get('listen_everywhere_acknowledged')):
+            raise ValueError('listening on every network interface needs the acknowledged warning')
+        return self.call(lambda: self.engine.save_settings(dict(self.engine.conf, **body)))
+
+    def providers(self, q):
+        from .. import settings_store as ss
+        conf = ss.load_ai()
+        return {'catalog': {k: {kk: vv for kk, vv in v.items() if kk != 'key'} for k, v in ss.PROVIDERS.items()},
+                'connections': [dict(c, has_key=bool(ss.api_key(c))) for c in conf.get('connections', [])]}
+
+    def add_provider(self, q):
+        from .. import settings_store as ss
+        conn = ss.add_connection(str(q.get('provider', '')), str(q.get('label', '')), str(q.get('model', '')),
+                                 str(q.get('base', '')), str(q.get('api_key', '')))
+        self.call(self.engine.refresh_backends, timeout=60)
+        return dict(conn, has_key=bool(ss.api_key(conn)))
+
+    def remove_provider(self, q):
+        from .. import settings_store as ss
+        ss.remove_connection(q.params['id'])
+        self.call(self.engine.refresh_backends, timeout=60)
+        return {'removed': q.params['id']}
+
+    # ====================================================================== skills
+    def skills(self, q):
+        lib = self.engine.skills
+        return {'skills': lib.list(), 'pending': [{k: v for k, v in c.items() if k != 'folder'}
+                                                  for c in lib.pending.values()],
+                'targets': {k: str(v) for k, v in lib.targets().items()},
+                'mcp_servers': self.engine.conf.get('mcp_servers', [])}
+
+    def skill_prepare(self, q):
+        data = None
+        source = q.get('source', '') if isinstance(q.body, dict) and '_raw' not in q.body else q.q('name', 'upload')
+        if isinstance(q.body, dict) and '_raw' in q.body:
+            data = q.body['_raw']
+        elif q.get('data'):
+            data = base64.b64decode(str(q.get('data')))
+        if not source and data is None:
+            raise ValueError('give a folder, a .zip / .skill file or a GitHub URL')
+        return self.engine.skills.prepare(source, data)
+
+    def skill_approve(self, q):
+        return self.engine.skills.approve(str(q.get('id', '')), str(q.get('hash', '')))
+
+    def skill_reject(self, q):
+        return {'rejected': self.engine.skills.reject(str(q.get('id', '')))}
+
+    def skill_toggle(self, q):
+        self.engine.skills.set_enabled(q.params['name'], bool(q.get('enabled')))
+        return {'skills': self.engine.skills.list()}
+
+    def skill_remove(self, q):
+        self.engine.skills.uninstall(q.params['name'])
+        return {'skills': self.engine.skills.list()}
+
+    def skill_update(self, q):
+        card = self.engine.skills.check_update(q.params['name'])
+        return card or {'up_to_date': True}
+
+    # ====================================================================== organizer
+    def calendar_add(self, q):
+        cal = self.org_call(lambda o: o.calendar.add_calendar(str(q.get('name', 'Calendar')), str(q.get('color', ''))))
+        self.engine.events.publish('organizer.changed', kind='calendar')
+        return cal
+
+    def calendar_change(self, q):
+        fields = {k: v for k, v in (q.body or {}).items() if k in ('name', 'color', 'visible', 'order')}
+        cal = self.org_call(lambda o: o.calendar.update_calendar(q.params['id'], **fields))
+        self.engine.events.publish('organizer.changed', kind='calendar')
+        return cal
+
+    def calendar_subscribe(self, q):
+        from ..organizer import sync
+        url = str(q.get('url', '')).strip()
+        if not url:
+            raise ValueError('give the address of the calendar')
+        cal = sync.subscribe(self.engine.organizer.calendar, url, str(q.get('name', '')))   # network: off the loop
+        self.engine.events.publish('organizer.changed', kind='calendar')
+        return cal
+
+    def calendar_events(self, q):
+        start = q.q('start') or dt.date.today().isoformat()
+        end = q.q('end') or (dt.date.fromisoformat(start[:10]) + dt.timedelta(days=7)).isoformat()
+        return {'events': self.org_call(lambda o: o.calendar.occurrences(start, end))}
+
+    def calendar_create(self, q):
+        fields = dict(q.body or {})
+        event = self.org_call(lambda o: o.create_event(fields, created_by='user'))
+        self.engine.events.publish('organizer.changed', kind='calendar')
+        return event
+
+    def calendar_update(self, q):
+        fields = dict(q.body or {})
+        instance = fields.pop('instance', '')
+        scope = fields.pop('scope', 'all')
+        uid = q.params['id']
+
+        def go(o):
+            if instance and scope == 'this':
+                return o.calendar.update_occurrence(uid, instance, **fields)
+            if instance and scope == 'following':
+                return o.calendar.split_series(uid, instance, **fields)
+            return o.update_event(uid, **fields)
+        event = self.org_call(go)
+        self.engine.events.publish('organizer.changed', kind='calendar')
+        return event
+
+    def calendar_delete(self, q):
+        uid, instance, scope = q.params['id'], q.q('instance'), q.q('scope', 'all')
+
+        def go(o):
+            if instance and scope == 'this':
+                return o.calendar.delete_occurrence(uid, instance)
+            return o.delete_event(uid)
+        self.org_call(go)
+        self.engine.events.publish('organizer.changed', kind='calendar')
+        return {'deleted': uid}
+
+    def calendar_ics(self, q):
+        text = self.org_call(lambda o: o.calendar.export_ics([q.q('calendar')] if q.q('calendar') else None))
+        return 200, text.encode('utf8'), 'text/calendar; charset=utf-8'
+
+    def calendar_import(self, q):
+        text = q.body['_raw'].decode('utf8', 'replace') if isinstance(q.body, dict) and '_raw' in q.body else \
+            str(q.get('text', ''))
+        result = self.org_call(lambda o: o.calendar.import_ics(text, name=q.q('name', 'Imported')))
+        self.engine.events.publish('organizer.changed', kind='calendar')
+        return result
+
+    def todo_lists(self, q):
+        return self.org_call(lambda o: {'lists': o.todo.lists(), 'counts': o.todo.counts(), 'tags': o.todo.tags()})
+
+    def todo_add_list(self, q):
+        lst = self.org_call(lambda o: o.todo.add_list(str(q.get('name', 'List')), str(q.get('color', '')),
+                                                      str(q.get('icon', 'list'))))
+        self.engine.events.publish('organizer.changed', kind='todo')
+        return lst
+
+    def todo_tasks(self, q):
+        view = q.q('view', 'open')
+        list_id = view[5:] if view.startswith('list:') else ''
+        name = 'all' if list_id else view
+        return {'tasks': self.org_call(lambda o: o.todo.view(name, query=q.q('q'), tag=q.q('tag'),
+                                                             sort=q.q('sort', 'manual'), list_id=list_id))}
+
+    def todo_create(self, q):
+        task = self.org_call(lambda o: o.add_task(dict(q.body or {}), created_by='user'))
+        self.engine.events.publish('organizer.changed', kind='todo')
+        return task
+
+    def todo_quick(self, q):
+        from ..organizer.todo import parse_quick
+        fields = parse_quick(str(q.get('text', '')))
+        if q.get('list'):
+            fields['list'] = str(q.get('list'))
+
+        def add(o):
+            name = fields.pop('list_name', '')
+            found = o.todo.list_by_name(name) if name else None
+            if found:
+                fields['list'] = found['id']
+            return o.add_task(fields, created_by='user')
+        task = self.org_call(add)
+        self.engine.events.publish('organizer.changed', kind='todo')
+        return task
+
+    def todo_update(self, q):
+        tid = q.params['id']
+        fields = dict(q.body or {})
+
+        def go(o):
+            if 'done' in fields and len(fields) == 1:
+                return o.complete_task(tid, bool(fields['done']))
+            if 'subtask' in fields:
+                return o.todo.toggle_subtask(tid, str(fields['subtask']), bool(fields.get('subtask_done')))
+            return o.update_task(tid, **fields)
+        task = self.org_call(go)
+        self.engine.events.publish('organizer.changed', kind='todo')
+        return task
+
+    def todo_delete(self, q):
+        self.org_call(lambda o: o.delete_task(q.params['id']))
+        self.engine.events.publish('organizer.changed', kind='todo')
+        return {'deleted': q.params['id']}
+
+    @staticmethod
+    def _account(a: dict) -> dict:
+        return {k: v for k, v in a.items() if not re.search(r'(?i)password|secret|token', k)}
+
+    def mail_messages(self, q):
+        account, folder = q.q('account'), q.q('folder', 'INBOX')
+        org = self.engine.organizer
+        if q.q('cached', '1') == '1' or not account:
+            return {'messages': org.mail.cached(account, q.q('q'), int(q.q('limit', '50') or 50))}
+        client = org.mail.client(account)                     # network: off the engine loop
+        msgs = client.search(q.q('q'), folder) if q.q('q') else client.recent(folder, days=int(q.q('days', '7') or 7))
+        org.mail.remember(msgs)
+        return {'messages': msgs}
+
+    def outbox_send(self, q):
+        """The user pressed Send on the card that showed this exact message (digest)."""
+        item_id, digest = q.params['id'], str(q.get('digest', ''))
+        outbox = self.engine.organizer.mail.outbox
+        ticket = outbox.approve(item_id, digest)               # raises unless the shown digest matches
+        result = outbox.execute(ticket)
+        self.engine.events.publish('organizer.changed', kind='mail')
+        self.engine.events.publish('outbox.sent', id=item_id, device=(q.device or {}).get('name', ''))
+        return result
+
+    def outbox_edit(self, q):
+        fields = {k: v for k, v in (q.body or {}).items() if k in ('to', 'cc', 'bcc', 'subject', 'body', 'account')}
+        item = self.org_call(lambda o: o.mail.outbox.edit(q.params['id'], **fields))
+        self.engine.events.publish('organizer.changed', kind='mail')
+        return item
+
+    def outbox_discard(self, q):
+        item = self.org_call(lambda o: o.mail.outbox.discard(q.params['id']))
+        self.engine.events.publish('organizer.changed', kind='mail')
+        return item
+
+    # ====================================================================== push, voice
+    def push_key(self, q):
+        if self.server.push is None:
+            return {'available': False, 'reason': 'install the "cryptography" package on the engine'}
+        return {'available': True, 'key': self.server.push.public_key()}
+
+    def push_subscribe(self, q):
+        if self.server.push is None:
+            raise RuntimeError('web push is not available on this engine')
+        return self.server.push.subscribe(q.device['id'], q.get('subscription') or {}, q.get('kinds'))
+
+    def push_unsubscribe(self, q):
+        if self.server.push is None:
+            return {'removed': 0}
+        return {'removed': self.server.push.unsubscribe(device=q.device['id'])}
+
+    def push_test(self, q):
+        if self.server.push is None:
+            raise RuntimeError('web push is not available on this engine')
+        return {'accepted': self.server.push.send('approval', 'Agent Hub', 'Test notification', {})}
+
+    def voice_status(self, q):
+        from ..voice import speech
+        lang = self.engine.conf.get('voice_language', 'en')
+        return {'vosk': speech.vosk_installed(), 'model': speech.model_available(lang), 'language': lang,
+                'cloud': bool(self.engine.conf.get('voice_cloud_consent'))}
+
+    def transcribe(self, q):
+        """Audio recorded by a browser microphone: 16 kHz mono 16-bit PCM (``application/octet-stream``) or WAV."""
+        from ..voice import speech
+        raw = q.body.get('_raw') if isinstance(q.body, dict) else None
+        if not raw:
+            raise ValueError('no audio')
+        if raw[:4] == b'RIFF':
+            import io
+            import wave
+            with wave.open(io.BytesIO(raw)) as w:
+                if w.getsampwidth() != 2 or w.getnchannels() != 1:
+                    raise ValueError('WAV must be 16-bit mono')
+                rate, pcm = w.getframerate(), w.readframes(w.getnframes())
+        else:
+            rate, pcm = int(q.q('rate', '16000') or 16000), raw
+        conf = self.engine.conf
+        lang = q.q('language') or conf.get('voice_language', 'en')
+        if conf.get('voice_backend') == 'cloud' and conf.get('voice_cloud_consent'):
+            from .. import settings_store as ss
+            conn = next((c for c in ss.load_ai().get('connections', []) if c['id'] == conf.get('voice_cloud_connection')),
+                        None)
+            if conn is None:
+                raise ValueError('choose the cloud transcription connection in Settings › Voice')
+            text = speech.transcribe_cloud(pcm, conn.get('base') or ss.PROVIDERS[conn['provider']]['base'],
+                                           ss.api_key(conn), lang)
+        else:
+            if not speech.available(lang):
+                raise RuntimeError('offline speech recognition is not installed on the engine '
+                                   '(Settings › Voice › Download the model)')
+            text = speech.Transcriber.transcribe_pcm16(pcm, rate, lang)
+        return {'text': text}
+
+    # ====================================================================== moving, profiles, diagnostics
+    def export_setup(self, q):
+        from . import portable
+        data = self.call(lambda: portable.export_setup(self.engine), timeout=120)
+        return 200, data, 'application/zip'
+
+    def import_setup(self, q):
+        from . import portable
+        raw = q.body.get('_raw') if isinstance(q.body, dict) else None
+        if not raw:
+            raise ValueError('send the exported .zip')
+        result = self.call(lambda: portable.import_setup(self.engine, raw), timeout=120)
+        self.engine.chats_changed()
+        return result
+
+    def export_profile(self, q):
+        from . import portable
+        return self.call(lambda: portable.export_profile(self.engine))
+
+    def import_profile(self, q):
+        from . import portable
+        return self.call(lambda: portable.import_profile(self.engine, q.body or {}))
+
+    def diagnose(self, q):
+        from . import diagnose
+        return diagnose.report(self.server)
+
+    def service_status(self, q):
+        from . import service
+        return service.status()
+
+    def service_set(self, q):
+        from . import service
+        result = service.install(int(self.engine.conf.get('server_port', 8765))) if q.get('enable') else \
+            service.uninstall()
+        self.call(lambda: self.engine.save_settings(dict(self.engine.conf, keep_running=bool(q.get('enable')))))
+        return result

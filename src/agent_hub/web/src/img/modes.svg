@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 260" width="860" height="260" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif">
+  <title>The three modes: Direct, Local agent, Remote agent</title>
+  <style>
+    text { stroke: none; }
+    .md-h { fill: var(--text, #2A2723); font-size: 15px; font-weight: 700; }
+    .md-t { fill: var(--text, #2A2723); font-size: 13.5px; font-weight: 600; }
+    .md-s { fill: var(--muted, #6F6A62); font-size: 12px; }
+    .md-box { fill: var(--surface, #FFFFFF); stroke: var(--border, #CFC8BB); stroke-width: 1.75; }
+    .md-eng { fill: var(--surface, #FFFFFF); stroke: var(--accent, #C8673A); stroke-width: 2; }
+    .md-col { fill: none; stroke: var(--border, #CFC8BB); stroke-width: 1.25; }
+    .md-net { fill: none; stroke: var(--accent, #C8673A); stroke-width: 1.75; stroke-dasharray: 6 5; }
+    .md-ln { stroke: var(--muted, #6F6A62); stroke-width: 1.75; fill: none; stroke-linecap: round; }
+    @media (prefers-color-scheme: dark) {
+      .md-h, .md-t { fill: var(--text, #ECE8E1); } .md-s { fill: var(--muted, #A59F95); }
+      .md-box, .md-eng { fill: var(--surface, #262523); } .md-box, .md-col { stroke: var(--border, #4A4740); } .md-ln { stroke: var(--muted, #A59F95); }
+    }
+  </style>
+  <defs>
+    <marker id="md-m" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M1 1 9 5 1 9" class="md-ln"/>
+    </marker>
+  </defs>
+
+  <!-- 1 Direct -->
+  <rect class="md-col" x="10" y="10" width="270" height="240" rx="14"/>
+  <text class="md-h" x="26" y="38">1 · Direct</text>
+  <rect class="md-box" x="26" y="62" width="238" height="54" rx="10"/>
+  <text class="md-t" x="42" y="86">Agent Hub on your PC</text>
+  <text class="md-s" x="42" y="104">chat only</text>
+  <path class="md-ln" d="M145 116 V156" marker-end="url(#md-m)"/>
+  <rect class="md-box" x="26" y="160" width="238" height="54" rx="10"/>
+  <text class="md-t" x="42" y="184">A cloud API or a local model</text>
+  <text class="md-s" x="42" y="202">OpenAI, Anthropic, Ollama …</text>
+
+  <!-- 2 Local agent -->
+  <rect class="md-col" x="295" y="10" width="270" height="240" rx="14"/>
+  <text class="md-h" x="311" y="38">2 · Local agent</text>
+  <rect class="md-eng" x="311" y="62" width="238" height="54" rx="10"/>
+  <text class="md-t" x="327" y="86">Your PC: app + engine</text>
+  <text class="md-s" x="327" y="104">agents, approvals, skills, worktrees</text>
+  <path class="md-ln" d="M430 116 V156" marker-end="url(#md-m)"/>
+  <rect class="md-box" x="311" y="160" width="238" height="54" rx="10"/>
+  <text class="md-t" x="327" y="184">Cloud AIs</text>
+  <text class="md-s" x="327" y="202">Claude, ChatGPT and Pi accounts</text>
+
+  <!-- 3 Remote agent -->
+  <rect class="md-col" x="580" y="10" width="270" height="240" rx="14"/>
+  <text class="md-h" x="596" y="38">3 · Remote agent</text>
+  <rect class="md-box" x="596" y="54" width="110" height="46" rx="10"/>
+  <text class="md-t" x="610" y="82">PC · iPhone</text>
+  <path class="md-net" d="M708 77 H740"/>
+  <text class="md-s" x="700" y="128">via Tailscale</text>
+  <rect class="md-eng" x="744" y="54" width="94" height="46" rx="10"/>
+  <text class="md-t" x="756" y="75">Server:</text>
+  <text class="md-s" x="756" y="92">engine</text>
+  <path class="md-ln" d="M791 100 V156" marker-end="url(#md-m)"/>
+  <rect class="md-box" x="596" y="160" width="238" height="54" rx="10"/>
+  <text class="md-t" x="612" y="184">Cloud AIs</text>
+  <text class="md-s" x="612" y="202">reached from the server</text>
+</svg>

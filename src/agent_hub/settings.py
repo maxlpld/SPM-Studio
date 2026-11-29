@@ -80,6 +80,24 @@ DEFAULTS = {
     'todo_on_calendar': True,
     'mail_poll': True,                     # background checks only when an account is connected
     'usage_rings': True,                   # per-account usage indicators in the sidebar
+    # ---- 0.4: one engine for every client (app window, SPM Studio panel, browser, iPhone)
+    'mode': '',                            # '' (first run not done) · direct · local · remote
+    'interface': 'native',                 # native (Qt widgets) · web (the engine's web interface)
+    'first_run_done': False,
+    'keep_running': False,                 # local background service: runs continue after the window closes
+    'remote_url': '',                      # mode 3: address of the Agent Hub server (https://….ts.net)
+    'serve_hosts': [],                     # Tailscale names this engine answers to (Host / Origin check)
+    'listen_everywhere': False,            # bind 0.0.0.0 — only with the acknowledged warning below
+    'listen_everywhere_acknowledged': False,
+    'server_port': 8765,
+    'worktrees': True,                     # one git worktree per chat working in a repository
+    'worktrees_root': '',                  # '' = ~/github/.worktrees
+    'repos_root': '',                      # '' = ~/github (repositories cloned from a GitHub URL)
+    'ci_command': '',                      # '' = ~/github/tools/local-ci when present
+    'push_approval': True,                 # web push: approval cards
+    'push_run_finished': True,             # … finished runs
+    'push_reminder': True,                 # … calendar reminders and to-do deadlines
+    'mcp_servers': [],                     # tool servers added from an approval card (disabled until enabled)
 }
 PROFILES = ('eco', 'balanced', 'performance', 'local', 'manual')
 
@@ -123,6 +141,13 @@ def load(root: Path) -> dict:
         if key in limits and isinstance(value, int):
             limits[key] = max(1, min(8, value))
     out['limits'] = limits
+    if out['mode'] not in ('', 'direct', 'local', 'remote'):
+        out['mode'] = ''
+    if out['interface'] not in ('native', 'web'):
+        out['interface'] = 'native'
+    out['server_port'] = max(1024, min(65535, out['server_port']))
+    out['serve_hosts'] = [str(h).strip().lower() for h in out['serve_hosts'] if str(h).strip()][:20]
+    out['mcp_servers'] = [m for m in out['mcp_servers'] if isinstance(m, dict) and m.get('name')][:50]
     out['extra_folders'] = [str(f) for f in out['extra_folders'] if str(f).strip()][:50]
     out['always_rules'] = [r for r in out['always_rules'] if isinstance(r, dict) and r.get('tool')][:200]
     return out

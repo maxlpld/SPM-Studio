@@ -1,0 +1,387 @@
+"""The Qt shell of the web interface: the engine's pages in a QWebEngineView, with a QWebChannel bridge for what a
+browser cannot do — docking / detach / re-dock, native file pickers, the active scan as context (host), theme
+colours, desktop notifications. Used by the standalone ``agent-hub`` window and by hosts such as SPM Studio
+(``HubWebDock``). The engine is started embedded, or an engine already running for this data folder (another
+window, the background service) is used, or a remote server (mode 3).
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from PySide6.QtCore import QFile, QIODevice, QObject, Qt, QTimer, QUrl, Signal, Slot
+from PySide6.QtGui import QDesktopServices, QIcon, QKeySequence, QShortcut
+from PySide6.QtWidgets import QDockWidget, QFileDialog, QMainWindow, QMessageBox, QVBoxLayout, QWidget
+
+from .host import current as current_host
+
+MAX_ATTACH = 2_000_000
+
+
+def webengine_available() -> bool:
+    try:
+        from PySide6.QtWebEngineWidgets import QWebEngineView  # noqa: F401
+        from PySide6.QtWebChannel import QWebChannel  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+class EngineLink:
+    """Where the interface comes from: an embedded engine, a running local engine, or a remote server."""
+
+    def __init__(self, remote: str = ''):
+        self.handle = None
+        self.remote = remote.rstrip('/')
+        self.url = ''
+        self.token = ''
+
+    def open(self) -> 'EngineLink':
+        if self.remote:
+            self.url = self.remote
+            return self
+        from .engine.runner import connect_local, start_embedded
+        found = connect_local()
+        if found:
+            self.url, self.token = found['url'], found['token']
+            return self
+        self.handle = start_embedded()
+        self.url, self.token = self.handle.url, self.handle.token()
+        return self
+
+    @property
+    def engine(self):
+        return self.handle.engine if self.handle else None
+
+    def active_runs(self) -> int:
+        if self.handle is None:
+            return 0
+        return self.handle.engine.call(lambda: len([r for r in self.handle.engine.runs.values()
+                                                    if r.busy or r.state == 'queued']))
+
+    def close(self):
+        if self.handle is not None:
+            self.handle.stop()
+            self.handle = None
+
+
+class Bridge(QObject):
+    """The ``host`` object of the page (qwebchannel)."""
+    themeChanged = Signal(str)
+    askAssistant = Signal(str, bool)
+
+    def __init__(self, view: 'HubWebView'):
+        super().__init__(view)
+        self.view = view
+
+    @Slot(result=str)
+    def token(self) -> str:
+        # only the local engine's pages get this computer's device token
+        page = self.view.url().toString()
+        return self.view.link.token if self.view.link.token and page.startswith(self.view.link.url) else ''
+
+    @Slot(result=str)
+    def theme(self) -> str:
+        return json.dumps(self.view.theme_tokens())
+
+    @Slot(result=str)
+    def pickFiles(self) -> str:
+        files, _ = QFileDialog.getOpenFileNames(self.view, 'Attach files')
+        out = []
+        for name in files[:10]:
+            p = Path(name)
+            try:
+                if p.stat().st_size > MAX_ATTACH:
+                    continue
+                data = p.read_bytes()
+                if b'\x00' in data[:4096]:
+                    continue
+                out.append({'name': p.name, 'text': data.decode('utf8', 'replace')})
+            except OSError:
+                continue
+        return json.dumps(out)
+
+    @Slot(result=str)
+    def scanContext(self) -> str:
+        try:
+            return current_host().scientific_context() or ''
+        except Exception:
+            return ''
+
+    @Slot(str, str, result=bool)
+    def notify(self, title: str, text: str) -> bool:
+        try:
+            if current_host().notify(title, text):
+                return True
+        except Exception:
+            pass
+        window = self.view.window()
+        if window is not None and not window.isActiveWindow():
+            QTimer.singleShot(0, window, lambda: None)
+        return False
+
+    @Slot(str)
+    def assistantState(self, state: str):
+        try:
+            current_host().assistant_state(state)
+        except Exception:
+            pass
+
+    @Slot()
+    def toggleDock(self):
+        self.view.toggleDockRequested.emit()
+
+    @Slot(str, result=bool)
+    def connectTo(self, url: str) -> bool:
+        self.view.reconnect(url)
+        return True
+
+    @Slot(str)
+    def openExternal(self, url: str):
+        if url.startswith(('https://', 'http://')):
+            QDesktopServices.openUrl(QUrl(url))
+
+
+class HubWebView(QWidget):
+    """The web interface in a widget. ``link`` decides where it comes from."""
+    toggleDockRequested = Signal()
+
+    def __init__(self, link: EngineLink, parent=None, theme=None):
+        super().__init__(parent)
+        from PySide6.QtWebChannel import QWebChannel
+        from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile, QWebEngineScript
+        from PySide6.QtWebEngineWidgets import QWebEngineView
+        self.link = link
+        self._theme = theme
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        root = Path(current_host().data_dir()) / 'web-profile'
+        self.profile = QWebEngineProfile('agent-hub', self)
+        self.profile.setPersistentStoragePath(str(root / 'storage'))
+        self.profile.setCachePath(str(root / 'cache'))
+        self.profile.setPersistentCookiesPolicy(QWebEngineProfile.PersistentCookiesPolicy.NoPersistentCookies)
+        script = QWebEngineScript()
+        source = QFile(':/qtwebchannel/qwebchannel.js')
+        if source.open(QIODevice.OpenModeFlag.ReadOnly):
+            script.setSourceCode(bytes(source.readAll()).decode('utf8'))
+            source.close()
+        script.setName('qwebchannel')
+        script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
+        script.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
+        self.profile.scripts().insert(script)
+        view_self = self
+
+        class Page(QWebEnginePage):
+            def acceptNavigationRequest(self, url, nav_type, is_main_frame):
+                target = url.toString()
+                if is_main_frame and not target.startswith(view_self.link.url) and target.startswith(('http', 'mailto')):
+                    QDesktopServices.openUrl(url)             # links open in the system browser
+                    return False
+                return True
+
+            def createWindow(self, _type):
+                return None
+
+        self.view = QWebEngineView(self)
+        self.page = Page(self.profile, self.view)
+        if hasattr(self.page, 'permissionRequested'):            # Qt 6.8+: microphone for voice input
+            self.page.permissionRequested.connect(self._permission)
+        self.view.setPage(self.page)
+        self.channel = QWebChannel(self.page)
+        self.bridge = Bridge(self)
+        self.channel.registerObject('host', self.bridge)
+        self.page.setWebChannel(self.channel)
+        layout.addWidget(self.view)
+        self.load()
+
+    def _permission(self, permission):
+        if permission.origin().toString().startswith(self.link.url):
+            permission.grant()
+        else:
+            permission.deny()
+
+    def url(self) -> QUrl:
+        return self.view.url()
+
+    def load(self):
+        self.view.setUrl(QUrl(self.link.url + '/'))
+
+    def reconnect(self, remote: str):
+        self.link.close()
+        self.link = EngineLink(remote).open()
+        self.load()
+
+    def theme_tokens(self) -> dict:
+        if callable(self._theme):
+            try:
+                return dict(self._theme())
+            except Exception:
+                pass
+        try:
+            tokens = dict(current_host().colors() or {})
+        except Exception:
+            tokens = {}
+        if tokens:
+            from PySide6.QtGui import QColor
+            tokens['dark'] = QColor(tokens.get('window', '#ffffff')).lightness() < 128
+        return tokens
+
+    def push_theme(self):
+        self.bridge.themeChanged.emit(json.dumps(self.theme_tokens()))
+
+    def ask(self, text: str, send: bool = True):
+        self.bridge.askAssistant.emit(text, send)
+
+
+class HubWebWindow(QMainWindow):
+    """The standalone app window. Closing it while agents still run keeps the engine alive (hidden) until they
+    finish, so a run is never cut off by closing a window."""
+
+    def __init__(self, link: EngineLink):
+        super().__init__()
+        self.setWindowTitle('Agent Hub')
+        icon = Path(__file__).resolve().parent / 'resources' / 'agent-hub.svg'
+        self.setWindowIcon(QIcon(str(icon)))
+        self.web = HubWebView(link, self)
+        self.setCentralWidget(self.web)
+        self.resize(1280, 820)
+        self._waiting = None
+
+    def closeEvent(self, event):
+        link = self.web.link
+        try:
+            busy = link.active_runs()
+        except Exception:
+            busy = 0
+        if busy:
+            self.hide()
+            event.ignore()
+            self._waiting = QTimer(self)
+            self._waiting.timeout.connect(self._quit_when_idle)
+            self._waiting.start(2000)
+            return
+        link.close()
+        event.accept()
+        from PySide6.QtWidgets import QApplication
+        QTimer.singleShot(0, QApplication.quit)
+
+    def _quit_when_idle(self):
+        try:
+            if self.web.link.active_runs():
+                return
+        except Exception:
+            pass
+        self._waiting.stop()
+        self.web.link.close()
+        from PySide6.QtWidgets import QApplication
+        QApplication.quit()
+
+
+class HubWebDock(QDockWidget):
+    """For a host main window (SPM Studio): docked by default, detach / re-dock with the same page and state.
+    Offers the methods of the native ``HubDock`` that hosts call (open / close / toggle / detach / redock …)."""
+    shownChanged = Signal(bool)
+
+    def __init__(self, link: EngineLink, main_window, theme=None, shortcut: str = 'Ctrl+Alt+A'):
+        super().__init__('Agent Hub', main_window)
+        self.setObjectName('AgentHubWebDock')
+        self.web = HubWebView(link, self, theme=theme)
+        self.setWidget(self.web)
+        self.setFeatures(QDockWidget.DockWidgetFeature.DockWidgetClosable |
+                         QDockWidget.DockWidgetFeature.DockWidgetMovable |
+                         QDockWidget.DockWidgetFeature.DockWidgetFloatable)
+        main_window.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self)
+        self.setMinimumWidth(340)
+        main_window.resizeDocks([self], [460], Qt.Orientation.Horizontal)      # a usable width on first show
+        self.web.toggleDockRequested.connect(self.toggle_floating)
+        if shortcut:
+            self.shortcut = QShortcut(QKeySequence(shortcut), main_window)
+            self.shortcut.setContext(Qt.ShortcutContext.ApplicationShortcut)
+            self.shortcut.activated.connect(self.toggle_visible)
+        self.resize(460, 700)
+
+        self.visibilityChanged.connect(self.shownChanged.emit)
+
+    # ---- the native HubDock's interface
+    def open_panel(self):
+        self.setFloating(False)
+        self.show()
+        self.raise_()
+        self.web.view.setFocus()
+
+    def close_panel(self):
+        self.hide()
+
+    def toggle(self):
+        self.close_panel() if self.is_open() else self.open_panel()
+
+    def is_open(self) -> bool:
+        return self.isVisible()
+
+    def detached(self) -> bool:
+        return self.isFloating()
+
+    def detach(self, show: bool = True):
+        self.setFloating(True)
+        if self.width() < 700:
+            self.resize(980, 760)
+        if show:
+            self.show()
+            self.raise_()
+        return self
+
+    def panel_window(self):
+        return self if self.isFloating() else None
+
+    def restore_saved(self):
+        pass
+
+    def ask(self, text: str, send: bool = False):
+        self.open_panel()
+        self.web.ask(text, send)
+
+    def open_settings(self, page: str = ''):
+        self.open_panel()
+        self.web.page.runJavaScript(f"location.hash = '#/settings/{page}'")
+
+    def shutdown(self):
+        self.web.link.close()
+
+    def toggle_floating(self):
+        self.setFloating(not self.isFloating())
+        if self.isFloating():
+            self.resize(max(self.width(), 900), max(self.height(), 700))
+
+    def detach(self):
+        self.setFloating(True)
+
+    def redock(self):
+        self.setFloating(False)
+
+    def toggle_visible(self):
+        if self.isVisible() and self.web.view.hasFocus():
+            self.hide()
+        else:
+            self.show()
+            self.raise_()
+            self.web.view.setFocus()
+
+
+def run_app(app, connect: str | None = None) -> int:
+    if not webengine_available():
+        QMessageBox.information(None, 'Agent Hub', 'The web interface needs Qt WebEngine (PySide6-Addons). '
+                                'Starting the native interface instead.')
+        return -1
+    from . import settings as hubsettings
+    remote = connect or hubsettings.load(current_host().data_dir()).get('remote_url', '') or ''
+    try:
+        link = EngineLink(remote).open()
+    except RuntimeError as exc:
+        QMessageBox.warning(None, 'Agent Hub', str(exc))
+        return 1
+    app.setQuitOnLastWindowClosed(False)
+    window = HubWebWindow(link)
+    window.show()
+    code = app.exec()
+    link.close()
+    return code

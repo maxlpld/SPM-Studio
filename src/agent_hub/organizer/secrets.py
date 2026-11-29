@@ -7,6 +7,7 @@ from __future__ import annotations
 
 SERVICE = 'agent-hub'
 _volatile: dict[str, str] = {}
+VAULT = None            # engine.vault.Vault on a headless server without keyring (encrypted file, owner only)
 
 
 def _keyring():
@@ -26,7 +27,7 @@ def _keyring():
 
 
 def secure() -> bool:
-    return _keyring() is not None
+    return _keyring() is not None or VAULT is not None
 
 
 def put(name: str, value: str) -> str:
@@ -39,6 +40,10 @@ def put(name: str, value: str) -> str:
             return 'keyring'
         except Exception:
             pass
+    if VAULT is not None:
+        VAULT.set(SERVICE, name, value)
+        _volatile.pop(name, None)
+        return 'vault'
     _volatile[name] = value
     return 'session'
 
@@ -52,11 +57,15 @@ def get(name: str) -> str:
             return kr.get_password(SERVICE, name) or ''
         except Exception:
             return ''
+    if VAULT is not None:
+        return VAULT.get(SERVICE, name)
     return ''
 
 
 def delete(name: str):
     _volatile.pop(name, None)
+    if VAULT is not None:
+        VAULT.delete(SERVICE, name)
     kr = _keyring()
     if kr is not None:
         try:
