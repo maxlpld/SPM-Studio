@@ -255,8 +255,9 @@ class PdfPane(QFrame):
             bar.setValue(keep[0])
             hbar.setValue(keep[1])
             self._update_page()
-        QTimer.singleShot(0, restore)
-        QTimer.singleShot(60, restore)
+        # tied to the view: a window closed in the meantime cancels them (no call on a deleted view)
+        QTimer.singleShot(0, self.view, restore)
+        QTimer.singleShot(60, self.view, restore)
 
     def page_count(self) -> int:
         return self.document.pageCount() if self.document is not None else 0
