@@ -399,9 +399,14 @@ def test_public_tree_holds_no_private_material():
         if private_words((ROOT / name).read_text(encoding='utf8')):
             offenders.append(name)
     assert not offenders
-    # no image other than the existing app resources
-    pngs = {p.name for p in (ROOT / 'src').rglob('*.png')}
-    assert pngs <= {'spm-studio.png'} | {p.name for p in (ROOT / 'src' / 'spm_studio' / 'resources').glob('*.png')}
+    # no image other than the existing app resources and the bundled Agent Hub's web-app icons (its public logo
+    # rendered at the sizes phones need: Agent Hub 0.4 / SPM Studio 0.0.22)
+    hub_icons = {'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'}
+    pngs = {p.relative_to(ROOT / 'src').as_posix() for p in (ROOT / 'src').rglob('*.png')}
+    allowed = {'spm-studio.png'} | {p.relative_to(ROOT / 'src').as_posix()
+                                    for p in (ROOT / 'src' / 'spm_studio' / 'resources').glob('*.png')} | \
+        {f'agent_hub/web/src/img/{n}' for n in hub_icons}
+    assert {p for p in pngs if p.rsplit('/', 1)[-1] != 'spm-studio.png'} <= allowed
 
 
 # ====================================================================== Qt
