@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TARGET = ROOT / 'src' / 'agent_hub'
 PIN = ROOT / 'src' / 'spm_studio' / 'assistant' / 'agent_hub.pin.json'
 SKIP = ('__pycache__', '.pyc')
-TEXT = ('.py', '.ts', '.svg', '.json', '.md', '.txt')
+TEXT = ('.py', '.ts', '.svg', '.json', '.md', '.txt', '.js', '.css', '.html', '.webmanifest', '.toml', '.yml', '.desktop', '.sh')
 
 
 def tree_sha256(folder: Path) -> str:

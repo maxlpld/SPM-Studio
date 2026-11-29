@@ -160,10 +160,21 @@ def go():
     out['dock'] = type(dock).__name__
     out['open'] = controller.is_open()
     controller.ask('Summarise this scan', send=False)
+import time
+started = time.time()
 def probe():
+    if controller.dock is None:
+        QTimer.singleShot(500, probe); return
     controller.dock.web.page.runJavaScript(
         "JSON.stringify({ui: !!document.querySelector('.sidebar'), host: document.documentElement.classList.contains('in-host'), text: (document.querySelector('.composer textarea')||{}).value || ''})",
-        lambda r: out.update(json.loads(r or '{}')))
+        lambda r: check(json.loads(r or '{}')))
+def check(found):
+    out.update(found)
+    # slow CI machines: wait for the page (and the queued question) instead of a fixed delay
+    if (found.get('ui') and found.get('text')) or time.time() - started > 90:
+        finish()
+    else:
+        QTimer.singleShot(500, probe)
 def finish():
     try:
         controller.dock_panel(); controller.undock_panel(show=False); out['detached'] = controller.detached()
@@ -171,7 +182,7 @@ def finish():
         print('RESULT', json.dumps(out), flush=True)
     finally:
         controller.shutdown(); app.quit()
-QTimer.singleShot(300, go); QTimer.singleShot(9000, probe); QTimer.singleShot(10500, finish)
+QTimer.singleShot(300, go); QTimer.singleShot(1000, probe)
 app.exec()
 '''
 
@@ -194,7 +205,7 @@ def test_web_interface_in_the_docked_panel(home, tmp_path):
     cmd = [sys.executable, str(script)]
     if xvfb:
         cmd = [xvfb, '-a', '-s', '-screen 0 1400x900x24'] + cmd
-    r = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=120)
+    r = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=180)
     line = next((x for x in r.stdout.splitlines() if x.startswith('RESULT ')), '')
     if not line:
         if r.returncode < 0 or r.returncode == 133:
@@ -202,6 +213,23 @@ def test_web_interface_in_the_docked_panel(home, tmp_path):
         raise AssertionError(r.stdout[-2000:] + r.stderr[-2000:])
     out = json.loads(line[7:])
     assert out['web'] and out['dock'] == 'HubWebDock' and out['open'], out
-    assert out['ui'] and out['host'], out
+    assert out.get('ui') and out.get('host'), out
     assert out['text'] == 'Summarise this scan'                    # the editors' "ask the assistant" reaches the page
     assert out['detached'] and out['docked'], out
+
+
+def test_tree_hash_is_the_same_in_a_windows_checkout(tmp_path):
+    """git on Windows may check text files out with CRLF line ends: the pin must still match (web files too)."""
+    import vendor_agent_hub
+    src = ROOT / 'src' / 'agent_hub'
+    copy = tmp_path / 'agent_hub'
+    shutil.copytree(src, copy, ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
+    changed = 0
+    for p in copy.rglob('*'):
+        if p.is_file() and p.suffix in vendor_agent_hub.TEXT:
+            data = p.read_bytes()
+            if b'\n' in data and b'\r\n' not in data:
+                p.write_bytes(data.replace(b'\n', b'\r\n'))
+                changed += 1
+    assert changed and any((copy / 'web' / 'src' / 'js').glob('*.js'))
+    assert vendor_agent_hub.tree_sha256(copy) == vendor_agent_hub.tree_sha256(src)
