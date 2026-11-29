@@ -27,6 +27,22 @@ def webengine_available() -> bool:
         return False
 
 
+class _UiDispatcher(QObject):
+    """Created on the GUI thread; ``run.emit(fn)`` from the engine thread runs ``fn`` on the GUI thread."""
+    run = Signal(object)
+
+    def __init__(self):
+        super().__init__()
+        self.run.connect(self._call, Qt.ConnectionType.QueuedConnection)
+
+    def _call(self, fn):
+        try:
+            fn()
+        except Exception:
+            import traceback
+            traceback.print_exc()
+
+
 class EngineLink:
     """Where the interface comes from: an embedded engine, a running local engine, or a remote server."""
 
@@ -46,6 +62,8 @@ class EngineLink:
             self.url, self.token = found['url'], found['token']
             return self
         self.handle = start_embedded()
+        self.dispatcher = _UiDispatcher()               # host hooks (handle_reply, assistant_state) on the GUI thread
+        self.handle.engine.ui = self.dispatcher.run.emit
         self.url, self.token = self.handle.url, self.handle.token()
         return self
 

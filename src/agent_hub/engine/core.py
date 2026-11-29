@@ -556,13 +556,17 @@ class Run(Owner):
                 return [dict(tools.dispatch(r, organizer, conf, approved=False), request=r) for r in requests]
             self._workers.append(Worker(self.loop, work, lambda results, k=key: self._tools_done(results, k)))
             return
-        try:
-            handled = current_host().handle_reply(text, self.chat, lambda message, summary='', k=key:
-                                                  self.loop.call_soon(self._host_done, message, summary, k))
-        except Exception:
-            handled = False
-        if handled:
-            self.info('Working on the request in the application…')
+        chat = self.chat
+
+        def ask_host():                     # host hooks may touch its widgets: on the host's UI thread
+            try:
+                handled = current_host().handle_reply(text, chat, lambda message, summary='', k=key:
+                                                      self.loop.call_soon(self._host_done, message, summary, k))
+            except Exception:
+                handled = False
+            if handled:
+                self.loop.call_soon(self.info, 'Working on the request in the application…')
+        self.engine.in_ui(ask_host)
 
     def _tools_done(self, results: list, key: str):
         from ..organizer import tools
@@ -739,6 +743,7 @@ class Engine:
         self.events = EventLog()
         self.backend_factories = {}
         self.notifiers = []
+        self.ui = None                      # callable(fn) running fn on the host's UI thread (Qt shell)
         self.backends: list[dict] = []
         self.ai_conf = {}
         self.runs: dict[str, Run] = {}
@@ -953,10 +958,21 @@ class Engine:
 
     def detail_state(self, state: str):
         self.events.publish('overall', state=state)
-        try:
-            current_host().assistant_state(state)
-        except Exception:
-            pass
+
+        def tell_host():
+            try:
+                current_host().assistant_state(state)
+            except Exception:
+                pass
+        self.in_ui(tell_host)
+
+    def in_ui(self, fn):
+        """Run a host hook on the host's UI thread when a UI dispatcher is installed (the Qt shell does it),
+        otherwise here (headless server: hosts have no widgets)."""
+        if self.ui is not None:
+            self.ui(fn)
+        else:
+            fn()
 
     def chats_changed(self, chat_id: str = ''):
         self.events.publish('chats.changed', chat=chat_id)
