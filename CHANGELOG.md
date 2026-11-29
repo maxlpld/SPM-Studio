@@ -7,6 +7,30 @@ so write it for users. Add new versions **at the top**.
 The internal builds that preceded the GitHub project (0.7.0 – 0.8.3) are documented in
 [`docs/DEVELOPMENT_HISTORY.md`](docs/DEVELOPMENT_HISTORY.md).
 
+## 0.0.22 — 2026-11-29
+
+### Agent Hub 0.4: the same assistant in SPM Studio, your browser and your iPhone
+
+- **The assistant now runs on its own engine** (Agent Hub 0.4, bundled and verified by hash). Agent runs belong to
+  the engine, so a reply keeps going when you close the panel; after a restart, a reply that was cut off is marked
+  *interrupted* with a **Resume** button.
+- **New web interface, optional.** In the assistant's settings (General › Interface) you can switch the panel to
+  the new interface — the same pages as the Agent Hub app, a browser and the iPhone — with SPM Studio's colours,
+  the active scan as context, Ctrl+Alt+A, and detach / re-dock. The classic look stays the default for now.
+- **Your phone and a home server.** The assistant can run on a home server or a VPS and be used from SPM Studio
+  and from the iPhone (add it to the home screen; notifications for approvals, finished replies and reminders).
+  The step-by-step guide is in the assistant's settings (Mode & server). Nothing is opened to the internet: the
+  engine listens on the computer itself and your devices reach it through Tailscale; every device is paired once.
+- **Parallel work on code**: a chat that changes a git repository gets its own copy and branch; *Review changes*
+  shows the diff and the test result, and Merge is possible only when the tests are green.
+- **Skills**: install skills for Claude Code, Codex and Pi from a folder, a file or a GitHub address — always after
+  a card that shows the files first.
+- Still guaranteed: the assistant never sends an e-mail or anything else for you without your click, whichever
+  device you use; usage limits are shown only as reported by the provider.
+- If a future Agent Hub is incompatible, the assistant's place shows a clear message and SPM Studio keeps working.
+- For maintainers: `tools/update_agent_hub.py` updates the bundled Agent Hub from a release (hash checks, tests,
+  commit only when green).
+
 ## 0.0.21 — 2026-11-29
 
 ### A new AI assistant, and a calendar, a to-do list and e-mail

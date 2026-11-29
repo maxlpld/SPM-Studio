@@ -35,3 +35,21 @@ thinking, working, talking, listening, success, error; `prefill_assistant`, `ope
   shared with the standalone Agent Hub app if you use it (one of them owns the chats at a time).
 * Passwords, API keys, OAuth tokens: the system keyring only.
 * The previous to-do file (`<SPM Studio data>/todo/todo.json`) and the classic assistant's sessions are only read.
+
+## Agent Hub 0.4 (SPM Studio 0.0.22): engine, web interface, server mode
+
+* The bundled Agent Hub (`src/agent_hub`, pinned in `src/spm_studio/assistant/agent_hub.pin.json` with the release,
+  the wheel SHA-256 and the package-tree SHA-256) contains a Qt-free engine with an HTTP / WebSocket API on
+  127.0.0.1, and a web interface. Update it only with `python tools/update_agent_hub.py <tag>` (fetch → verify →
+  pin → local CI → commit when green).
+* **Interface.** Agent Hub › Settings › General › Interface: *native* (the default, unchanged) or *web*. With
+  *web*, `AssistantController` creates `agent_hub.shell.HubWebDock` with an embedded engine (or connects to the
+  engine already running for this user, or to a server set in Mode & server) and SPM Studio's bridge: theme,
+  active scan (`SPMHost.scientific_context`), notifications, companion state. SPM Studio binds Ctrl+Alt+A itself.
+* **Contract.** `SPMHost.contract = (1, 1)`; Agent Hub refuses a host of another major version, and SPM Studio
+  refuses an Agent Hub outside `CONTRACT_RANGE` — in both cases the assistant's place shows the reason and
+  SPM Studio keeps working.
+* **Data.** The engine uses the same data folder and store as before; the classic assistant's chats are copied once
+  (`migrate.run`, originals untouched), for the native and the web interface alike.
+* Every AI option stays in Agent Hub's settings; SPM Studio's own settings duplicate none of it.
+* Server mode, iPhone, pairing, worktrees, skills: see Agent Hub's README and `docs/SERVER_MODE.md`.
