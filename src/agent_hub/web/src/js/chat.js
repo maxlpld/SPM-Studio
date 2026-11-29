@@ -43,6 +43,11 @@ export class ChatView {
     if (this.chat.run) this.state.runs[chatId] = this.chat.run;
     this.renderAll();
     this.input.focus();
+    if (this.state.pendingAsk) {                      // asked by the host application
+      const { text, send } = this.state.pendingAsk;
+      this.state.pendingAsk = null;
+      this.prefill(text, send);
+    }
   }
 
   refresh() { if (this.chatId) this.reload(); }

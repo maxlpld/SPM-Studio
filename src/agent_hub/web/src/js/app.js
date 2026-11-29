@@ -29,7 +29,8 @@ async function boot() {
     if (token) api.setToken(token);
     applyHostTheme(await call('theme'));
     if (b.themeChanged) b.themeChanged.connect(applyHostTheme);
-    if (b.askAssistant) b.askAssistant.connect((text, send) => views.chat && views.chat.prefill(text, send));
+    // the host (an editor, the to-do list …) asks: a new chat with the text, sent when asked to
+    if (b.askAssistant) b.askAssistant.connect((text, send) => { state.pendingAsk = { text, send }; newChat(); });
     document.documentElement.classList.add('in-host');
   }
   const pairCode = (location.hash.match(/pair=([A-Za-z0-9-]+)/) || [])[1];
@@ -55,6 +56,7 @@ async function boot() {
   window.addEventListener('hashchange', route);
   route();
   registerServiceWorker();
+  if (b) call('ready');
 }
 
 function safeGet(k) { try { return localStorage.getItem(k) || ''; } catch { return ''; } }

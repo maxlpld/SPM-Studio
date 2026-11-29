@@ -136,6 +136,14 @@ class Bridge(QObject):
         self.view.reconnect(url)
         return True
 
+    @Slot()
+    def ready(self):
+        """The page is laid out and listens: deliver what the host asked before (e.g. an editor's question)."""
+        self.view.page_ready = True
+        pending, self.view.pending_asks = self.view.pending_asks, []
+        for text, send in pending:
+            self.askAssistant.emit(text, send)
+
     @Slot(str)
     def openExternal(self, url: str):
         if url.startswith(('https://', 'http://')):
@@ -153,6 +161,8 @@ class HubWebView(QWidget):
         from PySide6.QtWebEngineWidgets import QWebEngineView
         self.link = link
         self._theme = theme
+        self.page_ready = False
+        self.pending_asks = []
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         root = Path(current_host().data_dir()) / 'web-profile'
@@ -204,6 +214,7 @@ class HubWebView(QWidget):
         return self.view.url()
 
     def load(self):
+        self.page_ready = False
         self.view.setUrl(QUrl(self.link.url + '/'))
 
     def reconnect(self, remote: str):
@@ -230,6 +241,9 @@ class HubWebView(QWidget):
         self.bridge.themeChanged.emit(json.dumps(self.theme_tokens()))
 
     def ask(self, text: str, send: bool = True):
+        if not self.page_ready:                       # delivered by Bridge.ready() once the page listens
+            self.pending_asks.append((text, send))
+            return
         self.bridge.askAssistant.emit(text, send)
 
 
@@ -351,9 +365,6 @@ class HubWebDock(QDockWidget):
         self.setFloating(not self.isFloating())
         if self.isFloating():
             self.resize(max(self.width(), 900), max(self.height(), 700))
-
-    def detach(self):
-        self.setFloating(True)
 
     def redock(self):
         self.setFloating(False)
