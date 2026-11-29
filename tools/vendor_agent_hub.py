@@ -32,6 +32,8 @@ def tree_sha256(folder: Path) -> str:
         if p.is_dir() or any(s in str(p) for s in SKIP):
             continue
         rel = p.relative_to(folder).as_posix()
+        if rel.startswith('web/dist'):         # built at release time from web/src; not part of the pinned tree
+            continue
         data = p.read_bytes()
         if p.suffix in TEXT:                 # a Windows checkout may turn LF into CRLF: same file, same hash
             data = data.replace(b'\r\n', b'\n')

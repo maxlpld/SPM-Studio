@@ -21,6 +21,8 @@ class AssistantController(QObject):
         self.dock = None
         self.guard = None
         self.host = None
+        self.web = False                # the web interface (Agent Hub › Settings › General › Interface)
+        self.problem = ''               # why the assistant cannot be shown (shown instead of the panel)
         self.migration = {}
         self.conf = {'configured': True}
 
@@ -30,10 +32,16 @@ class AssistantController(QObject):
             return self.core
         from agent_hub import host as ah_host
         from . import CONTRACT_RANGE
-        if not ah_host.compatible(*CONTRACT_RANGE):
-            raise RuntimeError(f'Agent Hub contract {ah_host.CONTRACT} is not supported')
         from .host import SPMHost
-        self.host = ah_host.set_host(SPMHost(self.main_window))
+        if not ah_host.compatible(*CONTRACT_RANGE):
+            return self._incompatible(f'This SPM Studio supports Agent Hub host contract 1.x; the bundled Agent Hub '
+                                      f'provides {".".join(map(str, ah_host.CONTRACT))}.')
+        try:
+            self.host = ah_host.set_host(SPMHost(self.main_window))
+        except RuntimeError as exc:                       # IncompatibleHost (a RuntimeError) in Agent Hub 0.4+
+            return self._incompatible(str(exc))
+        if self._wants_web():
+            return self._ensure_web()
         from agent_hub.instance import InstanceGuard
         guard = InstanceGuard(self.host.data_dir())
         if not guard.acquire():
@@ -70,6 +78,57 @@ class AssistantController(QObject):
     def _shown(self, shown):
         self.shownChanged.emit(bool(shown))
 
+    # ---- the web interface: the same pages as the Agent Hub app, browser and iPhone, with SPM's bridge
+    def _wants_web(self) -> bool:
+        try:
+            from agent_hub import settings as hub_settings
+            from agent_hub.shell import webengine_available
+        except ImportError:
+            return False
+        return hub_settings.load(self.host.data_dir()).get('interface') == 'web' and webengine_available()
+
+    def _ensure_web(self):
+        from agent_hub import settings as hub_settings
+        from agent_hub.shell import EngineLink, HubWebDock
+        remote = hub_settings.load(self.host.data_dir()).get('remote_url', '')
+        try:
+            link = EngineLink(remote).open()
+        except RuntimeError as exc:
+            from PySide6.QtWidgets import QMessageBox
+            QMessageBox.information(self.main_window, 'AI assistant', str(exc))
+            return None
+        self.web = True
+        self.dock = HubWebDock(link, self.main_window, theme=self.host.colors, shortcut='')  # SPM binds Ctrl+Alt+A
+        self.dock.setWindowTitle('AI assistant')
+        self.dock.shownChanged.connect(self._shown)
+        engine = link.engine
+        self.core = engine if engine is not None else link      # remote / shared engine: only the pages here
+        if engine is not None:
+            from . import migrate
+            try:
+                self.migration = engine.call(lambda: migrate.run(engine, self.host,
+                                                                 getattr(self.main_window, 'settings', None)))
+            except Exception:
+                self.migration = {}
+        return self.core
+
+    def _incompatible(self, reason: str):
+        """SPM Studio keeps working; the assistant's place shows why it cannot open."""
+        self.problem = reason
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QDockWidget, QLabel
+        if self.dock is None:
+            dock = QDockWidget('AI assistant', self.main_window)
+            label = QLabel('The AI assistant cannot start:\n\n' + reason)
+            label.setWordWrap(True)
+            label.setMargin(16)
+            label.setAlignment(Qt.AlignmentFlag.AlignTop)
+            dock.setWidget(label)
+            self.main_window.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, dock)
+            self._problem_dock = dock
+        self._problem_dock.show()
+        return None
+
     # ---- open / close
     def first_open(self):
         return self.open_panel()
@@ -78,11 +137,12 @@ class AssistantController(QObject):
         if self.ensure() is None:
             self.shownChanged.emit(False)
             return None
-        if self.core.conf.get('open_mode') == 'window':
+        conf = getattr(self.core, 'conf', {}) or {}
+        if conf.get('open_mode') == 'window':
             self.dock.detach()
         else:
             self.dock.open_panel()
-        if not self.core.backends:
+        if not self.web and not self.core.backends:
             QTimer.singleShot(200, self._first_run_hint)
         return self.dock
 
@@ -121,6 +181,11 @@ class AssistantController(QObject):
 
     def isAncestorOf(self, widget) -> bool:
         """True when ``widget`` is part of the assistant (docked or detached)."""
+        if self.web:
+            try:
+                return self.dock is not None and (self.dock is widget or self.dock.isAncestorOf(widget))
+            except RuntimeError:
+                return False
         hub = self.dock.hub if self.dock is not None else None
         try:
             return hub is not None and (hub is widget or hub.isAncestorOf(widget))
@@ -142,11 +207,16 @@ class AssistantController(QObject):
             return
         if not self.is_open():
             self.open_panel()
+        if self.web:
+            self.dock.open_settings(page)
+            return
         self.dock.hub.open_settings(page)
 
     # ---- the editors, the to-do list and extensions ask the assistant
     @property
     def input(self):
+        if self.web:
+            return None                 # the web panel's message box lives in the page
         hub = self.dock.hub if self.dock is not None else None
         panel = hub.panels.get(hub.current) if hub is not None else None
         return panel.input if panel is not None else None
@@ -155,6 +225,9 @@ class AssistantController(QObject):
         """Open the assistant (beside ``source``) with ``text`` in a new chat; send it when ``send``."""
         if self.open_panel() is None:
             return None
+        if self.web:
+            self.dock.ask(text, send)
+            return self.dock
         hub = self.dock.hub
         chat = hub.new_chat()
         panel = hub.panels.get(chat['id'])
@@ -171,6 +244,8 @@ class AssistantController(QObject):
         self.ask(text, send=False)
 
     def send_prompt(self):
+        if self.web:
+            return
         hub = self.dock.hub if self.dock is not None else None
         panel = hub.panels.get(hub.current) if hub is not None else None
         if panel is not None:
@@ -178,12 +253,15 @@ class AssistantController(QObject):
 
     def _open_backend(self):
         """Classic name kept for older callers: the hub reads changed settings at the next message."""
-        if self.core is not None:
-            self.core.refresh_backends()
+        if self.core is not None and hasattr(self.core, 'refresh_backends'):
+            if self.web:
+                self.core.call(self.core.refresh_backends, timeout=60)
+            else:
+                self.core.refresh_backends()
 
     # ---- stop
     def save_state(self):
-        if self.dock is not None:
+        if self.dock is not None and not self.web:
             self.dock.hub.save_state()
 
     def shutdown(self):
@@ -195,11 +273,13 @@ class AssistantController(QObject):
                 pass
             self.dock = None
         if self.core is not None:
-            try:
-                self.core.shutdown()
-            except RuntimeError:
-                pass
+            if not self.web:                 # the web panel's engine stopped with its dock (runs → interrupted)
+                try:
+                    self.core.shutdown()
+                except RuntimeError:
+                    pass
             self.core = None
+            self.web = False
         if self.guard is not None:
             self.guard.release()
             self.guard = None

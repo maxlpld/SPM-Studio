@@ -65,5 +65,8 @@ def run(core, host, main_settings=None) -> dict:
     marker.write_text(json.dumps({'at': time.strftime('%Y-%m-%d %H:%M:%S'), **result}, indent=1),
                       encoding='utf8')
     if result['chats']:
-        core.chatsChanged.emit()
+        if hasattr(core, 'chatsChanged'):
+            core.chatsChanged.emit()            # the native engine
+        elif hasattr(core, 'chats_changed'):
+            core.chats_changed()                # the engine of the web interface
     return result

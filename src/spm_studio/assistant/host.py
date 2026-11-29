@@ -41,6 +41,7 @@ _SYMBOLS = re.compile('[%s-%s%s-%s%s-%s%s-%s]%s?\\s?' % (chr(0x1F000), chr(0x1FF
 class SPMHost(ah_host.Host):
     name = 'spm-studio'
     label = 'SPM Studio'
+    contract = (1, 1)               # the Agent Hub host contract this adapter is written for
     FOLDERS = [('scripts', 'SPM Studio analysis tools'), ('customization', 'SPM Studio customization'),
                ('documents', 'Documents (LaTeX, presentations)'), ('app', 'SPM Studio app source')]
 
