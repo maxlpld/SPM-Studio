@@ -188,7 +188,11 @@ def test_classic_assistant_migration_copies_and_never_modifies(tmp_path, monkeyp
                                     {'role': 'assistant', 'content': 'Use the lattice tool.'}])
     old_files = {p: p.read_bytes() for p in aiconf.base_dir().rglob('*') if p.is_file()}
     from PySide6.QtCore import QSettings
-    QSettings('SPM Studio', 'Agent Hub').remove('detached')        # earlier tests may have set it
+    # On macOS / Windows QSettings is system-wide (not under XDG_CONFIG_HOME): keep the previous value and put it
+    # back afterwards, so this test never changes what later tests (or a real user) see
+    hub_settings = QSettings('SPM Studio', 'Agent Hub')
+    previous = hub_settings.value('detached')
+    hub_settings.remove('detached')
     main = QSettings(str(tmp_path / 'main.ini'), QSettings.Format.IniFormat)
     main.setValue('ai_dock_floating', True)
     from agent_hub import host
@@ -197,13 +201,20 @@ def test_classic_assistant_migration_copies_and_never_modifies(tmp_path, monkeyp
     from spm_studio.assistant.host import SPMHost
     spm = host.set_host(SPMHost())
     core = HubCore()
-    result = migrate.run(core, spm, main)
-    assert result['chats'] == 1 and result['default_backend'] == 'claude-code' and result['detached'] is True
-    titles = [c['title'] for c in core.store.chats()]
-    assert any('classic panel' in t for t in titles) and core.conf['default_backend'] == 'claude-code'
-    assert migrate.run(core, spm, main) == {}                                      # once
-    assert {p: p.read_bytes() for p in aiconf.base_dir().rglob('*') if p.is_file()} == old_files
-    core.shutdown()
+    try:
+        result = migrate.run(core, spm, main)
+        assert result['chats'] == 1 and result['default_backend'] == 'claude-code' and result['detached'] is True
+        titles = [c['title'] for c in core.store.chats()]
+        assert any('classic panel' in t for t in titles) and core.conf['default_backend'] == 'claude-code'
+        assert migrate.run(core, spm, main) == {}                                  # once
+        assert {p: p.read_bytes() for p in aiconf.base_dir().rglob('*') if p.is_file()} == old_files
+    finally:
+        core.shutdown()
+        if previous is None:
+            hub_settings.remove('detached')
+        else:
+            hub_settings.setValue('detached', previous)
+        hub_settings.sync()
 
 
 def _all_texts(widget):
