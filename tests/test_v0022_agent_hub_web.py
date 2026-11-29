@@ -196,6 +196,11 @@ def test_web_interface_in_the_docked_panel(home, tmp_path):
     hub_dir = Path(SPMHost(None).data_dir())
     hub_dir.mkdir(parents=True, exist_ok=True)
     (hub_dir / 'settings.json').write_text(json.dumps({'interface': 'web', 'first_run_done': True, 'mode': 'local'}))
+    from agent_hub.store import Store                      # earlier chats: the page first opens one of them
+    store = Store(hub_dir)
+    for i in range(3):
+        c = store.new_chat(title=f'Earlier chat {i}')
+        store.add_message(c['id'], 'user', 'hello')
     script = tmp_path / 'embed.py'
     script.write_text(EMBED)
     xvfb = shutil.which('xvfb-run')
