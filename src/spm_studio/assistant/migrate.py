@@ -1,4 +1,4 @@
-"""One-time copy of the classic assistant's state into Agent Hub (0.1.0). Only reads the old data; it never
+"""One-time copy of the classic assistant's state into Agent Hub (0.0.21). Only reads the old data; it never
 changes or deletes it, so going back to 0.0.x keeps working with everything as it was.
 
 Copied once (a marker ``spm_classic_migrated.json`` in the hub folder records when and what):

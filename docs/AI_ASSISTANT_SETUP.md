@@ -1,7 +1,7 @@
 # AI assistant setup (Linux, Windows, macOS)
 
 The assistant is optional: every scientific tool works without it. Open it with the **Assistant** button
-in the header (or Ctrl+Alt+A). Since 0.1.0 every AI setting is in the assistant's own settings window (gear
+in the header (or Ctrl+Alt+A). Since 0.0.21 every AI setting is in the assistant's own settings window (gear
 button in the assistant panel; SPM Studio's Settings › General has one line that opens it): *AI Providers &
 Accounts*, *Models & Routing*, *Permissions & Security*, *E-mail accounts*, *Calendar*, *Literature (Consensus &
 Zotero)* and **SPM Studio assistant & Pi setup**, which opens the dialogs described below (the connection choice

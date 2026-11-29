@@ -380,6 +380,9 @@ def test_folder_poller_reports_changes_off_the_gui_thread(app, tmp_path):
     assert wait_until(lambda: seen, 3) and seen[0] == 2
     assert 'spm-folder-poller' in threads
     poller.reference = 2
+    for _ in range(3):                  # deliver signals queued before the reference changed (slow runners)
+        time.sleep(0.1)
+        app.processEvents()
     count = len(seen)
     time.sleep(0.2)
     app.processEvents()

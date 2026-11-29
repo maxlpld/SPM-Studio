@@ -65,7 +65,7 @@ def run(win) -> int:
         win.log_dock.hide()
 
     def assistant():
-        # v0.1.0: Agent Hub — a docked panel, detachable into a window of its own and back
+        # v0.0.21: Agent Hub — a docked panel, detachable into a window of its own and back
         controller = win.ai_dock
         controller.open_panel(); app.processEvents()
         assert controller.is_open() and not controller.detached()

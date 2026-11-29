@@ -292,7 +292,7 @@ def main(argv=None) -> int:
         w.close()
 
     def assistant_and_organizer():
-        # v0.1.0: the assistant (Agent Hub) docked and detached, calendar, to-do, the e-mail approval card
+        # v0.0.21: the assistant (Agent Hub) docked and detached, calendar, to-do, the e-mail approval card
         import datetime as dt
         os.environ.setdefault('AGENT_HUB_DATA', str(tmp / 'agent-hub'))
         win.ai_dock.open_panel()

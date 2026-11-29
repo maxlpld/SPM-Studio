@@ -6,7 +6,7 @@ Pages (v0.0.20: every option is in exactly one place)
 * **Appearance** — theme, Theme Studio, help texts, pop-ups, outline of the selected channel.
 * **Library** — import / export / edit / remove scripts, profiles, export profiles,
   themes, colormaps, plot styles and shortcut files (``core.library``); built-in tools.
-* v0.1.0: every AI option (assistant, providers, Consensus and Zotero …) lives in the AI assistant's own
+* v0.0.21: every AI option (assistant, providers, Consensus and Zotero …) lives in the AI assistant's own
   settings (Agent Hub › Settings); General keeps one line that opens them.
 * **Documents** — v0.0.8: LaTeX editor, presentation editor, Overleaf (``documents``).
 * **Updates**, **Tutorials**, **Beta Tester**, **About** — version, author, project page.
@@ -222,7 +222,7 @@ class SettingsDialog(QDialog):
             if str(key).endswith(':theme-studio'):
                 continue                    # v0.0.20: Theme Studio is built in (Settings › Appearance)
             if str(key).endswith(':agent-hub'):
-                continue                    # v0.1.0: the assistant is built in, with its own settings window
+                continue                    # v0.0.21: the assistant is built in, with its own settings window
             pages.insert(len(pages) - 1, (key, beta_label(label), 'ai'))
             self._builders[key] = lambda factory=factory, label=label: self._extension_page(factory, label)
         from spm_studio.shared.appearance import icon
@@ -492,9 +492,9 @@ class SettingsDialog(QDialog):
         b.clicked.connect(w.open_shortcut_options)
         self._action_row(v, 'Keyboard shortcuts', 'See and change every shortcut.', b)
         layout.addWidget(box)
-        # v0.1.0: the one line about the assistant; all of its options are in its own settings window.
+        # v0.0.21: the one line about the assistant; all of its options are in its own settings window.
         b = QPushButton('Open its settings')
-        b.setObjectName('OpenAssistantSettingsV010')
+        b.setObjectName('OpenAssistantSettingsV0021')
         b.clicked.connect(lambda: w.open_assistant_settings())
         self._action_row(layout, 'AI assistant: open its settings', '', b)
 

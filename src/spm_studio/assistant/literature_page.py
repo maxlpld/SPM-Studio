@@ -1,6 +1,6 @@
 """Literature sources of the assistant — Consensus and Zotero — as a page of the **Agent Hub settings**.
 
-v0.1.0: moved here from SPM Studio's main Settings (one place for every AI option). The page is the same as
+v0.0.21: moved here from SPM Studio's main Settings (one place for every AI option). The page is the same as
 before (v0.0.7) and edits the same settings file, so nothing had to be copied: your connections, keys (in the
 keyring) and choices are kept as they were.
 """

@@ -718,7 +718,7 @@ def test_latex_editor_adds_packages_and_offers_to_install(window, qt, home, tmp_
 
 
 def test_assistant_gets_a_window_of_its_own(window, qt, home, tmp_path):
-    # v0.1.0: the assistant is Agent Hub; for an editor it opens in a window of its own beside it
+    # v0.0.21: the assistant is Agent Hub; for an editor it opens in a window of its own beside it
     from spm_studio.documents import latex_project
     from agent_hub.ui.window import DetachedWindow
     dock = window.ai_dock

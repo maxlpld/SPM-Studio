@@ -304,7 +304,7 @@ class SPMHost(ah_host.Host):
 
     def settings_pages(self) -> list[tuple]:
         """SPM Studio's AI pages inside the Agent Hub settings: literature sources and its own Pi / assistant
-        set-up (moved here from SPM Studio's main Settings in 0.1.0)."""
+        set-up (moved here from SPM Studio's main Settings in 0.0.21)."""
         window = self.main_window
 
         def literature(parent):

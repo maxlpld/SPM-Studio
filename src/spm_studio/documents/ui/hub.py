@@ -158,7 +158,7 @@ class DocumentHub(QObject):
         return win
 
     def open_todo(self):
-        """The to-do list & notes window (v0.1.0: upgraded — lists, deadlines, tags, priorities, subtasks, linked to
+        """The to-do list & notes window (v0.0.21: upgraded — lists, deadlines, tags, priorities, subtasks, linked to
         the calendar; one window per application; the first list was copied into it once, untouched)."""
         organizer = getattr(self.main_window, 'organizer', None) if self.main_window is not None else None
         if organizer is not None:

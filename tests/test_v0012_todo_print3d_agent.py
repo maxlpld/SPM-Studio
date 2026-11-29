@@ -195,7 +195,7 @@ def app():
 
 
 def test_todo_window_check_style_erase_and_persist(app, data_home, monkeypatch):
-    # v0.1.0: the upgraded to-do window keeps every feature of the first one
+    # v0.0.21: the upgraded to-do window keeps every feature of the first one
     from PySide6.QtWidgets import QMessageBox
     from agent_hub import host as ah_host
     from agent_hub.organizer import shared

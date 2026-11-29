@@ -40,7 +40,7 @@ def _qt_session_lifetime():
 
 @pytest.fixture(autouse=True)
 def _isolated_agent_hub(tmp_path_factory, monkeypatch):
-    """v0.1.0: every test has its own Agent Hub folder (chats, calendar, to-do, mail, settings), so no test can
+    """v0.0.21: every test has its own Agent Hub folder (chats, calendar, to-do, mail, settings), so no test can
     read or write a real user's data, and the shared organizer / host never leak from one test to the next."""
     folder = tmp_path_factory.mktemp('agent-hub')
     monkeypatch.setenv('AGENT_HUB_DATA', str(folder))

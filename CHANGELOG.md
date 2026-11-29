@@ -7,7 +7,7 @@ so write it for users. Add new versions **at the top**.
 The internal builds that preceded the GitHub project (0.7.0 – 0.8.3) are documented in
 [`docs/DEVELOPMENT_HISTORY.md`](docs/DEVELOPMENT_HISTORY.md).
 
-## 0.1.0 — 2026-11-28
+## 0.0.21 — 2026-11-29
 
 ### A new AI assistant, and a calendar, a to-do list and e-mail
 
@@ -78,7 +78,6 @@ originals stay untouched, so going back to 0.0.x still works).
   filled and the reply drafted, and you see both side by side before anything is sent.
 - New mail is checked in the background only while an account is connected.
 
-## 0.0.21 — 2026-11-27
 
 ### Microscope calibration: Z from monatomic steps, X/Y from the Au(111) herringbones
 

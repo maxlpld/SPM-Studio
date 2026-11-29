@@ -195,7 +195,7 @@ def _outline_settings_and_order_of_channel_tiles(window, app):
 
 
 def _todo_is_a_compact_post_it_window(window, app):
-    # v0.1.0: the upgraded to-do window still works as a small post-it (one column below 640 px)
+    # v0.0.21: the upgraded to-do window still works as a small post-it (one column below 640 px)
     from PySide6.QtCore import Qt
     win = window.documents.open_todo()
     for _ in range(3):                      # the window narrows step by step, like a drag of its edge

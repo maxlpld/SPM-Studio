@@ -1,5 +1,5 @@
 """The ``<spm-doc>{"app": "todo", …}`` requests of the classic assistant, and the extension API's to-do count,
-on the upgraded to-do list (0.1.0). Same actions and answers as before: read, add_task, update_task,
+on the upgraded to-do list (0.0.21). Same actions and answers as before: read, add_task, update_task,
 delete_task, set_notes / append_notes; tasks are referred to by their old id, new id or number."""
 from __future__ import annotations
 

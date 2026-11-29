@@ -521,7 +521,7 @@ def test_beta_page_activation_flow(window, fake_service):
 
 
 def test_assistant_states_and_extension_hooks(window):
-    # v0.1.0: the Agent Hub engine reports the same states to extensions as the classic panel did
+    # v0.0.21: the Agent Hub engine reports the same states to extensions as the classic panel did
     dock = window.ai_dock
     core = dock.ensure()
     seen = []
