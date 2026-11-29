@@ -34,16 +34,19 @@ export class ChatView {
       this.actionsEl);
     container.append(h('div', { class: 'chat' }, top, this.messagesEl, this.composer));
     if (!chatId) { this.renderEmpty(); this.syncComposer(); return; }
+    let chat;
     try {
-      this.chat = await api.get(`/api/v1/chats/${chatId}`);
+      chat = await api.get(`/api/v1/chats/${chatId}`);
     } catch (err) {
-      this.renderEmpty(err.message);
+      if (this.chatId === chatId) this.renderEmpty(err.message);
       return;
     }
+    if (this.chatId !== chatId || this.container !== container) return;      // another chat was opened meanwhile
+    this.chat = chat;
     if (this.chat.run) this.state.runs[chatId] = this.chat.run;
     this.renderAll();
     this.input.focus();
-    if (this.state.pendingAsk) {                      // asked by the host application
+    if (this.state.pendingAsk && this.state.pendingAsk.chat === chatId) {     // asked by the host application
       const { text, send } = this.state.pendingAsk;
       this.state.pendingAsk = null;
       this.prefill(text, send);

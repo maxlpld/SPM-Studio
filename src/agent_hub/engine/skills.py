@@ -31,6 +31,7 @@ SKILL_DIRS = {'claude-code': ('.claude', 'skills'), 'codex': ('.codex', 'skills'
 NATIVE = {'claude-code', 'codex', 'pi'}
 MAX_FILES = 2000
 MAX_BYTES = 50_000_000
+COPY_MARK = '.agent-hub-copy'           # a skill copied (not linked) into a tool folder: ours to remove
 TAG = re.compile(r'<hub-skill\s+install\s*=\s*"([^"]{3,400})"\s*/?>', re.I)
 GITHUB = re.compile(r'^https://github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?(?:/tree/([^/]+)(?:/(.+?))?)?/?$')
 SCRIPT_SUFFIXES = {'.sh', '.py', '.js', '.ts', '.mjs', '.cjs', '.ps1', '.bat', '.cmd', '.rb', '.pl'}
@@ -339,13 +340,17 @@ class Library:
             done = []
             folder.mkdir(parents=True, exist_ok=True)
             for entry in folder.iterdir():
+                wanted = index.get(entry.name, {}).get('enabled')
                 if entry.is_symlink():
-                    try:
-                        target = Path(os.readlink(entry))
-                    except OSError:
-                        continue
-                    if self.root in target.parents and not index.get(entry.name, {}).get('enabled'):
-                        entry.unlink()
+                    # realpath also normalises Windows' \\?\ prefix of link targets
+                    target = Path(os.path.realpath(entry))
+                    if self.root.resolve() in target.parents and not wanted:
+                        try:
+                            entry.unlink()
+                        except (IsADirectoryError, PermissionError):
+                            os.rmdir(entry)                    # a directory symlink on Windows
+                elif entry.is_dir() and (entry / COPY_MARK).is_file() and not wanted:
+                    shutil.rmtree(entry, ignore_errors=True)
             for name, meta in index.items():
                 if not meta.get('enabled'):
                     continue
@@ -354,8 +359,9 @@ class Library:
                     continue                                   # never replace the user's own skill folder
                 try:
                     link.symlink_to(self.root / name, target_is_directory=True)
-                except OSError:
-                    shutil.copytree(self.root / name, link)    # no symlinks (Windows without developer mode)
+                except OSError:                                # no symlinks (Windows without developer mode)
+                    shutil.copytree(self.root / name, link)
+                    (link / COPY_MARK).write_text('installed by Agent Hub; removed when the skill is disabled\n')
                 done.append(name)
             report[agent] = done
         return report

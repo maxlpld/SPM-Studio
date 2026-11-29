@@ -176,14 +176,13 @@ class Worktrees:
 
     def run_ci(self, path: Path, sha: str) -> dict:
         command = self.engine.conf.get('ci_command') or default_ci_command()
-        if isinstance(command, str):
-            command = ['bash', '-c', command]
+        shell = isinstance(command, str)            # a command line: the system shell (cmd on Windows)
         if not command:
             return {'sha': sha, 'ok': False, 'ran': False, 'summary': 'No CI command is set up '
                     '(Settings › Worktrees › CI command).', 'log': ''}
         started = time.time()
         try:
-            r = subprocess.run(command, cwd=str(path), capture_output=True, text=True, timeout=3600)
+            r = subprocess.run(command, cwd=str(path), capture_output=True, text=True, timeout=3600, shell=shell)
             out = (r.stdout + r.stderr)
             ok = r.returncode == 0
         except (OSError, subprocess.SubprocessError) as exc:

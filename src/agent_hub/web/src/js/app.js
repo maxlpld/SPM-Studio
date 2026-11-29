@@ -30,7 +30,7 @@ async function boot() {
     applyHostTheme(await call('theme'));
     if (b.themeChanged) b.themeChanged.connect(applyHostTheme);
     // the host (an editor, the to-do list …) asks: a new chat with the text, sent when asked to
-    if (b.askAssistant) b.askAssistant.connect((text, send) => { state.pendingAsk = { text, send }; newChat(); });
+    if (b.askAssistant) b.askAssistant.connect((text, send) => newChat('', '', { text, send }));
     document.documentElement.classList.add('in-host');
   }
   const pairCode = (location.hash.match(/pair=([A-Za-z0-9-]+)/) || [])[1];
@@ -281,9 +281,11 @@ async function editProject(p) {
   if (r === 'save') await api.patch(`/api/v1/projects/${p.id}`, { name: name.value, folder: folder.value, instructions: instr.value });
 }
 
-export async function newChat(project = '', mode = '') {
+export async function newChat(project = '', mode = '', ask = null) {
   const chat = await api.post('/api/v1/chats', { project, mode, backend: state.settings.default_backend || 'auto' });
   state.chats.unshift(chat);
+  // a question from the host belongs to this new chat only (another chat's view still loading must not take it)
+  if (ask) state.pendingAsk = { chat: chat.id, text: ask.text, send: ask.send };
   openChat(chat.id);
 }
 
