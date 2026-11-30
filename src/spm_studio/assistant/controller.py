@@ -42,16 +42,29 @@ class AssistantController(QObject):
             return self._incompatible(str(exc))
         if self._wants_web():
             return self._ensure_web()
-        from agent_hub.instance import InstanceGuard
-        guard = InstanceGuard(self.host.data_dir())
-        if not guard.acquire():
-            guard.ask_owner_to_show()
+        # one engine for Agent Hub and SPM Studio, whichever was installed first (Agent Hub 0.5): connect to the
+        # engine that runs (background service or the Agent Hub app), or take the folder over from an idle window
+        mode, guard = self._acquire_shared()
+        if mode == 'connect':
+            try:
+                from agent_hub.shell import webengine_available
+                web_ok = webengine_available()
+            except ImportError:
+                web_ok = False
+            if web_ok:
+                return self._ensure_web()
+            return self._incompatible('Agent Hub already runs on this computer (its app or the background service); '
+                                      'showing it here needs Qt WebEngine (PySide6-Addons).')
+        if mode == 'incompatible':
+            return self._incompatible(guard)
+        if mode != 'native':
             from PySide6.QtWidgets import QMessageBox
             QMessageBox.information(self.main_window, 'AI assistant', 'The assistant is open in its own Agent Hub '
-                                    'window on this computer and owns the chats (brought to the front). Close it '
-                                    'there to use it inside SPM Studio.')
+                                    'window on this computer and agents are working there, so it keeps the chats '
+                                    'until they finish (brought to the front). Open it here again afterwards.')
             return None
         self.guard = guard
+        guard.handoffRequested.connect(self._hand_over)
         from agent_hub.core import HubCore
         from agent_hub.ui.window import HubDock
         self.core = HubCore(parent=self.main_window)
@@ -74,6 +87,35 @@ class AssistantController(QObject):
             self.dock.hub.show_banner(f"{self.migration['chats']} conversation(s) of the classic assistant were "
                                       'copied here (the originals are unchanged).')
         return self.core
+
+    def _acquire_shared(self):
+        try:
+            from agent_hub.instance import acquire_shared
+        except ImportError:                                # an older bundled Agent Hub
+            from agent_hub.instance import InstanceGuard
+            guard = InstanceGuard(self.host.data_dir())
+            return ('native', guard) if guard.acquire() else ('busy', guard)
+        return acquire_shared(self.host.data_dir())
+
+    def _hand_over(self, reply):
+        """The Agent Hub app opens on this computer: give it the chats when no agent works here."""
+        if self.core is None or self.web or self.core.active_runs():
+            reply(False)
+            return
+        try:
+            self.dock.close_panel()
+            self.main_window.removeDockWidget(self.dock)
+            self.dock.deleteLater()
+        except (AttributeError, RuntimeError):
+            pass
+        self.dock = None
+        self.core.shutdown()
+        self.core = None
+        if self.guard is not None:
+            self.guard.release()
+            self.guard = None
+        reply(True)
+        self.shownChanged.emit(False)
 
     def _shown(self, shown):
         self.shownChanged.emit(bool(shown))
