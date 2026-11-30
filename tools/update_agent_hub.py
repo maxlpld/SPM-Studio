@@ -3,6 +3,7 @@
 
     python tools/update_agent_hub.py v0.4.0                 # fetch, verify, update the pin, CI, commit if green
     python tools/update_agent_hub.py v0.4.0 --no-commit     # stop after CI (changes left in the working tree)
+    python tools/update_agent_hub.py v0.4.0 --skip-ci       # bundle only (the follow-agent-hub workflow tests)
 
 1. Fetch the release's wheel, ``agent_hub.pin.json`` and ``SHA256SUMS.txt`` (``gh release download``, or the
    public download URL when gh is not available).
@@ -104,6 +105,8 @@ def main(argv=None) -> int:
     ap.add_argument('tag', help='release tag, e.g. v0.4.0')
     ap.add_argument('--repo', default='maxlpld/Agent-Hub')
     ap.add_argument('--no-commit', action='store_true')
+    ap.add_argument('--skip-ci', action='store_true',
+                    help='only fetch, verify and bundle (the follow-agent-hub workflow runs the tests itself)')
     args = ap.parse_args(argv)
     with tempfile.TemporaryDirectory(prefix='agent-hub-update-') as tmp:
         tmp = Path(tmp)
@@ -113,6 +116,9 @@ def main(argv=None) -> int:
     print(f"verified and installed Agent Hub {pin['version']} ({pin['commit'][:10]}, tree {pin['tree_sha256'][:12]})")
     if not vendor.check():
         return 1
+    if args.skip_ci:
+        print('bundled; tests skipped (--skip-ci), nothing committed.')
+        return 0
     if not run_ci(allow_dirty=True):
         print('CI is red: nothing committed (the changes are left in the working tree).', file=sys.stderr)
         return 1
