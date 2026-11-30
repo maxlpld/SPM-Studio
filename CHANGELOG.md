@@ -7,6 +7,29 @@ so write it for users. Add new versions **at the top**.
 The internal builds that preceded the GitHub project (0.7.0 – 0.8.3) are documented in
 [`docs/DEVELOPMENT_HISTORY.md`](docs/DEVELOPMENT_HISTORY.md).
 
+## 0.0.23 — 2026-11-30
+
+### Agent Hub 0.5: it works with your real tools, clearer settings, a calmer look
+
+- **The assistant answers with the tool you chose and says so.** Pi, Claude Code, Codex and local models were
+  checked end to end; every reply shows which one answered and which model it used.
+- **It knows its own setup.** Ask "Are you connected to my Claude subscription?" and it answers correctly: every
+  backend gets a short note about the connected accounts, the routing and the permissions (never a key or token).
+- **Ask another AI from the chat** with `@claude`, `@codex`, `@pi` or `@local` (completed as you type), or "ask
+  Claude …": that one message goes to that AI, in the same chat.
+- **No more doubled replies, no emoji** in status lines passed through by other tools.
+- **Usage rings for your cloud accounts only** (no Pi ring), with a Refresh button and "updated … ago"; old values
+  are refreshed when the assistant opens (one tiny Claude request; can be turned off).
+- **Settings rebuilt** in SPM Studio's style, with a few clear pages and a search; SPM Studio's own assistant
+  options (literature sources) are on a page named "SPM Studio", and SPM Studio's Pi setup is under Agents › Pi.
+- **Calmer panel**: a thin spinner while working, a line warning icon when a chat waits for you or failed, a small
+  dot for an unread reply; a small line cross to close a tab; fewer toolbar icons; a clean model selector.
+- **One assistant for SPM Studio and the Agent Hub app**, whichever you installed first: same chats, accounts,
+  settings and skills, and one engine (the one already running is used).
+- The assistant's Updates page points to SPM Studio's own update check (Agent Hub comes with SPM Studio).
+- Behind the scenes: a workflow now bundles every new Agent Hub release after testing it on Linux, Windows and
+  macOS, and opens a pull request (or an issue when a test fails).
+
 ## 0.0.22 — 2026-11-29
 
 ### Agent Hub 0.4: the same assistant in SPM Studio, your browser and your iPhone
