@@ -9,6 +9,13 @@ import gc
 import os
 import pytest
 
+# Tests never read or write the system keyring: a key stored there by the user (e.g. a Consensus sign-in) must not
+# change what a test sees, and a locked keychain must not block a run.
+os.environ['PYTHON_KEYRING_BACKEND'] = 'keyring.backends.fail.Keyring'
+# Tests that compile LaTeX change HOME; TeX would then miss packages the user installed in ~/texmf. Keep the user's
+# own TeX tree visible (it is read-only for the tests).
+os.environ.setdefault('TEXMFHOME', str(Path.home() / 'texmf'))
+
 @pytest.fixture(scope="session", autouse=True)
 def _qt_session_lifetime():
     if sys.platform not in ("linux", "win32", "darwin") or not (
