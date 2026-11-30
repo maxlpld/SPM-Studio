@@ -52,7 +52,7 @@ def _public_context(workspace: Path, tools: bool) -> str:
 
 
 def hub_text(project: dict | None, projects: list[dict], conf: dict, roots: list[Path], tools: bool,
-             github_login: str = '', github_text: str = '') -> str:
+             github_login: str = '', github_text: str = '', setup_text: str = '') -> str:
     name = (project or {}).get('name', 'No project (unsorted chats)')
     from .host import current
     host_label = current().label
@@ -94,14 +94,16 @@ def hub_text(project: dict | None, projects: list[dict], conf: dict, roots: list
                      'automatic sorting is on). Do it at most once and only when it is obvious.')
     if tools and github_text:
         parts.append('\n' + github_text)
+    if setup_text:
+        parts.append('\n' + setup_text)
     return '\n'.join(parts)
 
 
 def build(chat: dict, project: dict | None, projects: list[dict], conf: dict, hub_root: Path,
-          workspace: Path, roots: list[Path], tools: bool, github_text: str = '') -> Path:
+          workspace: Path, roots: list[Path], tools: bool, github_text: str = '', setup_text: str = '') -> Path:
     base = _public_context(workspace, tools) if tools else ''
     text = (base + '\n\n' if base else '') + hub_text(project, projects, conf, roots, tools,
-                                                      github_text=github_text)
+                                                      github_text=github_text, setup_text=setup_text)
     folder = Path(hub_root) / 'context'
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / f"{chat['id']}.md"

@@ -1,11 +1,12 @@
-"""Agent Hub settings (one window, categories on the left) and the project editor."""
+"""Agent Hub settings (one window, SPM Studio's layout: pages on the left, each with one plain sentence at its top
+and titled sections) and the project editor. Pages, order and search texts come from ``settings_layout``."""
 from __future__ import annotations
 
 import html
 import json
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QThread, Signal
+from PySide6.QtCore import QSize, Qt, QThread, Signal
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
                                QFormLayout, QGroupBox, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QRadioButton,
@@ -14,12 +15,16 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox,
 from .. import settings_store as ss
 from ..host import current as current_host
 from ..scheduler import GROUP_LABELS
+from .settings_sections import SectionsMixin
 
 FOLDERS = [('general', 'Its own folder (in the Agent Hub data)')]
-PAGES = ['General', 'Appearance & Theme', 'AI Providers & Accounts', 'Pi Agent', 'Models & Routing',
-         'Brainstorming', 'Voice & Transcription', 'Connections & Integrations', 'Projects & Memory',
-         'Permissions & Security', 'Usage & Budgets', 'Local Hardware Monitoring', 'Desktop Integration',
-         'Remote Access', 'Updates & Diagnostics']
+# Older page names (still accepted by ``select``): where each went in 0.5.
+OLD_PAGES = {'general': 'general', 'appearance': 'general', 'ai providers': 'accounts', 'pi agent': 'agents',
+             'models & routing': 'routing', 'brainstorming': 'routing', 'voice': 'voice',
+             'connections': 'agents', 'projects': 'general', 'permissions': 'permissions', 'usage': 'routing',
+             'local hardware': 'general', 'desktop': 'general', 'remote': 'mode', 'updates': 'updates',
+             'diagnostics': 'about', 'calendar': 'organizer', 'to-do': 'organizer', 'e-mail': 'organizer',
+             'assistant & organizer': 'organizer'}
 
 
 def _hint(text):
@@ -123,87 +128,212 @@ class ProjectDialog(QDialog):
 
 
 # ====================================================================== settings
-class SettingsDialog(QDialog):
+class SettingsDialog(SectionsMixin, QDialog):
     def __init__(self, core, parent=None):
         super().__init__(parent)
+        from .. import settings_layout
+        from .svg_icons import icon as line_icon
         self.core = core
         self.host = current_host()
         self.conf = dict(core.conf)
         self.jobs = []
-        self.setWindowTitle('Agent Hub settings')
-        self.resize(900, 680)
-        lay = QVBoxLayout(self)
-        top = QHBoxLayout()
-        self.search = QLineEdit()
-        self.search.setPlaceholderText('Search settings…')
-        self.search.textChanged.connect(self._filter)
-        top.addWidget(self.search)
-        lay.addLayout(top)
-        split = QSplitter(Qt.Orientation.Horizontal)
-        self.nav = QListWidget()
-        self.nav.setMaximumWidth(230)
-        self.stack = QStackedWidget()
-        self.page_text = {}
-        builders = [self._general, self._appearance, self._providers, self._pi, self._routing, self._brainstorm,
-                    self._voice, self._connections, self._projects, self._permissions, self._usage, self._monitor,
-                    self._desktop, self._remote, self._diagnostics]
-        self.pages = list(PAGES)
         self.extra_pages = []                    # (title, widget, save(conf) | None)
-        # 0.3: calendar, to-do, e-mail and the assistant's use of them
-        from .organizer.settings_pages import PAGES as ORGANIZER_PAGES
-        for cls in ORGANIZER_PAGES:
-            self.pages.insert(self.pages.index('Connections & Integrations') + 1 + len(self.extra_pages), cls.title)
-            builders.insert(self.pages.index(cls.title),
-                            lambda cls=cls: self._extra(cls.title, lambda parent, c=cls: c(self.core.organizer,
-                                                                                           self.conf, parent)))
-        # host pages (e.g. SPM Studio: literature sources, its Pi setup)
+        self.setWindowTitle('Agent Hub settings')
+        self.setObjectName('hubSettings')
+        from . import theme
+        self.setStyleSheet(theme.stylesheet() + theme.settings_stylesheet())
+        self.resize(980, 700)
+        root = QHBoxLayout(self)
+        root.setSpacing(14)
+        left = QVBoxLayout()
+        left.setSpacing(8)
+        self.search = QLineEdit()
+        self.search.setObjectName('hubSearch')
+        self.search.setPlaceholderText('Search settings')
+        self.search.setClearButtonEnabled(True)
+        self.search.textChanged.connect(self._filter)
+        left.addWidget(self.search)
+        self.nav = QListWidget()
+        self.nav.setObjectName('hubSettingsNav')
+        self.nav.setIconSize(QSize(18, 18))
+        left.addWidget(self.nav, 1)
+        root.addLayout(left)
+        right = QVBoxLayout()
+        self.stack = QStackedWidget()
+        right.addWidget(self.stack, 1)
+        self.results = QListWidget()             # search results: option, page › section
+        self.results.setObjectName('hubSearchResults')
+        self.results.hide()
+        self.results.itemActivated.connect(self._open_result)
+        self.results.itemClicked.connect(self._open_result)
+        right.addWidget(self.results, 1)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(self._save)
+        buttons.rejected.connect(self.reject)
+        right.addWidget(buttons)
+        root.addLayout(right, 1)
+        # host pages: one page named after the host; its Pi setup goes to Agents › Pi when the host says so
         try:
             host_pages = list(self.host.settings_pages() or [])
         except Exception:
             host_pages = []
-        for title, factory, saver in host_pages:
-            self.pages.insert(self.pages.index('Connections & Integrations') + 1, title)
-            builders.insert(self.pages.index(title), lambda f=factory, tt=title, sv=saver: self._extra(tt, f, sv))
-        for name, build in zip(self.pages, builders):
-            page = build()
+        self.host_agent_pages = []
+        host_sections = []
+        for entry in host_pages:
+            title, factory, saver = entry[:3]
+            place = entry[3] if len(entry) > 3 else 'host'
+            if place == 'agents':
+                self.host_agent_pages.append((title, self._sec_host(title, factory, saver)))
+            else:
+                host_sections.append((title, lambda t=title, f=factory, sv=saver: self._sec_host(t, f, sv)))
+        try:
+            has_integrations = bool(self.host.integrations())
+        except Exception:
+            has_integrations = False
+        if has_integrations:
+            host_sections.append(('Connections', self._sec_host_integrations))
+        standalone = self.host.name == 'standalone'
+        sections = {
+            'general': [('Interface', self._sec_interface), ('Start', self._sec_start),
+                        ('Chats and projects', self._projects), ('Notifications', self._sec_notifications),
+                        ('Local monitoring', self._monitor)],
+            'accounts': [('Cloud subscriptions', self._sec_subscriptions), ('API keys and local servers',
+                                                                           self._sec_api_keys),
+                         ('Local models', self._sec_local_models)],
+            'agents': [('', self._sec_agents), ('Worktrees', self._sec_worktrees), ('GitHub', self._sec_github)],
+            'routing': [('Profiles and limits', self._routing), ('Brainstorming', self._brainstorm),
+                        ('Usage rings', self._sec_usage)],
+            'permissions': [('', self._permissions)],
+            'mode': [('Mode', self._sec_mode), ('Server guide', self._sec_guide), ('Paired devices',
+                                                                                  self._sec_devices)],
+            'skills': [('', self._sec_skills)],
+            'organizer': [('', self._sec_organizer)],
+            'voice': [('', self._voice)],
+            'updates': [('', self._sec_updates)],
+            'about': [('', self._sec_about), ('Diagnostics', self._diagnostics)],
+            'host': host_sections,
+        }
+        layout = settings_layout.layout(self.host.label, host_page=bool(host_sections) and not standalone)
+        self.page_keys, self.page_text, self.pages = [], {}, []
+        for spec in layout['pages']:
+            built = self._build_page(spec, sections.get(spec['key'], []))
             scroll = QScrollArea()
             scroll.setWidgetResizable(True)
-            scroll.setWidget(page)
+            scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+            scroll.setWidget(built)
             self.stack.addWidget(scroll)
-            self.nav.addItem(name)
-            words = []
-            for kind in (QLabel, QCheckBox, QRadioButton, QPushButton):
-                words += [w.text() + ' ' + w.toolTip() for w in page.findChildren(kind)]
-            for combo in page.findChildren(QComboBox):
-                words += [combo.itemText(i) for i in range(combo.count())]
-            self.page_text[name] = ' '.join(words).lower()
+            item = QListWidgetItem(line_icon(spec['icon']), spec['title'])
+            item.setToolTip(spec['intro'])
+            self.nav.addItem(item)
+            self.page_keys.append(spec['key'])
+            self.pages.append(spec['title'])
+            words = [spec['title'], spec['intro']]
+            for kind in (QLabel, QCheckBox, QRadioButton, QPushButton, QGroupBox):
+                for w in built.findChildren(kind):
+                    words.append((w.title() if isinstance(w, QGroupBox) else w.text()) + ' ' + w.toolTip())
+            for combo in built.findChildren(QComboBox):
+                words += [combo.itemText(i) for i in range(combo.count())] + [combo.toolTip()]
+            for e in layout['entries']:
+                if e['page'] == spec['key']:
+                    words += [e['label'], e['help'], e['section']]
+            self.page_text[spec['key']] = ' '.join(words).lower()
+        self.entries = layout['entries']
+        self._fit_nav()
         self.nav.currentRowChanged.connect(self.stack.setCurrentIndex)
         self.nav.setCurrentRow(0)
-        split.addWidget(self.nav)
-        split.addWidget(self.stack)
-        split.setStretchFactor(1, 1)
-        lay.addWidget(split, 1)
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
-        buttons.accepted.connect(self._save)
-        buttons.rejected.connect(self.reject)
-        lay.addWidget(buttons)
+
+    def _fit_nav(self):
+        """The page list is as wide as its longest entry (never cut), like SPM Studio's."""
+        from PySide6.QtGui import QFont, QFontMetrics
+        self.nav.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.nav.setTextElideMode(Qt.TextElideMode.ElideNone)
+        bold = QFont(self.nav.font())
+        bold.setBold(True)
+        metrics = QFontMetrics(bold)
+        longest = max((metrics.horizontalAdvance(self.nav.item(i).text()) for i in range(self.nav.count())),
+                      default=80)
+        width = max(190, longest + self.nav.iconSize().width() + 48)
+        self.nav.setFixedWidth(width)
+        self.search.setFixedWidth(width)
+        for i in range(self.nav.count()):
+            self.nav.item(i).setSizeHint(QSize(0, max(32, metrics.height() + 14)))
+
+    def _build_page(self, spec, sections):
+        page = QWidget()
+        page.setObjectName('hubSettingsPage')
+        v = QVBoxLayout(page)
+        v.setContentsMargins(4, 0, 12, 8)
+        v.setSpacing(12)
+        heading = QLabel(spec['title'])
+        heading.setObjectName('hubHeading')
+        v.addWidget(heading)
+        v.addWidget(_hint(html.escape(spec['intro'])))
+        for title, build in sections:
+            try:
+                widget = build()
+            except Exception as exc:                 # a broken section never breaks the settings
+                widget = _hint(f'This part could not be built: {html.escape(str(exc))}')
+            if title:
+                box = QGroupBox(title)
+                box.setObjectName('hubSection')
+                QVBoxLayout(box).addWidget(widget)
+                v.addWidget(box)
+            else:
+                v.addWidget(widget)
+        v.addStretch(1)
+        return page
 
     def select(self, name: str):
-        for i in range(self.nav.count()):
-            if self.nav.item(i).text().lower().startswith(name.lower()):
-                self.nav.setCurrentRow(i)
-                return
+        """Show a page by its key, its title or an older page name (e.g. 'Pi Agent' → Agents)."""
+        low = name.lower().strip()
+        key = low if low in self.page_keys else next((k for i, k in enumerate(self.page_keys)
+                                                       if self.pages[i].lower().startswith(low)), '')
+        if not key:
+            key = next((v for k, v in OLD_PAGES.items() if low.startswith(k)), '')
+        if key in self.page_keys:
+            self.nav.setCurrentRow(self.page_keys.index(key))
+            tabs = getattr(self, 'organizer_tabs', None)
+            if key == 'organizer' and tabs is not None:
+                for i in range(tabs.count()):
+                    if low and (tabs.tabText(i).lower().startswith(low[:4]) or low.startswith(tabs.tabText(i).lower())):
+                        tabs.setCurrentIndex(i)
+            return True
+        return False
 
     def _filter(self, text):
+        """Search every option (labels, help texts and tooltips): pages without a match are hidden, and the
+        matching options are listed (activate one to open its page)."""
+        from .. import settings_layout
         text = text.lower().strip()
         first = None
-        for i, name in enumerate(self.pages):
-            match = not text or text in name.lower() or text in self.page_text.get(name, '')
+        for i, key in enumerate(self.page_keys):
+            match = not text or all(w in self.page_text.get(key, '') for w in text.split())
             self.nav.item(i).setHidden(not match)
             if match and first is None:
                 first = i
-        if first is not None:
+        self.results.clear()
+        if text:
+            titles = dict(zip(self.page_keys, self.pages))
+            for e in settings_layout.search(text, self.host.label):
+                if e['page'] not in titles:
+                    continue
+                item = QListWidgetItem(f"{e['label']}  ·  {titles[e['page']]} › {e['section']}")
+                item.setToolTip(e['help'])
+                item.setData(Qt.ItemDataRole.UserRole, e['page'])
+                self.results.addItem(item)
+        showing = bool(text) and self.results.count() > 0
+        self.results.setHidden(not showing)
+        self.stack.setHidden(showing)
+        if first is not None and not showing:
             self.nav.setCurrentRow(first)
+
+    def _open_result(self, item):
+        key = item.data(Qt.ItemDataRole.UserRole)
+        self.search.blockSignals(True)
+        self.search.clear()
+        self.search.blockSignals(False)
+        self._filter('')
+        self.select(key)
 
     def _job(self, fn, done, status_label=None, bar=None):
         job = _Job(fn, self.core)              # parented to the engine: survives this dialog
@@ -262,12 +392,10 @@ class SettingsDialog(QDialog):
 
     # ---------------------------------------------------------------- appearance
     def _appearance(self):
+        from .settings_sections import action_row
         page = QWidget()
         v = QVBoxLayout(page)
-        if self.host.name != 'standalone':
-            v.addWidget(_hint(f'Inside {html.escape(self.host.label)} the hub follows its active theme and Theme '
-                              'Studio profiles live (chats keep running when the theme changes).'))
-        form = QFormLayout()
+        v.setContentsMargins(0, 0, 0, 0)
         self.theme = QComboBox()
         self.theme.addItem('Light', 'light')
         self.theme.addItem('Dark', 'dark')
@@ -275,24 +403,28 @@ class SettingsDialog(QDialog):
         if cur not in ('light', 'dark'):
             self.theme.addItem(Path(cur).name, cur)
         self.theme.setCurrentIndex(max(0, self.theme.findData(cur)))
-        imp = QPushButton('Import a theme file (SPM Studio / Theme Studio JSON)…')
+        inside = (f'Inside {self.host.label} Agent Hub follows its theme live. ' if self.host.name != 'standalone'
+                  else '')
+        action_row(v, 'Theme', inside + 'Light, dark or an imported theme file for the standalone window.', self.theme)
+        files = QWidget()
+        fl = QHBoxLayout(files)
+        fl.setContentsMargins(0, 0, 0, 0)
+        imp = QPushButton('Import…')
+        imp.setToolTip('Import a theme file (SPM Studio / Theme Studio JSON). Themes use semantic tokens (background, '
+                       'surface, foreground, accent, muted, sidebar, input, border, selection, warning, danger, '
+                       'success, radius, font_family, font_size, and hub_* tokens); missing tokens get defaults.')
         imp.clicked.connect(self._import_theme)
-        exp = QPushButton('Export the current theme…')
+        exp = QPushButton('Export…')
+        exp.setToolTip('Export the current theme as a JSON file.')
         exp.clicked.connect(self._export_theme)
-        form.addRow('Standalone theme', self.theme)
-        form.addRow('', imp)
-        form.addRow('', exp)
+        fl.addWidget(imp)
+        fl.addWidget(exp)
+        action_row(v, 'Theme files', 'SPM Studio / Theme Studio JSON files.', files)
         self.scale = QSpinBox()
         self.scale.setRange(70, 200)
         self.scale.setSuffix(' %')
         self.scale.setValue(self.conf['font_scale'])
-        form.addRow('Text size', self.scale)
-        v.addLayout(form)
-        v.addWidget(_hint('Themes use semantic tokens (background, surface, foreground, accent, muted, sidebar, '
-                          'input, border, selection, warning, danger, success, radius, font_family, font_size, and '
-                          'hub_* tokens such as hub_user_bubble, hub_code_bg, hub_status_running, hub_graph_1). '
-                          'Older themes get defaults for missing tokens.'))
-        v.addStretch(1)
+        action_row(v, 'Text size', 'Size of the text in Agent Hub.', self.scale)
         return page
 
     def _import_theme(self):
@@ -323,17 +455,13 @@ class SettingsDialog(QDialog):
     def _providers(self):
         page = QWidget()
         v = QVBoxLayout(page)
-        v.addWidget(_hint('Connect several providers and accounts at once. API keys go to the system keyring '
-                          '(never to files, logs or exports). A website subscription (claude.ai, chatgpt.com) is '
-                          'not an API: use the official agents below for subscriptions.'))
-        box = QGroupBox('Agents found on this computer (they use their own sign-in)')
-        b = QVBoxLayout(box)
-        self.agents_label = QLabel('')
-        self.agents_label.setWordWrap(True)
-        b.addWidget(self.agents_label)
-        v.addWidget(box)
-        box2 = QGroupBox('Direct connections (API keys, local servers)')
+        v.addWidget(_hint('Anthropic, OpenAI, Gemini, Mistral, OpenRouter, DeepSeek, any OpenAI-compatible endpoint, '
+                          'LM Studio and llama.cpp. Keys go to the system keyring (never to files, logs or '
+                          'exports).'))
+        self.agents_label = QLabel('')           # the agents themselves are on the Agents page
+        box2 = QWidget()
         b2 = QVBoxLayout(box2)
+        b2.setContentsMargins(0, 0, 0, 0)
         self.conn_list = QListWidget()
         b2.addWidget(self.conn_list)
         row = QHBoxLayout()
@@ -347,9 +475,8 @@ class SettingsDialog(QDialog):
         self.conn_status = _hint('')
         b2.addWidget(self.conn_status)
         v.addWidget(box2)
-        v.addWidget(_hint('<b>Capabilities</b>: Pi, Claude Code and Codex are agents (files, commands, tools, with '
-                          'approvals). API and local connections are chat-only. Usage quotas of subscriptions are '
-                          'not exposed by the providers; see Usage & Budgets.'))
+        v.addWidget(_hint('API and local connections are chat-only (no file tools); the agents are on the Agents '
+                          'page. Usage limits are on Routing & usage.'))
         v.addStretch(1)
         self._fill_connections()
         return page
@@ -537,17 +664,6 @@ class SettingsDialog(QDialog):
                                             ('auto', 'Use another free model automatically'),
                                             ('queue', 'Wait until it is free')], self.conf['when_busy'], self)
         v.addWidget(box2)
-        row = QHBoxLayout()
-        local = QPushButton('Suggest a local model for this computer…')
-        local.clicked.connect(self._suggest_local)
-        row.addWidget(local)
-        row.addStretch(1)
-        v.addLayout(row)
-        self.local_bar = QProgressBar()
-        self.local_bar.hide()
-        self.local_status = _hint('')
-        v.addWidget(self.local_bar)
-        v.addWidget(self.local_status)
         v.addStretch(1)
         self._fill_defaults()
         return page
@@ -558,6 +674,8 @@ class SettingsDialog(QDialog):
         self.default_backend.addItem('Auto — choose by task size and free capacity', 'auto')
         for b in self.core.backends:
             self.default_backend.addItem(b['label'], b['key'])
+        if self.default_backend.findData(current) < 0:          # kept even when that model is not found right now
+            self.default_backend.addItem(f'{current} (not available now)', current)
         self.default_backend.setCurrentIndex(max(0, self.default_backend.findData(current)))
 
     def _suggest_local(self):
@@ -631,6 +749,8 @@ class SettingsDialog(QDialog):
         self.bs_backend.addItem('Auto — local conversational model, else a cheap API, else an agent read-only', 'auto')
         for b in self.core.backends:
             self.bs_backend.addItem(b['label'], b['key'])
+        if self.bs_backend.findData(self.conf['brainstorm_backend']) < 0:
+            self.bs_backend.addItem(f"{self.conf['brainstorm_backend']} (not available now)", self.conf['brainstorm_backend'])
         self.bs_backend.setCurrentIndex(max(0, self.bs_backend.findData(self.conf['brainstorm_backend'])))
         form.addRow('Brainstorming model', self.bs_backend)
         self.bs_research = QCheckBox('Allow bounded read-only research (reading files, web search)')
@@ -673,6 +793,8 @@ class SettingsDialog(QDialog):
         from ..voice import speech
         for dev_id, desc in speech.input_devices():
             self.voice_dev.addItem(desc, dev_id)
+        if self.conf['voice_device'] and self.voice_dev.findData(self.conf['voice_device']) < 0:
+            self.voice_dev.addItem(f"{self.conf['voice_device']} (not connected now)", self.conf['voice_device'])
         self.voice_dev.setCurrentIndex(max(0, self.voice_dev.findData(self.conf['voice_device'])))
         form.addRow('Microphone', self.voice_dev)
         self.voice_key = QLineEdit(self.conf['voice_shortcut'])
@@ -682,6 +804,9 @@ class SettingsDialog(QDialog):
         for c in ss.load_ai()['connections']:
             if ss.PROVIDERS.get(c['provider'], {}).get('wire') == 'openai':
                 self.voice_conn.addItem(c['label'], c['id'])
+        if self.conf['voice_cloud_connection'] and self.voice_conn.findData(self.conf['voice_cloud_connection']) < 0:
+            self.voice_conn.addItem(f"{self.conf['voice_cloud_connection']} (not found now)",
+                                    self.conf['voice_cloud_connection'])
         self.voice_conn.setCurrentIndex(max(0, self.voice_conn.findData(self.conf['voice_cloud_connection'])))
         form.addRow('Cloud connection', self.voice_conn)
         self.voice_consent = QCheckBox('I consent to sending recordings to this connection for transcription')
@@ -698,7 +823,7 @@ class SettingsDialog(QDialog):
         return page
 
     # ---------------------------------------------------------------- connections
-    def _connections(self):
+    def _connections(self, github_only=False, integrations_only=False):
         page = QWidget()
         v = QVBoxLayout(page)
         integrations = []
@@ -706,7 +831,7 @@ class SettingsDialog(QDialog):
             integrations = self.host.integrations()
         except Exception:
             pass
-        if integrations:
+        if integrations and not github_only:
             box = QGroupBox(f'From {self.host.label}')
             b = QVBoxLayout(box)
             for item in integrations:
@@ -722,8 +847,12 @@ class SettingsDialog(QDialog):
             b.addWidget(_hint('One source of truth: these buttons edit the same settings the host uses (no second '
                               'copy).'))
             v.addWidget(box)
-        gh = QGroupBox('GitHub')
+        if integrations_only:
+            v.addStretch(1)
+            return page
+        gh = QWidget()
         g = QVBoxLayout(gh)
+        g.setContentsMargins(0, 0, 0, 0)
         g.addWidget(_hint('Everyone signs in with <b>their own</b> GitHub account (official GitHub CLI); GitHub '
                           'decides what that account may do. Your repositories: push, pull requests, releases. '
                           'Others: fork + pull request. Pushes and releases ask first unless full access is on.'))
@@ -742,8 +871,7 @@ class SettingsDialog(QDialog):
         row.addStretch(1)
         g.addLayout(row)
         v.addWidget(gh)
-        v.addWidget(_hint('E-mail accounts, calendar sync and the to-do list have their own pages (left). Claude '
-                          'Code also uses the MCP servers you configured for it; any MCP tool that sends or '
+        v.addWidget(_hint('Claude Code also uses the MCP servers you configured for it; any MCP tool that sends or '
                           'publishes something asks you every time.'))
         v.addStretch(1)
         self._gh_check()
@@ -1071,6 +1199,23 @@ class SettingsDialog(QDialog):
                     QMessageBox.warning(self, 'Settings', f'{_title}: {exc}')
         c['monitor'] = self.mon.isChecked()
         c['monitor_interval_ms'] = self.mon_ms.value()
+        c['interface'] = self.interface_combo.currentData() or 'native'
+        c['keep_running'] = self.keep_running.isChecked()
+        for key, box in self.push_boxes.items():
+            c[key] = box.isChecked()
+        c['usage_auto_refresh'] = self.auto_refresh.isChecked()
+        c['worktrees'] = self.worktrees_box.isChecked()
+        for key, edit in self.wt_fields.items():
+            c[key] = edit.text().strip()
+        c['mode'] = self.mode_combo.currentData() or ''
+        c['remote_url'] = self.remote_url.text().strip()
+        try:
+            c['server_port'] = int(self.server_port.text().strip() or 8765)
+        except ValueError:
+            pass
+        if hasattr(self, 'updates_page'):
+            c['update_check_at_start'] = self.updates_page.auto.isChecked()
+        self._save_skills()
         self.core.save_settings(c)
         if self.host.name == 'standalone':
             from . import theme

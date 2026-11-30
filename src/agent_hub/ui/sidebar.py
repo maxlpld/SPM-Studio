@@ -14,7 +14,7 @@ import time
 
 from PySide6.QtCore import QEvent, QModelIndex, QPoint, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
-from PySide6.QtWidgets import QStyle, QStyledItemDelegate, QTreeWidget
+from PySide6.QtWidgets import QStyle, QStyledItemDelegate, QTreeWidget, QWidget
 
 from . import theme
 from .svg_icons import icon
@@ -202,3 +202,75 @@ class SidebarTree(QTreeWidget):
 
     def project_color(self, project: dict, n: int) -> str:
         return project.get('color') or PROJECT_COLORS[n % len(PROJECT_COLORS)]
+
+
+class OrganizerLinks(QWidget):
+    """Calendar, To-do and Email as sidebar entries above Projects, each with its line icon and a small badge:
+    events left today, tasks due today or overdue, unread mail and drafts waiting in the outbox."""
+
+    def __init__(self, core, open_fn, parent=None):
+        super().__init__(parent)
+        from PySide6.QtCore import QSize, QTimer
+        from PySide6.QtWidgets import QHBoxLayout, QLabel, QToolButton, QVBoxLayout
+        from .svg_icons import set_icon
+        self.core = core
+        self.setObjectName('hubOrganizerLinks')
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 2)
+        lay.setSpacing(0)
+        self.badges = {}
+        self.buttons = {}
+        for key, label, icon_name, shortcut in (('calendar', 'Calendar', 'calendar', 'Ctrl+Shift+K'),
+                                                ('todo', 'To-do', 'todo', 'Ctrl+Shift+T'),
+                                                ('mail', 'Email', 'mail', 'Ctrl+Shift+O')):
+            b = QToolButton()
+            b.setObjectName('hubSideLink')
+            b.setText(label)
+            b.setToolTip(f'{label} ({shortcut})')
+            b.setAccessibleName(label)
+            set_icon(b, icon_name, 'muted')
+            b.setIconSize(QSize(18, 18))
+            b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+            b.setAutoRaise(True)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            from PySide6.QtWidgets import QSizePolicy
+            b.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            b.clicked.connect(lambda _=False, k=key: open_fn(k))
+            row = QHBoxLayout()
+            row.setContentsMargins(0, 0, 4, 0)
+            row.setSpacing(0)
+            row.addWidget(b, 1)
+            badge = QLabel('')
+            badge.setObjectName('hubBadge')
+            badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            badge.hide()
+            row.addWidget(badge)
+            lay.addLayout(row)
+            self.badges[key] = badge
+            self.buttons[key] = b
+        self.timer = QTimer(self)
+        self.timer.setInterval(60_000)
+        self.timer.timeout.connect(self.refresh)
+        self.timer.start()
+        try:
+            core.organizerChanged.connect(self.refresh)
+        except (AttributeError, RuntimeError):
+            pass
+        QTimer.singleShot(0, self.refresh)
+
+    def refresh(self):
+        from ..organizer.badges import counts
+        try:
+            found = counts(self.core.organizer)
+        except Exception:
+            found = {}
+        tips = {'calendar': 'event(s) left today', 'todo': 'task(s) due today or overdue',
+                'mail': 'unread message(s) and draft(s) waiting'}
+        for key, badge in self.badges.items():
+            n = int(found.get(key) or 0)
+            try:
+                badge.setText(str(n) if n < 100 else '99+')
+                badge.setVisible(n > 0)
+                badge.setToolTip(f'{n} {tips[key]}')
+            except RuntimeError:
+                return

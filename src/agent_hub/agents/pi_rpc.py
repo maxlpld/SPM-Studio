@@ -22,6 +22,7 @@ class PiRpcBackend(QObject):
     status = Signal(str)
     stopped = Signal()
     activity = Signal(str)
+    retext = Signal(str, str)   # (streamed, final): the end of the shown text is replaced
 
     def __init__(self, executable:str, workspace:Path, session:Path,
                  coding:bool=False, session_id:str="default", parent=None, system_append=None, env=None):
@@ -38,7 +39,7 @@ class PiRpcBackend(QObject):
         self.process.setProcessChannelMode(QProcess.ProcessChannelMode.SeparateChannels)
         self.process.readyReadStandardOutput.connect(self._output)
         self.process.readyReadStandardError.connect(self._diagnostics)
-        self.process.errorOccurred.connect(lambda e:self.error.emit('Pi process error: '+self.process.errorString()))
+        self.process.errorOccurred.connect(self._process_error)
         self.process.finished.connect(self._exit)
         self.process.started.connect(self._started)
         self._buffer=bytearray()
@@ -50,6 +51,12 @@ class PiRpcBackend(QObject):
         self._compat=0              # 1: no --session-id/--no-approve · 2: also no --append-system-prompt
         self._stderr_tail=''
         self._got_output=False
+
+    def _process_error(self,_e):
+        try:
+            self.error.emit('Pi process error: '+self.process.errorString())
+        except RuntimeError:            # the process object is already gone (application exit)
+            pass
 
     def start(self):
         if self.process.state()!=QProcess.ProcessState.NotRunning:return
@@ -135,6 +142,7 @@ class PiRpcBackend(QObject):
         if result is None:return
         kind,value=result
         if kind=='text':self.text.emit(value)
+        elif kind=='replace':self.retext.emit(*value)
         elif kind=='log' and value.startswith(('Running tool','Tool finished')):
             self.activity.emit(value);self.log.emit(value)
         elif kind=='log':self.log.emit(redact(value))

@@ -56,11 +56,22 @@ class EngineLink:
         if self.remote:
             self.url = self.remote
             return self
-        from .engine.runner import connect_local, start_embedded
-        found = connect_local()
-        if found:
-            self.url, self.token = found['url'], found['token']
+        from .engine.runner import open_shared, start_embedded
+        shared = open_shared()                       # one engine per data folder: connect when one runs
+        if shared['mode'] == 'incompatible':
+            raise RuntimeError(shared['message'])
+        if shared['mode'] == 'connect':
+            self.url, self.token = shared['url'], shared['token']
             return self
+        from .engine.lock import owner
+        from .engine.runner import data_root
+        if owner(data_root()):                       # a native window owns the folder: ask it to hand it over
+            import time
+            from .instance import InstanceGuard
+            if InstanceGuard(data_root()).request_handoff():
+                end = time.time() + 10
+                while owner(data_root()) and time.time() < end:
+                    time.sleep(0.1)
         self.handle = start_embedded()
         self.dispatcher = _UiDispatcher()               # host hooks (handle_reply, assistant_state) on the GUI thread
         self.handle.engine.ui = self.dispatcher.run.emit
@@ -162,6 +173,78 @@ class Bridge(QObject):
         for text, send in pending:
             self.askAssistant.emit(text, send)
 
+    # ---- 0.5: the host's own settings page and update action (contract 1.2), shown in the web settings
+    @Slot(result=str)
+    def hostPages(self) -> str:
+        host = current_host()
+        if host.name == 'standalone':
+            return json.dumps({'label': '', 'pages': [], 'integrations': []})
+        try:
+            pages = [{'title': e[0], 'place': e[3] if len(e) > 3 else 'host'} for e in host.settings_pages() or []]
+        except Exception:
+            pages = []
+        try:
+            integ = [{'label': i.get('label', ''), 'status': i.get('status', '')} for i in host.integrations() or []]
+        except Exception:
+            integ = []
+        return json.dumps({'label': host.label, 'pages': pages, 'integrations': integ})
+
+    @Slot(str)
+    def openHostPage(self, title: str):
+        """Open one of the host's settings pages (a Qt widget) in a dialog; its saver runs on Save."""
+        from PySide6.QtWidgets import QDialog, QDialogButtonBox, QScrollArea, QVBoxLayout
+        try:
+            entry = next(e for e in current_host().settings_pages() or [] if e[0] == title)
+        except (StopIteration, Exception):
+            return
+        dialog = QDialog(self.view.window())
+        dialog.setWindowTitle(title)
+        dialog.resize(760, 620)
+        lay = QVBoxLayout(dialog)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        try:
+            page = entry[1](dialog)
+        except Exception as exc:
+            from PySide6.QtWidgets import QLabel
+            page = QLabel(f'This page could not be built: {exc}')
+        scroll.setWidget(page)
+        lay.addWidget(scroll, 1)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Close)
+        saver = entry[2] or getattr(page, 'save', None)
+
+        def save():
+            if saver is not None:
+                try:
+                    saver({})
+                except Exception:
+                    pass
+            dialog.accept()
+        buttons.accepted.connect(save)
+        buttons.rejected.connect(dialog.reject)
+        lay.addWidget(buttons)
+        dialog.exec()
+
+    @Slot(result=str)
+    def hostUpdate(self) -> str:
+        host = current_host()
+        if host.name == 'standalone':
+            return json.dumps({})
+        try:
+            action = host.update_action() or {}
+        except Exception:
+            action = {}
+        return json.dumps({'host': host.label, 'label': host.label, 'action': action.get('label', '')})
+
+    @Slot()
+    def openHostUpdate(self):
+        try:
+            action = current_host().update_action() or {}
+            if action.get('open'):
+                action['open'](self.view.window())
+        except Exception:
+            pass
+
     @Slot(str)
     def openExternal(self, url: str):
         if url.startswith(('https://', 'http://')):
@@ -171,6 +254,7 @@ class Bridge(QObject):
 class HubWebView(QWidget):
     """The web interface in a widget. ``link`` decides where it comes from."""
     toggleDockRequested = Signal()
+    handedOff = Signal()                 # our engine gave the data folder to a newer Agent Hub: reconnect to it
 
     def __init__(self, link: EngineLink, parent=None, theme=None):
         super().__init__(parent)
@@ -178,6 +262,8 @@ class HubWebView(QWidget):
         from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile, QWebEngineScript
         from PySide6.QtWebEngineWidgets import QWebEngineView
         self.link = link
+        self.handedOff.connect(self._after_handoff)
+        self._watch_handoff()
         self._theme = theme
         self.page_ready = False
         self.pending_asks = []
@@ -238,6 +324,28 @@ class HubWebView(QWidget):
     def reconnect(self, remote: str):
         self.link.close()
         self.link = EngineLink(remote).open()
+        self._watch_handoff()
+        self.load()
+
+    def _watch_handoff(self):
+        handle = getattr(self.link, 'handle', None)
+        if handle is not None:
+            handle.on_handoff.append(self.handedOff.emit)     # from the engine's thread: queued to the GUI
+
+    def _after_handoff(self, tries: int = 0):
+        """Find the newer engine that took the data folder and show its pages (same chats, settings, skills)."""
+        from .engine.runner import connect_local
+        found = connect_local()
+        if found is None and tries < 40:
+            QTimer.singleShot(250, self, lambda: self._after_handoff(tries + 1))
+            return
+        self.link.handle = None
+        self.link = EngineLink(self.link.remote)
+        if found is not None:
+            self.link.url, self.link.token = found['url'], found['token']
+        else:
+            self.link.open()
+            self._watch_handoff()
         self.load()
 
     def theme_tokens(self) -> dict:

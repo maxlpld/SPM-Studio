@@ -125,6 +125,36 @@ class ChatInput(QPlainTextEdit):
         self.enter_sends = enter_sends
         self.setAcceptDrops(True)
         self.textChanged.connect(self._grow)
+        # "@claude", "@codex", "@pi", "@local": hand this message to another AI (autocomplete)
+        from PySide6.QtCore import QStringListModel
+        from PySide6.QtWidgets import QCompleter
+        from ..mentions import SUGGESTIONS
+        self.completer = QCompleter(self)
+        self.completer.setModel(QStringListModel([m for m, _d in SUGGESTIONS], self.completer))
+        self.completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        self.completer.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
+        self.completer.setWidget(self)
+        self.completer.activated.connect(self._complete)
+        tips = dict(SUGGESTIONS)
+        popup = self.completer.popup()
+        popup.setObjectName('hubMentionPopup')
+        model = self.completer.model()
+        for row in range(model.rowCount()):
+            model.setData(model.index(row), tips[model.index(row).data()], Qt.ItemDataRole.ToolTipRole)
+
+    def _mention_prefix(self) -> str:
+        cursor = self.textCursor()
+        text = self.toPlainText()[:cursor.position()]
+        word = text.split()[-1] if text and not text[-1].isspace() else ''
+        return word if word.startswith('@') and len(word) <= 12 else ''
+
+    def _complete(self, mention: str):
+        cursor = self.textCursor()
+        prefix = self._mention_prefix()
+        for _ in range(len(prefix)):
+            cursor.deletePreviousChar()
+        cursor.insertText(mention + ' ')
+        self.setTextCursor(cursor)
 
     def _grow(self):
         lines = max(1, min(10, int(self.document().size().height())))
@@ -132,6 +162,30 @@ class ChatInput(QPlainTextEdit):
         self.setFixedHeight(max(44, min(220, h)))
 
     def keyPressEvent(self, event):
+        popup = self.completer.popup()
+        if popup.isVisible() and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Tab,
+                                                 Qt.Key.Key_Escape, Qt.Key.Key_Up, Qt.Key.Key_Down):
+            if event.key() == Qt.Key.Key_Escape:
+                popup.hide()
+                return
+            if event.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down):
+                return super().keyPressEvent(event)
+            index = popup.currentIndex()
+            self._complete(index.data() if index.isValid() else self.completer.currentCompletion())
+            popup.hide()
+            return
+        self._key_press(event)
+        prefix = self._mention_prefix()
+        if prefix:
+            self.completer.setCompletionPrefix(prefix)
+            if self.completer.completionCount():
+                rect = self.cursorRect()
+                rect.setWidth(220)
+                self.completer.complete(rect)
+                return
+        popup.hide()
+
+    def _key_press(self, event):
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             mods = event.modifiers()
             if mods & Qt.KeyboardModifier.ControlModifier or \
@@ -189,11 +243,8 @@ class Composer(QFrame):
         self.voice_label = QLabel('')
         self.voice_label.setObjectName('hubHint')
         self.voice_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        self.model = QComboBox()
-        self.model.setToolTip('Model for this chat (Ctrl+Shift+M). Auto chooses by task size, routing profile and '
-                              'free capacity.')
-        self.model.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-        self.model.setMinimumContentsLength(10)
+        from .model_picker import ModelPicker
+        self.model = ModelPicker()
         self.route = QLabel('')
         self.route.setObjectName('hubMeta')
         self.route.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)

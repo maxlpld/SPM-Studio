@@ -1,32 +1,85 @@
-// Settings: every AI option lives here (SPM Studio duplicates none of it). Pages: General, Mode & server,
-// Models & accounts, Routing, Permissions, Skills & tools, Worktrees, Devices, Notifications, Voice,
-// Calendar · to-do · e-mail, Usage, Profile, About.
+// Settings: every AI option lives here (a host app duplicates none of it). The pages, their one-sentence intros and
+// the search texts come from the engine (agent_hub.settings_layout, shared with the native window): General, AI
+// accounts, Agents, Routing & usage, Permissions, Mode & server, Skills, Calendar · To-do · Email, Voice, Updates,
+// About, and the host's own page when running inside a host app. Older page addresses still open the right page.
 import { api, Client } from './api.js';
 import { h, icon, button, clear, toast, dialog, confirmDialog, toggle, select, field, put } from './ui.js';
 import { bridge, call } from './bridge.js';
 import { subscribePush, unsubscribePush, pushState } from './push.js';
 import { guideView, diagram } from './guide.js';
 
-const PAGES = [
-  ['general', 'General', 'settings'], ['mode', 'Mode & server', 'server'], ['models', 'Models & accounts', 'ai'],
-  ['routing', 'Routing', 'compare'], ['permissions', 'Permissions', 'shield'], ['skills', 'Skills & tools', 'skill'],
-  ['worktrees', 'Worktrees', 'branch'], ['devices', 'Devices', 'devices'], ['notifications', 'Notifications', 'bell'],
-  ['voice', 'Voice', 'mic'], ['organizer', 'Calendar · to-do · e-mail', 'calendar'], ['usage', 'Usage', 'usage'],
-  ['profile', 'Profile', 'export'], ['about', 'About', 'info'],
-];
+const FALLBACK_PAGES = [
+  ['general', 'General', 'settings'], ['accounts', 'AI accounts', 'key'], ['agents', 'Agents', 'ai'],
+  ['routing', 'Routing & usage', 'compare'], ['permissions', 'Permissions', 'shield'], ['mode', 'Mode & server', 'server'],
+  ['skills', 'Skills', 'skill'], ['organizer', 'Calendar, To-do, Email', 'calendar'], ['voice', 'Voice', 'mic'],
+  ['updates', 'Updates', 'download'], ['about', 'About', 'info'],
+].map(([key, title, ic]) => ({ key, title, icon: ic, intro: '' }));
+// 0.4 page names → 0.5 pages
+const OLD = { models: 'accounts', usage: 'routing', devices: 'mode', notifications: 'general', profile: 'general',
+  worktrees: 'agents' };
+// each page: [section title ('' = none), builder]
+const SECTIONS = {
+  general: [['Interface', 'page_general'], ['Start', 'sec_start'], ['Notifications', 'page_notifications'],
+    ['Back up and move', 'sec_backup'], ['Share a profile', 'page_profile']],
+  accounts: [['Cloud subscriptions', 'sec_subscriptions'], ['API keys and local models', 'page_models']],
+  agents: [['', 'sec_agents'], ['Worktrees', 'page_worktrees']],
+  routing: [['Profiles and limits', 'page_routing'], ['Usage rings', 'sec_rings'], ['Observed usage', 'page_usage']],
+  permissions: [['', 'page_permissions']],
+  mode: [['', 'page_mode'], ['Paired devices', 'page_devices']],
+  skills: [['', 'page_skills']],
+  organizer: [['', 'page_organizer']],
+  voice: [['', 'page_voice']],
+  updates: [['', 'page_updates']],
+  about: [['', 'page_about']],
+  host: [['', 'page_host']],
+};
 
 export class SettingsView {
-  constructor(state, hooks) { this.state = state; this.hooks = hooks; }
+  constructor(state, hooks) { this.state = state; this.hooks = hooks; this.layout = null; }
 
-  mount(container, page) {
-    this.page = PAGES.some((p) => p[0] === page) ? page : 'general';
+  async loadLayout() {
+    if (this.layout) return this.layout;
+    let host = { label: '', pages: [] };
+    if (bridge()) { try { host = JSON.parse(await call('hostPages')) || host; } catch {} }
+    try {
+      this.layout = await api.get('/api/v1/settings/layout' + (host.pages && host.pages.length ? '?host=' + encodeURIComponent(host.label) : ''));
+    } catch { this.layout = { pages: FALLBACK_PAGES, entries: [] }; }
+    this.host = host;
+    return this.layout;
+  }
+
+  async mount(container, page) {
+    const layout = await this.loadLayout();
+    const keys = layout.pages.map((p) => p.key);
+    page = OLD[page] || page;
+    this.page = keys.includes(page) ? page : 'general';
+    this.search = h('input', { type: 'search', class: 'settings-search', placeholder: 'Search settings', 'aria-label': 'Search settings',
+      oninput: () => this.filter() });
+    this.navItems = layout.pages.map((p) => h('button', { class: 'nav-item' + (p.key === this.page ? ' active' : ''), type: 'button',
+      'data-page': p.key, title: p.intro, onclick: () => { location.hash = '#/settings/' + p.key; } }, icon(p.icon), h('span', {}, p.title)));
     this.nav = h('nav', { class: 'settings-nav', 'aria-label': 'Settings pages' }, h('div', { class: 'side-section' }, 'Settings'),
-      PAGES.map(([key, label, ic]) => h('button', { class: 'nav-item' + (key === this.page ? ' active' : ''), type: 'button',
-        onclick: () => { location.hash = '#/settings/' + key; } }, icon(ic), h('span', {}, label))));
+      h('div', { class: 'settings-search-row' }, this.search), this.navItems);
     this.body = h('div', { class: 'settings-page' });
     container.append(h('div', { class: 'chat' }, h('div', { class: 'topbar' }, this.hooks.menuButton(), h('div', { class: 'titles' },
       h('h1', {}, 'Settings'))), h('div', { class: 'settings', style: { flex: 1, minHeight: 0 } }, this.nav, this.body)));
     this.render();
+  }
+
+  // Search every option: labels, help texts (tooltips), sections and page names. Pages without a match are hidden and
+  // the matching options are listed; choosing one opens its page.
+  filter() {
+    const words = this.search.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const titles = Object.fromEntries(this.layout.pages.map((p) => [p.key, p.title]));
+    const hits = words.length ? this.layout.entries.filter((e) => titles[e.page] &&
+      words.every((w) => [e.label, e.help, e.section, titles[e.page], e.key].join(' ').toLowerCase().includes(w))) : [];
+    const pagesHit = new Set(hits.map((e) => e.page));
+    for (const b of this.navItems) b.hidden = words.length > 0 && !pagesHit.has(b.dataset.page);
+    if (!words.length) { this.render(); return; }
+    put(this.body, h('div', {}, h('h2', {}, 'Search'),
+      hits.length ? h('div', { class: 'section search-results' }, hits.map((e) => h('button', { class: 'list-row result', type: 'button',
+        onclick: () => { this.search.value = ''; for (const b of this.navItems) b.hidden = false; location.hash = '#/settings/' + e.page; if (this.page === e.page) this.render(); } },
+        h('div', { class: 'grow' }, e.label, h('small', {}, `${titles[e.page]} › ${e.section}${e.help ? ' — ' + e.help : ''}`)))))
+        : h('p', { class: 'muted' }, 'No setting matches.')));
   }
 
   refresh() { this.render(); }
@@ -43,31 +96,148 @@ export class SettingsView {
   }
 
   async render() {
+    const spec = this.layout.pages.find((p) => p.key === this.page) || this.layout.pages[0];
     const page = clear(this.body).appendChild(h('div', {}));
-    const fn = this['page_' + this.page];
-    try { await fn.call(this, page); } catch (e) { page.append(h('p', { class: 'muted' }, e.message)); }
+    page.append(h('h2', {}, spec.title), spec.intro ? h('p', { class: 'muted page-intro' }, spec.intro) : null);
+    for (const [title, name] of SECTIONS[spec.key] || []) {
+      const box = h('div', { class: 'settings-section' });
+      if (title) box.append(h('h3', { class: 'section-title' }, title));
+      const inner = h('div', {});
+      box.append(inner);
+      page.append(box);
+      try {
+        await this[name].call(this, inner);
+        inner.querySelectorAll(':scope > h2').forEach((x) => x.remove());          // older pages had their own title
+      } catch (e) { inner.append(h('p', { class: 'muted' }, e.message)); }
+    }
   }
 
-  // ------------------------------------------------------------ pages
+  // ------------------------------------------------------------ pages and sections
   page_general(p) {
     const c = this.conf;
     let theme = '';
     try { theme = localStorage.getItem('agent-hub-theme') || ''; } catch {}
-    p.append(h('h2', {}, 'General'),
+    p.append(
       h('div', { class: 'section' },
-        field('Interface', select([['native', 'Native interface (Qt widgets)'], ['web', 'Web interface (this one)']], c.interface,
-          (v) => this.save({ interface: v })), 'Used by the Agent Hub app and SPM Studio on this computer when they start next time.'),
+        field('Interface', select([['native', 'Native (Qt widgets)'], ['web', 'Web (this one)']], c.interface,
+          (v) => this.save({ interface: v })), 'Used by the Agent Hub app and the host app the next time they start.'),
         bridge() ? null : field('Theme on this device', select([['', 'Same as the system'], ['light', 'Light'], ['dark', 'Dark']], theme, (v) => {
           try { v ? localStorage.setItem('agent-hub-theme', v) : localStorage.removeItem('agent-hub-theme'); } catch {}
           if (v) document.documentElement.dataset.theme = v; else delete document.documentElement.dataset.theme;
         })),
         toggle('Enter sends the message', c.send_with_enter !== false, (v) => this.save({ send_with_enter: v }), 'Otherwise Ctrl+Enter.'),
-        toggle('Usage rings in the sidebar', c.usage_rings !== false, (v) => this.save({ usage_rings: v })),
         toggle('Sort new chats into projects', c.auto_sort !== 'off', (v) => this.save({ auto_sort: v ? 'ask' : 'off' }),
-          'The assistant may suggest a project; you confirm (unless set to automatic in Permissions).')),
-      h('div', { class: 'section' }, h('h3', {}, 'First-run setup'),
-        h('p', { class: 'muted' }, 'Run the setup again: mode, accounts and models.'),
-        button('Run setup', { icon: 'sparkle', onclick: async () => { await this.save({ first_run_done: false }); location.reload(); } })));
+          'The assistant may suggest a project; you confirm (unless set to automatic in Permissions).'),
+        h('div', { class: 'row' }, button('Keyboard shortcuts (F1)', { icon: 'keyboard', onclick: () => import('./keys.js').then((k) => k.shortcutsHelp()) }))));
+  }
+
+  async sec_start(p) {
+    const c = this.conf;
+    p.append(h('div', { class: 'section' },
+      toggle('Keep the engine running in the background', !!c.keep_running, (v) => this.save({ keep_running: v }),
+        'Agents keep working after the window closes.'),
+      h('div', { class: 'field' }, h('span', {}, 'Start with the system'), await this.serviceRow(),
+        h('small', {}, 'A background service of your user (systemd, launchd or a log-on task), on 127.0.0.1 only.')),
+      h('div', { class: 'row' }, button('Run the first-run setup again', { icon: 'sparkle', onclick: async () => {
+        await this.save({ first_run_done: false }); location.reload(); } }))));
+  }
+
+  sec_backup(p) {
+    p.append(h('div', { class: 'section' }, h('p', { class: 'muted' }, 'Export chats, projects, settings, skills, calendar and to-do — without ' +
+      'any password, key or token — to move them to another computer or a server.'),
+    h('div', { class: 'row' }, button('Export setup (.zip)', { icon: 'export', onclick: () => this.exportSetup() }),
+      this.state.device && this.state.device.kind === 'local' ? button('Import a setup…', { icon: 'import', onclick: () => this.importSetup() }) : null)));
+  }
+
+  async sec_subscriptions(p) {
+    let a = { lines: [], accounts: {} };
+    try { a = await api.get('/api/v1/accounts'); } catch {}
+    const row = (title, line, signed, installed, cmd) => h('div', { class: 'list-row' },
+      h('div', { class: 'grow' }, title, h('small', {}, line)),
+      installed && !signed ? h('code', { class: 'small-text' }, cmd) : null);
+    const acc = a.accounts || {};
+    p.append(h('div', { class: 'section' },
+      h('p', { class: 'muted small-text' }, 'A website subscription (claude.ai, chatgpt.com) is used through its official agent: Claude Code ' +
+        'for Claude, Codex for ChatGPT. Signing in happens in that tool, on the computer where the engine runs.'),
+      row('Claude subscription', a.lines[0] || '', (acc.claude || {}).signed_in, (acc.claude || {}).installed, 'claude auth login'),
+      row('ChatGPT subscription (Codex)', a.lines[1] || '', (acc.codex || {}).signed_in, (acc.codex || {}).installed, 'codex login'),
+      h('div', { class: 'row' }, button('Refresh accounts and usage', { icon: 'refresh', onclick: async () => {
+        try { await api.post('/api/v1/accounts/refresh'); toast('Looked again'); this.render(); } catch (e) { toast(e.message, 'error'); }
+      } }))));
+  }
+
+  async sec_agents(p) {
+    let a = { lines: [], accounts: {} };
+    try { a = await api.get('/api/v1/accounts'); } catch {}
+    const box = (title, what, line, install) => h('div', { class: 'section agent-box' }, h('h3', {}, title),
+      h('p', {}, what), h('p', { class: 'muted small-text' + (/not installed|not signed in/.test(line) ? ' warn-text' : '') }, line),
+      /not installed/.test(line) ? h('p', { class: 'small-text' }, 'Install: ', h('code', {}, install)) : null);
+    p.append(
+      box('Pi', 'An agent that routes each request to the accounts signed in to Pi (and a router extension if you use one).', a.lines[2] || '',
+        'npm install -g @earendil-works/pi-coding-agent, then run pi once to sign in'),
+      box('Claude Code', "Anthropic's coding agent; uses your Claude subscription or an API key.", a.lines[0] || '',
+        'npm install -g @anthropic-ai/claude-code, then run claude once to sign in'),
+      box('Codex', "OpenAI's coding agent; uses your ChatGPT subscription or an API key.", a.lines[1] || '',
+        'npm install -g @openai/codex, then run codex login'),
+      bridge() && this.host && this.host.pages && this.host.pages.some((x) => x.place === 'agents')
+        ? h('div', { class: 'row' }, this.host.pages.filter((x) => x.place === 'agents').map((x) =>
+          button(x.title + '…', { icon: 'ai', onclick: () => call('openHostPage', x.title) }))) : null);
+  }
+
+  sec_rings(p) {
+    const c = this.conf;
+    p.append(h('div', { class: 'section' },
+      toggle('Usage rings in the sidebar', c.usage_rings !== false, (v) => this.save({ usage_rings: v }),
+        'One ring per cloud account (Claude, ChatGPT, API keys), as reported by the provider. Pi has none: its use counts in the account it used.'),
+      toggle('Refresh old usage values at start', c.usage_auto_refresh !== false, (v) => this.save({ usage_auto_refresh: v }),
+        'When the saved values are older than 3 hours. For Claude this sends one tiny request, which uses a tiny amount of the subscription.')));
+  }
+
+  async page_updates(p) {
+    let host = null;
+    if (bridge()) { try { host = JSON.parse(await call('hostUpdate')); } catch {} }
+    const hello = this.state.hello || {};
+    if (host && host.label) {
+      p.append(h('div', { class: 'section' }, h('p', {}, `Agent Hub ${hello.version || ''}`),
+        h('p', { class: 'muted' }, `Agent Hub comes with ${host.host}: it is updated together with ${host.host}, never on its own.`),
+        host.action ? button(host.action, { icon: 'download', onclick: () => call('openHostUpdate') }) : null));
+      return;
+    }
+    const status = h('p', { class: 'muted', role: 'status' }, 'Not checked yet.');
+    const notes = h('div', { class: 'release-notes' });
+    const local = this.state.device && this.state.device.kind === 'local';
+    const install = button('Download and install', { kind: 'primary', icon: 'download', disabled: true, onclick: async () => {
+      install.disabled = true;
+      status.textContent = 'Downloading and checking the SHA-256 checksum…';
+      try {
+        const r = await api.post('/api/v1/updates/install');
+        status.textContent = r.ok ? `Installed Agent Hub ${r.version} (checksum verified). Restart Agent Hub to use it.` : 'Not installed: ' + r.error;
+        if (!r.ok) install.disabled = false;
+      } catch (e) { status.textContent = 'Not installed: ' + e.message; install.disabled = false; }
+    } });
+    const check = async () => {
+      status.textContent = 'Checking the Agent Hub releases on GitHub…';
+      try {
+        const r = await api.get('/api/v1/updates/check');
+        if (r.error) { status.textContent = r.error; return; }
+        status.textContent = r.newer ? `Agent Hub ${r.version} is available (you have ${r.current}).` : `You have the latest version (${r.current}).`;
+        install.disabled = !(r.newer && local && r.wheel);
+        put(notes, r.notes ? h('div', { class: 'section' }, h('h3', {}, `What's new in ${r.version}`), h('pre', { class: 'notes-text' }, r.notes)) : null);
+      } catch (e) { status.textContent = e.message; }
+    };
+    p.append(h('div', { class: 'section' }, h('p', {}, `Agent Hub ${hello.version || ''}`),
+      h('div', { class: 'row' }, button('Check now', { icon: 'refresh', onclick: check }), local ? install : null),
+      toggle('Check for updates at start', this.conf.update_check_at_start !== false, (v) => this.save({ update_check_at_start: v }),
+        'Looks at the Agent Hub releases on GitHub once when the app opens.'),
+      status, local ? null : h('p', { class: 'muted small-text' }, 'Installing happens on the engine computer.')), notes);
+  }
+
+  async page_host(p) {
+    const host = this.host || { pages: [] };
+    p.append(h('div', { class: 'section' }, (host.pages || []).filter((x) => x.place !== 'agents').map((x) =>
+      h('div', { class: 'list-row' }, h('div', { class: 'grow' }, x.title, h('small', {}, `Opens ${host.label}'s own settings for this.`)),
+        button('Open', { onclick: () => call('openHostPage', x.title) }))),
+    (host.integrations || []).map((x) => h('div', { class: 'list-row' }, h('div', { class: 'grow' }, x.label, h('small', {}, x.status))))));
   }
 
   async page_mode(p) {
@@ -170,11 +340,9 @@ export class SettingsView {
         '(run "claude", "codex login" or "pi" there once). API keys are stored in the system keyring, or the encrypted file on a server.'),
       h('div', { class: 'section' }, h('div', { class: 'row' }, h('h3', { style: { flex: 1 } }, 'Available now'),
         button('Detect again', { icon: 'refresh', kind: 'small', onclick: async () => { await api.post('/api/v1/backends/refresh'); this.render(); } })),
-      b.backends.length ? b.backends.map((x) => h('div', { class: 'list-row' }, h('span', { class: 'dot done' }),
+      b.backends.length ? b.backends.map((x) => h('div', { class: 'list-row' }, icon(x.tools ? 'ai' : x.group === 'local' ? 'laptop' : 'cloud'),
         h('div', { class: 'grow' }, x.label, h('small', {}, `${x.note || ''}${x.tools ? ' · agent with tools' : ' · chat only'}`)))) :
-        h('p', { class: 'muted' }, 'Nothing found yet. Install an agent, start Ollama, or add an API key below.')),
-      field('Model of new chats', select([['auto', 'Auto (by task and free capacity)']].concat(b.backends.map((x) => [x.key, x.label])),
-        this.conf.default_backend, (v) => this.save({ default_backend: v }))));
+        h('p', { class: 'muted' }, 'Nothing found yet. Install an agent, start Ollama, or add an API key below.')));
     const providerSel = h('select', {}, Object.entries(prov.catalog).map(([k, v]) => h('option', { value: k }, v.label || k)));
     const model = h('input', { type: 'text', placeholder: 'model name, e.g. gpt-4.1-mini or llama3.2' });
     const base = h('input', { type: 'url', placeholder: 'only for custom / local endpoints' });
@@ -205,6 +373,8 @@ export class SettingsView {
       h('div', { class: 'section' },
         field('Profile', select([['eco', 'Eco — cheapest that works'], ['balanced', 'Balanced'], ['performance', 'Performance'],
           ['local', 'Local only (never the cloud)'], ['manual', 'Manual (always the chosen model)']], c.routing_profile, (v) => this.save({ routing_profile: v }))),
+        field('New chats use', select([['auto', 'Auto (by task and free capacity)']].concat((this.state.backends || []).map((x) => [x.key, x.label])),
+          c.default_backend, (v) => this.save({ default_backend: v }))),
         field('When the chosen model is busy', select([['ask', 'Ask me'], ['auto', 'Choose another automatically'], ['queue', 'Wait in the queue']],
           c.when_busy, (v) => this.save({ when_busy: v }))),
         toggle('Prefer a local model for small requests', c.local_for_small, (v) => this.save({ local_for_small: v })),
@@ -385,11 +555,13 @@ export class SettingsView {
     const u = await api.get('/api/v1/usage');
     p.append(h('h2', {}, 'Usage'),
       h('p', { class: 'muted' }, 'Limits are shown only as reported by each provider (Claude Code rate-limit events, the Codex session log, API ' +
-        'rate-limit headers). Without a report: “limit n/a”. Token counts are those observed in Agent Hub.'),
+        'rate-limit headers). Without a report: “not reported yet”, with the reason and a Refresh button. Token counts are those observed in Agent Hub.'),
       h('div', { class: 'section' }, u.usage.length ? u.usage.map((r) => h('div', { class: 'list-row' }, h('div', { class: 'grow' },
         `${r.account || r.group}`, h('small', {}, `5 h: ${r.tokens_5h.toLocaleString()} tokens (${r.turns_5h} replies) · 7 days: ${r.tokens_week.toLocaleString()} tokens` +
           (r.estimated ? ` · ${Math.round(r.estimated_share * 100)} % estimated` : '') + (r.cost_usd_week !== null ? ` · $${r.cost_usd_week}` : ''))),
-        r.official_page ? h('a', { href: r.official_page, target: '_blank', rel: 'noopener noreferrer' }, 'Provider page') : null)) : h('p', { class: 'muted' }, 'No use recorded yet.')));
+        r.official_page ? h('a', { href: r.official_page, target: '_blank', rel: 'noopener noreferrer' }, 'Provider page') : null)) : h('p', { class: 'muted' }, 'No use recorded yet.')),
+      field('Warn above this many tokens in 5 hours (per account; 0 = off)', h('input', { type: 'number', min: 0, step: 50000,
+        value: this.conf.usage_warn_tokens_5h, onchange: (e) => this.save({ usage_warn_tokens_5h: Number(e.target.value) }) })));
   }
 
   async page_profile(p) {

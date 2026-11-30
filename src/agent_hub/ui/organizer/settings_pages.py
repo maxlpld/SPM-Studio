@@ -368,6 +368,7 @@ class TodoPage(QWidget):
         box = QGroupBox('To-do list')
         f = QFormLayout(box)
         self.default = QComboBox()
+        self.default.addItem('Inbox (default)', '')          # '' = the inbox, as stored (never changed by a Save)
         for l in organizer.todo.lists():
             self.default.addItem(icon(l.get('icon', 'list'), l['color']), l['name'], l['id'])
         self.default.setCurrentIndex(max(0, self.default.findData(conf.get('todo_default_list', ''))))

@@ -18,6 +18,8 @@ from pathlib import Path
 class Handle:
     def __init__(self, engine, server, lock, ticker):
         self.engine, self.server, self.lock, self.ticker = engine, server, lock, ticker
+        self.stopped = False
+        self.on_handoff = []                    # callables: this engine handed the data folder to a newer one
 
     @property
     def url(self) -> str:
@@ -27,11 +29,30 @@ class Handle:
         return self.server.local_token()
 
     def stop(self):
+        if self.stopped:
+            return
+        self.stopped = True
         if self.ticker is not None:
             self.ticker.close()
         self.server.stop()
         self.engine.shutdown()
         self.lock.release()
+
+    def handoff(self):
+        """A newer Agent Hub asked for the data folder (nothing is running here): stop, then tell the windows
+        showing this engine to reconnect (they find the newer engine through ``connect_local``)."""
+        import threading
+        import time
+
+        def go():
+            time.sleep(0.3)                     # let the HTTP answer leave first
+            self.stop()
+            for fn in list(self.on_handoff):
+                try:
+                    fn()
+                except Exception:
+                    pass
+        threading.Thread(target=go, name='engine-handoff', daemon=True).start()
 
 
 def data_root() -> Path:
@@ -61,7 +82,9 @@ def start(root: Path | None = None, host: str = '127.0.0.1', port: int = 0, tick
             tick = Ticker(engine)
             engine.ticker = tick
             engine.loop.call_soon(tick.start)
-        return Handle(engine, server, lock, tick)
+        handle = Handle(engine, server, lock, tick)
+        engine.handle = handle
+        return handle
     except Exception:
         lock.release()
         raise
@@ -86,6 +109,55 @@ def connect_local(root: Path | None = None, timeout: float = 2.0) -> dict | None
         with urllib.request.urlopen(info['url'] + '/api/v1/hello', timeout=timeout) as resp:
             if resp.status != 200:
                 return None
+            hello = json.loads(resp.read().decode('utf8') or '{}')
     except (OSError, ValueError, KeyError):
         return None
-    return {'url': info['url'], 'token': token}
+    return {'url': info['url'], 'token': token, 'version': str(hello.get('version', '')),
+            'contract': list(hello.get('contract') or [])}
+
+
+def _version(text: str) -> tuple:
+    import re
+    return tuple(int(n) for n in re.findall(r'\d+', str(text or '').split('-')[0])[:4]) or (0,)
+
+
+def open_shared(root: Path | None = None, wait: float = 15.0) -> dict:
+    """How this app should reach the one engine of the shared data folder.
+
+    * ``{'mode': 'connect', 'url', 'token'}`` — an engine already runs (the background service or the other app)
+      and is at least as new as this one: use it.
+    * ``{'mode': 'start'}`` — none runs (or an older, idle one handed the folder over): start one here.
+    * ``{'mode': 'incompatible', 'message'}`` — the running engine speaks another major host contract.
+    Never two engines on the same data: the folder's lock decides.
+    """
+    from .. import __version__
+    from ..host import CONTRACT
+    import time
+    root = Path(root) if root else data_root()
+    found = connect_local(root)
+    if not found:
+        return {'mode': 'start'}
+    theirs = tuple(found.get('contract') or ())
+    if theirs and theirs[:1] != CONTRACT[:1]:
+        return {'mode': 'incompatible', 'message': (
+            f"The Agent Hub engine already running on this computer ({found.get('version') or 'unknown version'}) "
+            f"uses host contract {'.'.join(map(str, theirs))}; this one needs {'.'.join(map(str, CONTRACT))}. "
+            'Update the older app, or close it and start again.')}
+    if _version(found.get('version', '')) >= _version(__version__):
+        return dict(found, mode='connect')
+    # the running engine is older: ask it to hand over when it is idle; otherwise it keeps serving both
+    try:
+        req = urllib.request.Request(found['url'] + '/api/v1/engine/handoff', data=b'{}', method='POST',
+                                     headers={'Authorization': 'Bearer ' + found['token'],
+                                              'Content-Type': 'application/json'})
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            answer = json.loads(resp.read().decode('utf8') or '{}')
+    except (OSError, ValueError):
+        answer = {}
+    if not answer.get('ok'):
+        return dict(found, mode='connect', note=answer.get('reason', ''))
+    from .lock import owner
+    end = time.time() + wait
+    while time.time() < end and owner(root):
+        time.sleep(0.2)
+    return {'mode': 'start'} if not owner(root) else dict(found, mode='connect')

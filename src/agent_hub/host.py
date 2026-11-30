@@ -11,9 +11,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-CONTRACT = (1, 1)
+CONTRACT = (1, 2)
 # 1.1 (Agent Hub 0.3): optional organizer_dir, legacy_todo_files, handle_reply, extra_instructions,
 #     settings_pages, project_actions, notify; all with safe defaults below.
+# 1.2 (Agent Hub 0.5): optional update_action, shared_data_dirs; settings_pages entries may carry a placement
+#     ('host' or 'agents') as a fourth element.
 
 GENERAL_PROJECTS = [
     {'id': 'everyday', 'name': 'Everyday & admin', 'folder': 'general',
@@ -133,8 +135,15 @@ class Host:
         return False
 
     def settings_pages(self) -> list[tuple]:
-        """Extra pages of the Agent Hub settings: ``[(title, factory(parent) -> QWidget, save_callable|None)]``."""
+        """Host options inside the Agent Hub settings: ``[(title, factory(parent) -> QWidget, save|None[, place])]``.
+        They are shown on one page named after the host (``place`` 'host', the default), or under Agents › Pi
+        (``place`` 'agents', e.g. the host's own Pi setup)."""
         return []
+
+    def update_action(self) -> dict | None:
+        """1.2: ``{'label', 'open': callable(parent)}`` shown on Settings › Updates inside the host (Agent Hub is
+        updated together with the host)."""
+        return None
 
     def project_actions(self, project: dict) -> list[tuple]:
         """Extra entries of a project's context menu: ``[(label, callable(hub_widget))]``."""

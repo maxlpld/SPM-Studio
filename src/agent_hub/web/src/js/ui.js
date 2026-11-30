@@ -20,6 +20,32 @@ export function h(tag, attrs = {}, ...children) {
   return el;
 }
 
+// Text from external tools (status, activity, tool names, model labels) without emoji or pictographic symbols.
+const PICTO = /[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u{2300}-\u{23FF}\u{25A0}-\u{25FF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE00}-\u{FE0F}\u{200D}\u{20E3}]/gu;
+export function plain(text, limit = 0) {
+  const raw = String(text ?? '');
+  let out = raw.replace(PICTO, '');
+  if (out !== raw) out = out.replace(/^[\s|·:-]+/, '');
+  out = out.replace(/[ \t]{2,}/g, ' ').trim();
+  return limit ? out.slice(0, limit) : out;
+}
+
+// Status mark of a chat (tabs, sidebar, header): idle or read → nothing; running → a subtle line spinner (muted);
+// waiting for you → the line warning icon (accent); error → the line warning icon (error colour); queued → the line
+// clock icon (muted); a finished reply not read yet → a small accent dot (the only dot).
+export function statusMark(st, unread = false) {
+  const titles = { running: 'Working', approval: 'Needs your answer', error: 'Error', interrupted: 'Interrupted',
+    queued: 'Waiting for a free model', done: 'Reply ready' };
+  const el = document.createElement('span');
+  el.className = 'mark mark-' + (st === 'interrupted' ? 'error' : st) + (st === 'done' && unread ? ' unread' : '');
+  el.setAttribute('aria-hidden', 'true');
+  if (st === 'running') el.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><circle cx="12" cy="12" r="7" opacity=".25"/><path d="M12 5a7 7 0 0 1 7 7"/></svg>';
+  else if (st === 'approval' || st === 'error' || st === 'interrupted') el.append(icon('warning'));
+  else if (st === 'queued') el.append(icon('clock'));
+  if ((st === 'done' && unread) || titles[st] && st !== 'done') el.title = titles[st];
+  return el;
+}
+
 export function icon(name, cls = '') {
   const span = document.createElement('span');
   span.className = 'icon ' + cls;
@@ -96,10 +122,7 @@ export function menu(anchor, items) {
       onclick: () => { m.remove(); it.onclick(); } }, it.icon ? icon(it.icon) : null, h('span', {}, it.label),
       it.hint ? h('kbd', {}, it.hint) : null)));
   document.body.append(m);
-  const r = anchor.getBoundingClientRect();
-  const w = m.offsetWidth, hgt = m.offsetHeight;
-  m.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px';
-  m.style.top = (r.bottom + hgt + 8 > innerHeight ? Math.max(8, r.top - hgt - 4) : r.bottom + 4) + 'px';
+  placeInView(m, anchor.getBoundingClientRect());
   const away = (e) => { if (!m.contains(e.target)) { m.remove(); document.removeEventListener('pointerdown', away, true); } };
   setTimeout(() => document.addEventListener('pointerdown', away, true));
   m.addEventListener('keydown', (e) => {
@@ -112,6 +135,42 @@ export function menu(anchor, items) {
   const first = m.querySelector('.menu-item');
   if (first) first.focus();
   return m;
+}
+
+// A popover anchored to an element: wraps its text, sizes to its content up to a sensible width, and is placed
+// (and kept) inside the window at any size and zoom. Closes on Escape or a click elsewhere.
+export function popover(anchor, content, opts = {}) {
+  document.querySelectorAll('.popover').forEach((p) => p.remove());
+  const box = h('div', { class: 'popover', role: opts.role || 'dialog', 'aria-label': opts.label || null, tabindex: '-1' }, content);
+  document.body.append(box);
+  const place = () => placeInView(box, anchor.getBoundingClientRect(), opts.above);
+  place();
+  const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(place) : null;
+  if (ro) ro.observe(box);
+  const close = () => { box.remove(); if (ro) ro.disconnect(); document.removeEventListener('pointerdown', away, true);
+    removeEventListener('resize', place); };
+  const away = (e) => { if (!box.contains(e.target) && !anchor.contains(e.target)) close(); };
+  setTimeout(() => document.addEventListener('pointerdown', away, true));
+  addEventListener('resize', place);
+  box.addEventListener('keydown', (e) => { if (e.key === 'Escape') { close(); anchor.focus(); } });
+  box.close = close;
+  box.place = place;
+  (box.querySelector('button, select, input, [tabindex="0"]') || box).focus();
+  return box;
+}
+
+// Position ``el`` (position: fixed) next to the rectangle ``r`` and inside the viewport.
+export function placeInView(el, r, above = false) {
+  const margin = 8;
+  el.style.maxWidth = Math.min(420, innerWidth - 2 * margin) + 'px';
+  el.style.maxHeight = (innerHeight - 2 * margin) + 'px';
+  const w = el.offsetWidth, hgt = el.offsetHeight;
+  const below = r.bottom + 6, top = r.top - hgt - 6;
+  let y = above ? (top >= margin ? top : below) : (below + hgt <= innerHeight - margin ? below : top);
+  y = Math.max(margin, Math.min(y, innerHeight - hgt - margin));
+  const x = Math.max(margin, Math.min(r.left, innerWidth - w - margin));
+  el.style.left = x + 'px';
+  el.style.top = y + 'px';
 }
 
 export function escapeHtml(s) {

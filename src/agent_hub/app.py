@@ -37,13 +37,22 @@ def main(argv=None) -> int:
     if args.web or args.connect or (interface == 'web' and not args.native):
         from .shell import run_app
         return run_app(app, connect=args.connect)
-    from .instance import InstanceGuard
-    guard = InstanceGuard(current().data_dir())
-    if not guard.acquire():
-        if guard.ask_owner_to_show():
-            return 0
-        QMessageBox.information(None, 'Agent Hub', 'Agent Hub is already open in another program (for example '
-                                'SPM Studio) and owns the chats. Open it there, or close it and start again.')
+    from .instance import acquire_shared
+    mode, guard = acquire_shared(current().data_dir())
+    if mode == 'connect':                        # one engine already serves this data folder: use it
+        from .shell import run_app, webengine_available
+        if webengine_available():
+            return run_app(app)
+        QMessageBox.information(None, 'Agent Hub', 'Agent Hub is already running on this computer (the background '
+                                'service or another app). Its window needs Qt WebEngine (PySide6-Addons).')
+        return 1
+    if mode == 'incompatible':
+        QMessageBox.information(None, 'Agent Hub', guard)
+        return 1
+    if mode == 'busy':
+        QMessageBox.information(None, 'Agent Hub', 'Agent Hub is open in another program (for example SPM Studio) '
+                                'and agents are working there, so it keeps the chats until they finish (brought to '
+                                'the front). Try again when they are done.')
         return 1
     from .core import HubCore
     from .ui import theme
@@ -53,12 +62,53 @@ def main(argv=None) -> int:
     theme.set_standalone(core.conf.get('standalone_theme', 'light'))
     window = HubWindow(core)
     guard.activateRequested.connect(lambda: (window.showNormal(), window.raise_(), window.activateWindow()))
+
+    def hand_over(reply):
+        """Another app on this computer (e.g. SPM Studio) opens Agent Hub: give it the folder when nothing runs."""
+        if core.active_runs():
+            reply(False)
+            return
+        window.hide()
+        core.shutdown()
+        guard.release()
+        reply(True)
+        app.quit()
+    guard.handoffRequested.connect(hand_over)
     window.show()
     from PySide6.QtCore import QTimer
     QTimer.singleShot(300, lambda: maybe_run(core, window.hub))
+    if core.conf.get('update_check_at_start', True) and not os.environ.get('AGENT_HUB_NO_AUTO_REFRESH'):
+        check_updates_later(window.hub)
     code = app.exec()
     guard.release()
     return code
+
+
+def check_updates_later(hub):
+    """Settings › Updates › Check at start: one look at the GitHub releases, in the background; a newer version is
+    announced in the banner (nothing is downloaded without a click)."""
+    import threading
+    from PySide6.QtCore import QObject, Signal
+
+    class Relay(QObject):
+        found = Signal(str)
+    relay = Relay(hub)
+    relay.found.connect(lambda version: hub.show_banner(f'Agent Hub {version} is available: Settings › Updates '
+                                                        'shows what is new and installs it.'))
+    hub._update_relay = relay
+
+    def work():
+        from . import updates
+        try:
+            release = updates.check()
+        except Exception:
+            return
+        if release.get('newer'):
+            try:
+                relay.found.emit(release['version'])
+            except RuntimeError:
+                pass
+    threading.Thread(target=work, name='update-check', daemon=True).start()
 
 
 if __name__ == '__main__':

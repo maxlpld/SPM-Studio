@@ -151,6 +151,56 @@ def _is_dark(color: str) -> bool:
     return (0.299 * r + 0.587 * g + 0.114 * b) < 128
 
 
+def _icon_file(name: str, t: dict) -> str:
+    try:
+        from .svg_icons import icon_file
+        return icon_file(name, str(t.get('muted', '#6F6A62')))
+    except Exception:
+        return ''
+
+
+def _close(t: dict) -> str:
+    """The line ``close`` icon in the muted text colour, as a file for the tab bar's style sheet."""
+    try:
+        from .svg_icons import icon_file
+        return icon_file('close', str(t.get('muted', '#6F6A62')))
+    except Exception:
+        return ''
+
+
+def settings_stylesheet(t: dict | None = None) -> str:
+    """The settings window, in SPM Studio's style: page list on the left, heading, one-sentence intro, titled
+    sections (surface cards), muted help lines."""
+    t = t or tokens()
+    radius = int(t.get('hub_radius', 12))
+    return f"""
+#hubSettings {{ background: {t['window']}; color: {t['text']}; }}
+#hubSettings QScrollArea, #hubSettings QScrollArea > QWidget > QWidget#hubSettingsPage {{ background: {t['window']}; }}
+QLabel#hubHeading {{ font-size: 17px; font-weight: 600; color: {t['text']}; }}
+#hubSettings QLabel#hubHint {{ color: {t['muted']}; }}
+#hubSettings QLabel#hubError {{ color: {t['error']}; }}
+#hubSettings QGroupBox#hubSection {{ background: {t['surface']}; border: 1px solid {t['border']};
+    border-radius: {radius - 2}px; margin-top: 20px; padding: 12px 12px 10px 12px; font-weight: 600; }}
+#hubSettings QGroupBox#hubSection::title {{ subcontrol-origin: margin; subcontrol-position: top left; left: 4px;
+    top: 2px; padding: 0 2px; color: {t['muted']}; }}
+#hubSettings QGroupBox#hubSection QLabel, #hubSettings QGroupBox#hubSection QCheckBox,
+#hubSettings QGroupBox#hubSection QRadioButton {{ font-weight: 400; }}
+#hubSettings QGroupBox QGroupBox {{ background: transparent; border: 0; border-top: 1px solid {t['border']};
+    border-radius: 0; margin-top: 16px; padding: 10px 0 0 0; }}
+QListWidget#hubSettingsNav {{ background: {t.get('hub_sidebar_bg', t['surface_alt'])}; border: 0;
+    border-radius: {radius - 2}px; padding: 6px 4px; outline: 0; }}
+QListWidget#hubSettingsNav::item {{ padding: 4px 10px; margin: 1px 2px; border: 0; border-radius: 7px;
+    color: {t['text']}; }}
+QListWidget#hubSettingsNav::item:hover:!selected {{ background: {t['surface']}; }}
+QListWidget#hubSettingsNav::item:selected {{ background: {t['selection']}; color: {t['text']}; font-weight: 600; }}
+QListWidget#hubSearchResults {{ background: {t['surface']}; border: 1px solid {t['border']};
+    border-radius: {radius - 2}px; padding: 4px; }}
+QListWidget#hubSearchResults::item {{ padding: 6px 8px; border-radius: 6px; color: {t['text']}; }}
+QListWidget#hubSearchResults::item:selected, QListWidget#hubSearchResults::item:hover {{ background: {t['surface_alt']}; }}
+#hubSettings QTabWidget::pane {{ border: 0; }}
+"""
+
+
 def stylesheet(t: dict | None = None) -> str:
     """Hub-scoped QSS (object names start with ``hub``); never changes the host's own widgets."""
     t = t or tokens()
@@ -197,6 +247,22 @@ QPushButton#hubSend:disabled {{ background: {t['border']}; color: {t['muted']}; 
 #hubMeta {{ color: {t['subtle']}; }}
 #hubStrip {{ background: {t['surface_alt']}; border-top: 1px solid {t['border']}; }}
 #hubModeBadge {{ color: {t['accent_fg']}; background: {t['warning']}; border-radius: 6px; padding: 1px 6px; }}
+QTabBar#hubTabs::close-button {{ image: url({_close(t)}); subcontrol-position: right; border-radius: 5px;
+                                 padding: 2px; margin: 2px 2px 2px 4px; width: 12px; height: 12px; background: transparent; }}
+QTabBar#hubTabs::close-button:hover {{ background: {t['surface_alt']}; }}
+QTabBar#hubTabs::close-button:pressed {{ background: {t['border']}; }}
+QToolButton#hubIcon::menu-indicator {{ image: none; width: 0; }}
+QComboBox#hubProfile::drop-down {{ border: 0; width: 18px; }}
+QComboBox#hubProfile::down-arrow {{ image: url({_icon_file('chevron-down', t)}); width: 12px; height: 12px; }}
+QToolButton#hubSideLink {{ border: none; border-radius: 6px; padding: 4px 6px; text-align: left; color: {t['text']}; }}
+QToolButton#hubSideLink:hover, QToolButton#hubSideLink:focus {{ background: {t['surface']}; }}
+QLabel#hubBadge {{ background: {t['surface']}; color: {t['muted']}; border: 1px solid {t['border']};
+                  border-radius: 8px; padding: 0 6px; min-width: 10px; }}
+#hubToolbar QComboBox#hubProfile {{ border: 1px solid {t['border']}; border-radius: 13px; padding: 2px 10px;
+                                   background: {t['surface']}; color: {t['text']}; }}
+QToolButton#hubModelPill {{ border: 1px solid {t['border']}; border-radius: 13px; padding: 3px 10px 3px 8px;
+                           background: {t['surface']}; color: {t['text']}; }}
+QToolButton#hubModelPill:hover, QToolButton#hubModelPill:focus {{ background: {t['surface_alt']}; }}
 """
 
 

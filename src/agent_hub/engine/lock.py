@@ -51,6 +51,9 @@ def owner(root: Path) -> int:
     return pid if _alive(pid) else 0
 
 
+_HELD: set[str] = set()                 # lock files held by this process (a second engine here must not take them)
+
+
 class DataLock:
     def __init__(self, root: Path):
         self.path = Path(root) / 'hub.lock'
@@ -63,7 +66,7 @@ class DataLock:
                 fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             except FileExistsError:
                 pid = owner(self.path.parent)
-                if pid and pid != os.getpid():
+                if pid and (pid != os.getpid() or str(self.path.resolve()) in _HELD):
                     return False
                 try:
                     self.path.unlink()                    # stale (its process is gone)
@@ -73,11 +76,13 @@ class DataLock:
             with os.fdopen(fd, 'w', encoding='utf8') as f:
                 f.write(f'{os.getpid()}\n{_process_name()}\n{socket.gethostname()}\n')
             self.held = True
+            _HELD.add(str(self.path.resolve()))
             return True
         return False
 
     def release(self):
         if self.held:
+            _HELD.discard(str(self.path.resolve()))
             try:
                 self.path.unlink()
             except OSError:

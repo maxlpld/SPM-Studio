@@ -28,6 +28,7 @@ class _Base(Owner):
     usage = Signal(dict)
     stats = Signal(dict)
     limits = Signal(dict)
+    retext = Signal(str, str)       # (streamed, final): the end of the shown text is replaced
     approval = Signal(dict)
     route = Signal(str)
 
@@ -405,6 +406,8 @@ class PiBackend(_Base):
         kind, value = result
         if kind == 'text':
             self.text.emit(value)
+        elif kind == 'replace':
+            self.retext.emit(*value)
         elif kind == 'log' and value.startswith(('Running tool', 'Tool finished')):
             self.activity.emit(value)
             self.log.emit(value)

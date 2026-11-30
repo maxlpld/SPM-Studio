@@ -20,6 +20,8 @@ from . import policy, scheduler
 from . import settings as hubsettings
 from .host import current as current_host
 from .store import Store
+from .textsafe import merge_final, plain
+from . import mentions, usage_refresh
 from .usage import Ledger, estimate_tokens
 from .limits import Limits, from_claude, from_codex, from_headers
 
@@ -460,13 +462,17 @@ class ChatRun(QObject):
         if chat is None or self.busy or self.state == 'queued':
             return
         extra = {'kind': kind} if kind else {}
+        mention = mentions.parse(text, self.core.backends) if not kind else None
+        if mention:                                 # "@claude …": this message goes to the named backend
+            requested = mention['key']
+            extra['to'] = mention['key']
         if not kind:
             self.tool_rounds = 0                    # a new question from the user
         self.core.store.add_message(self.chat_id, 'user', text, **extra)
         self.core.chatsChanged.emit()
         if self.brainstorming and not self._budget_ok(requested):
             return
-        self.core.schedule(self, requested)
+        self.core.schedule(self, requested, explicit=bool(mention))
 
     def regenerate(self):
         if self.busy or self.state == 'queued':
@@ -522,7 +528,8 @@ class ChatRun(QObject):
         roots = policy.allowed_roots(conf, ctx.app_folders(), workspace)
         try:
             context_file = ctx.build(chat, project, self.core.store.projects(), conf, self.core.root, workspace,
-                                     roots, info['tools'] and not brainstorming, github_text=self.core.github_text())
+                                     roots, info['tools'] and not brainstorming, github_text=self.core.github_text(),
+                                     setup_text=self.core.setup_text(info))
             organizer_text = self.core.organizer_instructions() if not brainstorming else ''
             if brainstorming or organizer_text:
                 context_file.write_text(context_file.read_text(encoding='utf8') + '\n\n' +
@@ -560,7 +567,8 @@ class ChatRun(QObject):
         chat['last_backend'] = key
         self.core.store.save_chat(chat)
         if info['kind'] in ('ollama', 'api'):
-            preamble = ctx.hub_text(project, self.core.store.projects(), conf, roots, False)
+            preamble = ctx.hub_text(project, self.core.store.projects(), conf, roots, False,
+                                   setup_text=self.core.setup_text(info))
             if brainstorming:
                 preamble += '\n\n' + brainstorm.INSTRUCTIONS
             else:
@@ -635,11 +643,13 @@ class ChatRun(QObject):
             if hasattr(backend, 'limits'):
                 backend.limits.connect(self.core.record_limits)
         backend.text.connect(self._text)
+        if hasattr(backend, 'retext'):
+            backend.retext.connect(self._retext)
         backend.error.connect(self._error)
         backend.settled.connect(self._settled)
         backend.model.connect(self._model)
         backend.activity.connect(self._activity)
-        backend.status.connect(self.info.emit)
+        backend.status.connect(lambda text: self.info.emit(plain(text, 300)) if plain(text) else None)
         backend.stopped.connect(self._stopped)
         self.backend = backend
         backend.start()
@@ -663,13 +673,25 @@ class ChatRun(QObject):
             self.partial = self.partial[-400_000:]
         self.delta.emit(part)
 
+    def _retext(self, streamed: str, final: str):
+        """A message ended: its streamed text is replaced by its final text (never appended twice)."""
+        self.partial = merge_final(self.partial, streamed, final)
+        if final.strip() and not getattr(self, '_talking', False):
+            self._talking = True
+            self.core.detail_state('talking')
+        self.delta.emit('')                         # views re-render from ``partial``
+
     def _model(self, m: str):
         label = (self.backend_info or {}).get('label', '')
+        m = plain(m, 120)
         if m:
             self.turn['model'] = m
         self.modelChanged.emit(f'{label} · {m}' if m else label)
 
     def _activity(self, text: str):
+        text = plain(text, 300)
+        if not text:
+            return
         self._talking = False
         self.core.detail_state('working')
         self.turn.setdefault('activity', []).append(text[:160])
@@ -691,6 +713,9 @@ class ChatRun(QObject):
         self.core.localStats.emit(dict(s, model=(self.backend_info or {}).get('model', '')))
 
     def _route_event(self, text: str):
+        text = plain(text, 160)
+        if not text:
+            return
         route = self.turn.setdefault('route', [])
         if not route or route[-1] != text:
             route.append(text)
@@ -744,7 +769,8 @@ class ChatRun(QObject):
             self.core.store.add_message(self.chat_id, 'note', 'Error: ' + self.error_text)
         try:
             self.core.ledger.record(chat=self.chat_id, project=(chat or {}).get('project', ''), backend=key,
-                                    group=meta['group'], account=meta['account'],
+                                    group=usage_refresh.account_group(self.backend_info, meta['actual_model']),
+                                    account=meta['account'],
                                     model=meta['actual_model'] or meta['model'], usage=meta.get('usage'),
                                     prompt_text=self.turn.get('prompt', ''), reply_text=text,
                                     duration_s=meta['duration_s'], mode=meta['mode'], stats=meta.get('stats'))
@@ -938,6 +964,11 @@ class ChatRun(QObject):
             pass
 
 
+class _Relay(QObject):
+    """Carries a result from a worker thread to the GUI thread (queued signal)."""
+    result = Signal(dict)
+
+
 # ====================================================================== the hub
 class HubCore(QObject):
     stateChanged = Signal(str, str)     # chat id, state
@@ -973,6 +1004,7 @@ class HubCore(QObject):
         self.approval_server.request.connect(self._mcp_request)
         self.stateChanged.connect(lambda *_: self._emit_overall())
         self.refresh_backends()
+        self.auto_refresh_usage()
 
     # ---- organizer (calendar, to-do, e-mail) — created on first use
     @property
@@ -1029,11 +1061,66 @@ class HubCore(QObject):
             self.ai_conf = {}
         self.backends = scheduler.detect_backends(self.ai_conf)
         self.backendsChanged.emit()
+        self._warm_accounts()
+
+    def _warm_accounts(self):
+        """Sign-in states (for the setup context and the rings of Pi's accounts), read in the background."""
+        import os
+        import threading
+        from . import setup_info
+        if os.environ.get('AGENT_HUB_NO_AUTO_REFRESH'):
+            return
+        relay = _Relay(self)
+        relay.result.connect(lambda _r: self.backendsChanged.emit())
+        self._relays = [r for r in getattr(self, '_relays', [])][-8:] + [relay]
+        backends, conf = list(self.backends), dict(self.ai_conf)
+
+        def work():
+            try:
+                setup_info.accounts(backends, conf, refresh=True)
+                relay.result.emit({})
+            except RuntimeError:
+                pass
+        threading.Thread(target=work, name='accounts', daemon=True).start()
+
+    def auto_refresh_usage(self) -> list[str]:
+        """Rings older than 3 hours are refreshed in the background when Settings › Routing & usage allows it."""
+        try:
+            return usage_refresh.auto_refresh(self.conf, self.limits, list(self.backends),
+                                              on_done=self.limitsChanged.emit)
+        except Exception:
+            return []
+
+    def refresh_usage(self, group: str, done=None):
+        """Refresh one ring in a background thread; ``done(result)`` is called on the GUI thread."""
+        import threading
+        backends = list(self.backends)
+        relay = _Relay(self)
+        if done:
+            relay.result.connect(done)
+        relay.result.connect(lambda _r: self.limitsChanged.emit())
+        self._relays = [r for r in getattr(self, '_relays', []) if r is not None] + [relay]
+
+        def work():
+            try:
+                result = usage_refresh.refresh(group, self.limits, backends)
+            except Exception as exc:
+                result = {'ok': False, 'reason': str(exc)[:200], 'observed': None}
+            relay.result.emit(result)
+        threading.Thread(target=work, name='usage-refresh', daemon=True).start()
 
     def refresh_github(self):
         from . import github
         self.github = github.status()
         return self.github
+
+    def setup_text(self, info: dict | None = None) -> str:
+        """What the assistant knows about this setup (accounts, backend, routing, permissions, skills)."""
+        try:
+            from . import setup_info
+            return setup_info.context_text(self.backends, self.conf, info, setup_info.skill_names(self.root))
+        except Exception:
+            return ''
 
     def github_text(self) -> str:
         from . import github
@@ -1090,7 +1177,7 @@ class HubCore(QObject):
                 names.setdefault(run.group, chat.get('title', ''))
         return names
 
-    def schedule(self, run: ChatRun, requested: str):
+    def schedule(self, run: ChatRun, requested: str, explicit: bool = False):
         chat = self.store.get_chat(run.chat_id) or {}
         text = (chat.get('messages') or [{}])[-1].get('content', '')
         if chat.get('mode') == 'brainstorm' and requested == 'auto':
@@ -1100,9 +1187,14 @@ class HubCore(QObject):
             size, _why = scheduler.task_size(text, self.ai_conf)
             need_tools = requested == 'auto' and size == 'large'
         decision = scheduler.plan(requested, self.backends, self.running_counts(), self.conf, size=size,
-                                  need_tools=need_tools, busy_names=self.busy_names())
+                                  need_tools=need_tools, busy_names=self.busy_names(), explicit=explicit)
+        if explicit and not decision['backend']:
+            run._fail(decision['reason'] + ' Pick another model, or install and sign in to it in Settings › Agents.')
+            return
         if decision['action'] == 'run':
             note = decision['reason'] if (requested == 'auto' or decision.get('alternative')) else ''
+            if explicit:
+                note = 'Sent to ' + self.label(decision['backend']) + ', as you asked.'
             if chat.get('mode') == 'brainstorm':
                 note = 'Brainstorming (no execution) · ' + self.label(decision['backend'])
             run.begin(decision['backend'], note=note)

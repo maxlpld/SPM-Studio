@@ -1,7 +1,8 @@
 // The chat view: messages, live streaming, every card the engine can show (approval, model choice, budget,
 // calendar / to-do changes, the outbox mail card, skills, worktree review, interrupted runs) and the composer.
 import { api } from './api.js';
-import { h, icon, button, clear, toast, menu, markdown, dialog, confirmDialog, promptDialog, put } from './ui.js';
+import { h, icon, button, clear, toast, menu, markdown, dialog, confirmDialog, promptDialog, put, statusMark } from './ui.js';
+import { ModelPicker, mentionMenu } from './picker.js';
 import { bridge, call } from './bridge.js';
 import { Recorder } from './voice.js';
 import { providerColor } from './usage.js';
@@ -93,14 +94,28 @@ export class ChatView {
     const project = this.state.projects.find((p) => p.id === c.project);
     const wt = c.worktree || {};
     put(this.subEl, 
-      h('span', { class: 'dot ' + run.state }), h('span', {}, stateLabel(run.state)),
-      run.model ? h('span', {}, '· ' + run.model) : null,
+      statusMark(run.state), h('span', {}, stateLabel(run.state)),
+      run.model ? h('span', { class: 'model-line', title: run.model }, '· ' + run.model) : null,
       project ? h('span', { class: 'pill' }, icon('folder'), project.name) : null,
       c.mode === 'brainstorm' ? h('span', { class: 'pill' }, icon('brainstorm'), 'Brainstorming') : null,
       wt.branch && wt.path ? h('span', { class: 'pill', title: wt.path }, icon('branch'), `${repoName(wt.repo)} · ${wt.branch}`) : null);
-    put(this.actionsEl, 
+    const conf = this.state.settings || {};
+    const profile = h('select', { class: 'profile-select', 'aria-label': 'Routing profile',
+      title: 'Routing profile (used when a chat is on Auto): Eco (local / low-cost first) · Balanced · Performance (stronger models) · Local only (never the cloud) · Manual (only the model you pick)',
+      onchange: async (e) => { this.state.settings = await api.put('/api/v1/settings', { routing_profile: e.target.value }); } },
+    [['eco', 'Eco'], ['balanced', 'Balanced'], ['performance', 'Performance'], ['local', 'Local only'], ['manual', 'Manual']]
+      .map(([v, t]) => h('option', { value: v, selected: (conf.routing_profile || 'balanced') === v }, t)));
+    const full = button(conf.full_access ? 'Full access is on (click to turn off)' : 'Full access: like an octopus, agents can reach anything without asking; sending anything still asks',
+      { icon: 'full', iconOnly: true, kind: 'ghost full-access' + (conf.full_access ? ' on' : ''), onclick: async () => {
+        if (!conf.full_access && !(await confirmDialog('Full access', 'Agents will run commands and change files anywhere without asking. Anything that leaves this computer (e-mails, pushes, uploads) still asks every time.', 'Turn on'))) return;
+        this.state.settings = await api.put('/api/v1/settings', { full_access: !conf.full_access });
+        this.renderHeader();
+      } });
+    full.setAttribute('aria-pressed', String(!!conf.full_access));
+    put(this.actionsEl,
       wt.branch && wt.path ? button('Review changes', { icon: 'merge', kind: 'small', onclick: () => this.review() }) : null,
-      button('Chat actions', { icon: 'more', iconOnly: true, kind: 'ghost', onclick: (e) => this.chatMenu(e.currentTarget) }));
+      profile, full,
+      button('More', { icon: 'more', iconOnly: true, kind: 'ghost', onclick: (e) => this.chatMenu(e.currentTarget) }));
   }
 
   chatMenu(anchor) {
@@ -116,6 +131,8 @@ export class ChatView {
         onclick: () => api.patch(`/api/v1/chats/${c.id}`, { mode: c.mode === 'brainstorm' ? '' : 'brainstorm' }).then(() => this.reload()) },
       b ? '-' : null,
       b ? { label: 'Detach / dock the panel', icon: 'float', onclick: () => call('toggleDock') } : null,
+      '-',
+      { label: 'Keyboard shortcuts and help', icon: 'help', hint: 'F1', onclick: () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'F1' })) },
       '-',
       { label: c.pinned ? 'Unpin' : 'Pin', icon: 'pin', onclick: () => api.patch(`/api/v1/chats/${c.id}`, { pinned: !c.pinned }) },
       { label: 'Archive', icon: 'archive', onclick: () => api.patch(`/api/v1/chats/${c.id}`, { archived: true }) },
@@ -155,7 +172,9 @@ export class ChatView {
       const tokens = (u.input_tokens || 0) + (u.output_tokens || 0);
       const meta = h('div', { class: 'meta' },
         m.group ? h('span', { class: 'prov', style: { background: providerColor(m.group, (m.backend || '').split(':')[1]) } }) : null,
-        m.actual_model || m.model ? h('span', {}, m.actual_model || m.model) : null,
+        m.model ? h('span', { class: 'answered-by', title: 'Answered by ' + m.model + (m.actual_model ? ' · ' + m.actual_model : '') },
+          m.model + (m.actual_model && !String(m.model).includes(m.actual_model) ? ' · ' + m.actual_model : ''))
+          : m.actual_model ? h('span', {}, m.actual_model) : null,
         tokens ? h('span', {}, `${tokens.toLocaleString()} tokens${u.source ? '' : ' (estimated)'}`) : null,
         u.cost_usd ? h('span', {}, `$${Number(u.cost_usd).toFixed(4)}`) : null,
         m.duration_s ? h('span', {}, `${m.duration_s} s`) : null,
@@ -421,7 +440,9 @@ export class ChatView {
     this.input.addEventListener('keydown', (e) => this.composerKeys(e));
     this.input.addEventListener('paste', (e) => this.pasteFiles(e));
     this.attachEl = h('div', { class: 'attachments' });
-    this.modelSel = h('select', { 'aria-label': 'Model', onchange: () => this.chatId && api.patch(`/api/v1/chats/${this.chatId}`, { backend: this.modelSel.value }) });
+    this.modelSel = new ModelPicker((key) => this.chatId && api.patch(`/api/v1/chats/${this.chatId}`, { backend: key }));
+    this.modelSel.set(this.state.backends, 'auto');
+    this.input.addEventListener('input', () => { this.mention = mentionMenu(this.input); });
     this.fileInput = h('input', { type: 'file', multiple: true, class: 'sr-only', onchange: (e) => this.addFiles(e.target.files) });
     this.micBtn = button('Voice (hold F11, or Ctrl+Space)', { icon: 'mic', iconOnly: true, kind: 'ghost mic', onclick: () => this.toggleVoice() });
     this.sendBtn = button('Send', { icon: 'send', iconOnly: true, kind: 'primary send-btn', onclick: () => this.sendOrStop() });
@@ -429,7 +450,7 @@ export class ChatView {
     const wrap = h('div', { class: 'composer-wrap' }, h('div', { class: 'composer' }, this.attachEl, this.input,
       h('div', { class: 'composer-bar' },
         button('Attach files', { icon: 'attach', iconOnly: true, kind: 'ghost', onclick: () => this.pickFiles() }), ctx, this.micBtn,
-        this.modelSel, h('span', { class: 'spacer' }), this.fileInput, this.sendBtn)));
+        h('span', { class: 'spacer' }), this.modelSel.el, this.fileInput, this.sendBtn)));
     wrap.addEventListener('dragover', (e) => { e.preventDefault(); wrap.classList.add('drop-hint'); });
     wrap.addEventListener('dragleave', () => wrap.classList.remove('drop-hint'));
     wrap.addEventListener('drop', (e) => { e.preventDefault(); wrap.classList.remove('drop-hint'); this.addFiles(e.dataTransfer.files); });
@@ -438,9 +459,7 @@ export class ChatView {
   }
 
   syncComposer() {
-    const opts = [['auto', 'Auto']].concat(this.state.backends.map((b) => [b.key, b.label]));
-    const current = (this.chat && this.chat.backend) || 'auto';
-    put(this.modelSel, ...opts.map(([v, t]) => h('option', { value: v, selected: v === current }, t)));
+    this.modelSel.set(this.state.backends, (this.chat && this.chat.backend) || 'auto');
     const busy = ['running', 'approval', 'queued'].includes(this.run.state);
     put(this.sendBtn, icon(busy ? 'stop' : 'send'));
     this.sendBtn.title = busy ? 'Stop (Esc)' : 'Send (Enter)';
@@ -451,6 +470,10 @@ export class ChatView {
   autosize() { this.input.style.height = 'auto'; this.input.style.height = Math.min(this.input.scrollHeight, innerHeight * 0.4) + 'px'; }
 
   composerKeys(e) {
+    const pop = this.mention && document.body.contains(this.mention) ? this.mention : null;
+    if (pop && ['Enter', 'Tab'].includes(e.key)) { e.preventDefault(); pop.pick(); this.mention = null; return; }
+    if (pop && ['ArrowDown', 'ArrowUp'].includes(e.key)) { e.preventDefault(); pop.move(e.key === 'ArrowDown' ? 1 : -1); return; }
+    if (pop && e.key === 'Escape') { e.preventDefault(); pop.close(); this.mention = null; return; }
     const enter = this.state.settings.send_with_enter !== false;
     if (e.key === 'Enter' && ((enter && !e.shiftKey) || e.ctrlKey || e.metaKey)) { e.preventDefault(); this.sendOrStop(true); }
     if (e.key === 'ArrowUp' && !this.input.value) { e.preventDefault(); this.editLast(); }

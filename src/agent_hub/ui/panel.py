@@ -290,20 +290,25 @@ class ChatPanel(QFrame):
         self.core.chatsChanged.emit()
 
     def _fill_models(self):
+        from .model_picker import KIND_ICONS
+        from .. import scheduler
         model = self.composer.model
         current = self.chat.get('backend', 'auto')
         model.blockSignals(True)
         model.clear()
-        model.addItem('Auto', 'auto')
-        model.setItemData(0, 'Chosen by task size, routing profile and free capacity', Qt.ItemDataRole.ToolTipRole)
-        for b in self.core.backends:
+        model.add('Auto', 'auto', short='Auto', tip='Chosen by task size, routing profile and free capacity',
+                  section='auto', icon='compare')
+        order = {'agents': 0, 'cloud': 1, 'local': 2}
+        backends = [scheduler.describe(dict(b)) for b in self.core.backends]
+        for b in sorted(backends, key=lambda b: order.get(b['section'], 3)):
             provider = (b.get('connection') or {}).get('provider') or b.get('provider', '')
-            model.addItem(theme.dot_icon(theme.provider_color(b.get('group', ''), provider)),
-                          b['label'] + ('' if b['tools'] else '  · chat'), b['key'])
-            model.setItemData(model.count() - 1, b.get('note', ''), Qt.ItemDataRole.ToolTipRole)
+            model.add(b['label'], b['key'], short=b['short'], tip=b['description'], section=b['section'],
+                      icon=KIND_ICONS.get(b['kind'], 'ai'),
+                      color=theme.provider_color(b.get('group', ''), provider), model=b.get('model', ''))
         i = model.findData(current)
         if i < 0 and current != 'auto':
-            model.addItem(current + ' (not available)', current)
+            model.add(current + ' (not available)', current, short=current, tip='Not available on this computer '
+                      'now; pick another model', section='other', icon='warning')
             i = model.count() - 1
         model.setCurrentIndex(max(0, i))
         model.blockSignals(False)
@@ -423,7 +428,7 @@ class ChatPanel(QFrame):
 
     def _state(self, state: str):
         from ..icons import state_icon
-        self.dot.setPixmap(state_icon(state, 0, True).pixmap(14, 14))
+        self.dot.setPixmap(state_icon(state, 0, False).pixmap(14, 14))   # an open chat is read
         self.dot.setToolTip(state_text(state))
         busy = state in ('running', 'approval', 'queued')
         self.composer.set_busy(busy)

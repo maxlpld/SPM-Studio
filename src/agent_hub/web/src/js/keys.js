@@ -7,7 +7,9 @@ export const SHORTCUTS = [
   ['Ctrl+B', 'Show / hide the sidebar'], ['Enter', 'Send (Shift+Enter: new line)'], ['Up (empty message)', 'Edit the last message'],
   ['Esc', 'Stop the reply'], ['Alt+Y / Alt+N / Alt+A', 'Allow / deny / always allow the approval card'],
   ['Hold F11 or Ctrl+Space', 'Voice input'], ['Calendar: d w m a', 'Day · week · month · schedule'],
-  ['Calendar: t j k c', 'Today · next · previous · new event'], ['To-do: n', 'New task'], ['F1', 'This list'],
+  ['Calendar: t j k c', 'Today · next · previous · new event'], ['To-do: n', 'New task'],
+  ['Ctrl+Shift+M', 'Choose the model of this chat'], ['@claude · @codex · @pi · @local', 'At the start of a message: send it to that AI (Tab completes)'],
+  ['Ctrl+Shift+F', 'Full access on / off'], ['More menu', 'Help, chat actions, detach / dock'], ['F1', 'This list'],
 ];
 
 export function shortcutsHelp() {

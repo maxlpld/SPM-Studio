@@ -22,6 +22,8 @@ from .. import policy, scheduler
 from .. import settings as hubsettings
 from ..agents.security import atomic_json
 from ..host import current as current_host
+from ..textsafe import merge_final, plain
+from .. import mentions, usage_refresh
 from ..limits import Limits, from_claude, from_codex, from_headers
 from ..store import Store
 from ..usage import Ledger
@@ -166,6 +168,10 @@ class Run(Owner):
         if chat is None or self.busy or self.state == 'queued':
             return False
         extra = {'kind': kind} if kind else {}
+        mention = mentions.parse(text, self.engine.backends) if not kind else None
+        if mention:                                 # "@claude …": this message goes to the named backend
+            requested = mention['key']
+            extra['to'] = mention['key']
         if not kind:
             self.tool_rounds = 0
         message = self.engine.store.add_message(self.chat_id, 'user', text, **extra)
@@ -173,7 +179,7 @@ class Run(Owner):
         self.engine.chats_changed()
         if self.brainstorming and not self._budget_ok(requested):
             return True
-        self.engine.schedule(self, requested)
+        self.engine.schedule(self, requested, explicit=bool(mention))
         return True
 
     def regenerate(self):
@@ -272,7 +278,8 @@ class Run(Owner):
         skills_text = self.engine.skills_text(chat, info)
         try:
             context_file = ctx.build(chat, project, self.engine.store.projects(), conf, self.engine.root, workspace,
-                                     roots, info['tools'] and not brainstorming, github_text=self.engine.github_text())
+                                     roots, info['tools'] and not brainstorming, github_text=self.engine.github_text(),
+                                     setup_text=self.engine.setup_text(info))
             extra = brainstorm.INSTRUCTIONS if brainstorming else self.engine.organizer_instructions()
             if skills_text and not brainstorming:
                 extra += '\n\n' + skills_text
@@ -311,7 +318,8 @@ class Run(Owner):
         chat['last_backend'] = key
         self.engine.store.save_chat(chat)
         if info['kind'] in ('ollama', 'api', 'fake'):
-            preamble = ctx.hub_text(project, self.engine.store.projects(), conf, roots, False)
+            preamble = ctx.hub_text(project, self.engine.store.projects(), conf, roots, False,
+                                   setup_text=self.engine.setup_text(info))
             if brainstorming:
                 preamble += '\n\n' + brainstorm.INSTRUCTIONS
             else:
@@ -381,11 +389,13 @@ class Run(Owner):
         backend.stats.connect(self._stats)
         backend.limits.connect(self.engine.record_limits)
         backend.text.connect(self._text)
+        if hasattr(backend, 'retext'):
+            backend.retext.connect(self._retext)
         backend.error.connect(self._error)
         backend.settled.connect(self._settled)
         backend.model.connect(self._model)
         backend.activity.connect(self._activity)
-        backend.status.connect(self.info)
+        backend.status.connect(lambda text: self.info(plain(text, 300)) if plain(text) else None)
         backend.stopped.connect(self._stopped)
         self.backend = backend
         backend.start()
@@ -411,14 +421,23 @@ class Run(Owner):
             self._saved_partial = time.monotonic()
             self.engine.save_runs()
 
+    def _retext(self, streamed: str, final: str):
+        """A message ended: its streamed text is replaced by its final text (never appended twice)."""
+        self.partial = merge_final(self.partial, streamed, final)
+        self.publish('run.delta', text=self.partial, reset=True)
+
     def _model(self, m: str):
         label = (self.backend_info or {}).get('label', '')
+        m = plain(m, 120)
         if m:
             self.turn['model'] = m
         self.model_text = f'{label} · {m}' if m else label
         self.publish('run.model', label=self.model_text)
 
     def _activity(self, text: str):
+        text = plain(text, 300)
+        if not text:
+            return
         self._talking = False
         self.engine.detail_state('working')
         self.turn.setdefault('activity', []).append(text[:160])
@@ -440,6 +459,9 @@ class Run(Owner):
         self.engine.events.publish('local.stats', stats=dict(s, model=(self.backend_info or {}).get('model', '')))
 
     def _route_event(self, text: str):
+        text = plain(text, 160)
+        if not text:
+            return
         route = self.turn.setdefault('route', [])
         if not route or route[-1] != text:
             route.append(text)
@@ -496,7 +518,8 @@ class Run(Owner):
             self.publish('chat.message', message=message)
         try:
             self.engine.ledger.record(chat=self.chat_id, project=(chat or {}).get('project', ''), backend=key,
-                                      group=meta['group'], account=meta['account'],
+                                      group=usage_refresh.account_group(self.backend_info, meta['actual_model']),
+                                      account=meta['account'],
                                       model=meta['actual_model'] or meta['model'], usage=meta.get('usage'),
                                       prompt_text=self.turn.get('prompt', ''), reply_text=text,
                                       duration_s=meta['duration_s'], mode=meta['mode'], stats=meta.get('stats'))
@@ -769,6 +792,7 @@ class Engine:
             self._restore_runs()
             if detect:
                 self.refresh_backends()
+                self.auto_refresh_usage()
         self.loop.run_sync(init)
 
     def call(self, fn, *args, timeout: float = 30.0):
@@ -844,11 +868,46 @@ class Engine:
             self.ai_conf = {}
         self.backends = scheduler.detect_backends(self.ai_conf) if self._detect else list(self.backends)
         self.events.publish('backends.changed')
+        if self._detect:
+            self._warm_accounts()
+
+    def _warm_accounts(self):
+        """Sign-in states (for the setup context and the rings of Pi's accounts), read in the background."""
+        import os
+        import threading
+        from .. import setup_info
+        if os.environ.get('AGENT_HUB_NO_AUTO_REFRESH'):
+            return
+        backends, conf = list(self.backends), dict(self.ai_conf)
+
+        def work():
+            try:
+                setup_info.accounts(backends, conf, refresh=True)
+                self.loop.call_soon(lambda: self.events.publish('backends.changed'))
+            except Exception:
+                pass
+        threading.Thread(target=work, name='accounts', daemon=True).start()
+
+    def auto_refresh_usage(self) -> list[str]:
+        """Rings older than 3 hours are refreshed in the background when Settings › Routing & usage allows it."""
+        try:
+            return usage_refresh.auto_refresh(self.conf, self.limits, list(self.backends), on_done=lambda:
+                                              self.loop.call_soon(lambda: self.events.publish('limits.changed')))
+        except Exception:
+            return []
 
     def refresh_github(self):
         from .. import github
         self.github = github.status()
         return self.github
+
+    def setup_text(self, info: dict | None = None) -> str:
+        """What the assistant knows about this setup (accounts, backend, routing, permissions, skills)."""
+        try:
+            from .. import setup_info
+            return setup_info.context_text(self.backends, self.conf, info, setup_info.skill_names(self.root))
+        except Exception:
+            return ''
 
     def github_text(self) -> str:
         from .. import github
@@ -897,7 +956,7 @@ class Engine:
                 names.setdefault(run.group, (self.store.get_chat(run.chat_id) or {}).get('title', ''))
         return names
 
-    def schedule(self, run: Run, requested: str):
+    def schedule(self, run: Run, requested: str, explicit: bool = False):
         chat = self.store.get_chat(run.chat_id) or {}
         text = (chat.get('messages') or [{}])[-1].get('content', '')
         if chat.get('mode') == 'brainstorm' and requested == 'auto':
@@ -907,9 +966,14 @@ class Engine:
             size, _why = scheduler.task_size(text, self.ai_conf)
             need_tools = requested == 'auto' and size == 'large'
         decision = scheduler.plan(requested, self.backends, self.running_counts(), self.conf, size=size,
-                                  need_tools=need_tools, busy_names=self.busy_names())
+                                  need_tools=need_tools, busy_names=self.busy_names(), explicit=explicit)
+        if explicit and not decision['backend']:
+            run._fail(decision['reason'] + ' Pick another model, or install and sign in to it in Settings › Agents.')
+            return
         if decision['action'] == 'run':
             note = decision['reason'] if (requested == 'auto' or decision.get('alternative')) else ''
+            if explicit:
+                note = 'Sent to ' + self.label(decision['backend']) + ', as you asked.'
             if chat.get('mode') == 'brainstorm':
                 note = 'Brainstorming (no execution) · ' + self.label(decision['backend'])
             run.begin(decision['backend'], note=note)

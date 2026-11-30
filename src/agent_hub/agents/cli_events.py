@@ -168,7 +168,9 @@ class CliEvents:
             return [('limits', {'group': 'openai', 'codex': payload['rate_limits'],
                                 'source': 'reported by OpenAI (Codex)'})]
         if typ == 'thread.started':
-            return [('session', str(e.get('thread_id', '')))]
+            out = [('session', str(e.get('thread_id', '')))]
+            model = codex_model()
+            return out + ([('model', model)] if model else [])
         if typ in ('item.started', 'item.completed'):
             item = e.get('item') or {}
             kind = item.get('type') or item.get('item_type')
@@ -200,3 +202,16 @@ class CliEvents:
         if typ == 'error':
             return [('error', str(e.get('message') or 'Codex error'))]
         return []
+
+
+def codex_model(home=None) -> str:
+    """The model Codex uses (its own ``~/.codex/config.toml``; Agent Hub never passes ``-m``), or ''."""
+    import re
+    from pathlib import Path
+    try:
+        text = (Path(home or Path.home()) / '.codex' / 'config.toml').read_text(encoding='utf8')
+    except OSError:
+        return ''
+    top = re.split(r'^\s*\[', text, maxsplit=1, flags=re.M)[0]          # top-level keys only
+    m = re.search(r'^\s*model\s*=\s*"([^"]{1,80})"', top, re.M)
+    return m.group(1) if m else ''

@@ -52,6 +52,9 @@ SHORTCUTS = [
     ('Ctrl+B', 'Show / hide the chat list'),
     ('F2 · Ctrl+M · Ctrl+Shift+Delete', 'Rename · move to a project · delete the chat'),
     ('Ctrl+Shift+M', 'Choose the model of this chat'),
+    ('@claude · @codex · @pi · @local', 'In a message: send it to that AI (Tab or Enter completes)'),
+    ('Layout button: click · hold or right-click', 'Cycle the layout · choose it from the menu'),
+    ('More button (…)', 'Help and shortcuts, calendar, to-do, e-mail, layouts, look again for models'),
     ('Ctrl+Shift+D', 'Detach / re-dock (inside a host window)'),
     ('Ctrl+Shift+K · Ctrl+Shift+T · Ctrl+Shift+O', 'Calendar · to-do list · e-mail (outbox and accounts)'),
     ('Delete (in the list)', 'Delete the selected chat or project'),
@@ -197,19 +200,12 @@ class HubWidget(QWidget):
         row.addWidget(side)
         row.addWidget(new)
         row.addSpacing(8)
-        self.layout_buttons = {}
-        self.secondary = []                       # folded into the "More" menu in a narrow panel
-        for mode, tip in (('single', 'One chat at a time'), ('columns', 'Open chats side by side'),
-                          ('grid', 'Open chats in a grid')):
-            b = icon_button('layout-' + mode, tip + ' (Ctrl+\\ cycles)', checkable=True)
-            b.clicked.connect(lambda _=False, m=mode: self.set_mode(m))
-            row.addWidget(b)
-            self.layout_buttons[mode] = b
-            self.secondary.append(b)
+        self.secondary = []                       # hidden in a narrow panel (still in the More menu)
         row.addStretch(1)
         self.counts = QLabel('')
         self.counts.setObjectName('hubMeta')
-        from PySide6.QtWidgets import QSizePolicy
+        from PySide6.QtWidgets import QMenu as _QMenu, QSizePolicy
+        from .svg_icons import icon as _icon
         self.counts.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         row.addWidget(self.counts, 1)
         try:
@@ -218,22 +214,38 @@ class HubWidget(QWidget):
                 row.addWidget(badge)
         except Exception:
             pass
+        # routing profile: a compact selector
         self.profile = QComboBox()
+        self.profile.setObjectName('hubProfile')
         for key, label in (('eco', 'Eco'), ('balanced', 'Balanced'), ('performance', 'Performance'),
                            ('local', 'Local only'), ('manual', 'Manual')):
             self.profile.addItem(label, key)
-        self.profile.setToolTip('Routing profile: Eco (local / low-cost first) · Balanced · Performance (stronger '
-                                'models) · Local only (never the cloud) · Manual (only the model you pick)')
+        self.profile.setToolTip('Routing profile (used when a chat is on Auto): Eco (local / low-cost first) · '
+                                'Balanced · Performance (stronger models) · Local only (never the cloud) · Manual '
+                                '(only the model you pick)')
+        self.profile.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
         self.profile.activated.connect(self._profile_chosen)
         row.addWidget(self.profile)
-        for name, tip, slot in (('calendar', 'Calendar (Ctrl+Shift+K)', lambda: self.open_organizer('calendar')),
-                                ('todo', 'To-do list (Ctrl+Shift+T)', lambda: self.open_organizer('todo')),
-                                ('mail', 'E-mail: outbox and accounts (Ctrl+Shift+O)',
-                                 lambda: self.open_organizer('mail'))):
-            b = icon_button(name, tip)
-            b.clicked.connect(slot)
-            row.addWidget(b)
-            self.secondary.append(b)
+        # layout: one button that cycles, with a menu
+        self.layout_button = icon_button('layout-' + (self.mode if self.mode in ('single', 'columns', 'grid')
+                                                      else 'single'),
+                                         'Layout: click to cycle one chat → side by side → grid (Ctrl+\\); '
+                                         'hold or right-click for the menu')
+        self.layout_button.setPopupMode(self.layout_button.ToolButtonPopupMode.DelayedPopup)
+        layout_menu = _QMenu(self.layout_button)
+        self.layout_actions = {}
+        for mode, label in (('single', 'One chat at a time'), ('columns', 'Side by side'), ('grid', 'Grid')):
+            act = layout_menu.addAction(_icon('layout-' + mode), label, lambda m=mode: self.set_mode(m))
+            act.setCheckable(True)
+            self.layout_actions[mode] = act
+        self.layout_button.setMenu(layout_menu)
+        self.layout_button.clicked.connect(self.cycle_mode)
+        self.layout_button.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.layout_button.customContextMenuRequested.connect(
+            lambda pos: layout_menu.exec(self.layout_button.mapToGlobal(pos)))
+        row.addWidget(self.layout_button)
+        self.secondary.append(self.layout_button)
+        self.layout_buttons = {}                  # (0.4: three buttons; one cycling button since 0.5)
         self.full_button = icon_button('full', 'Full access — like an octopus, the assistant can reach anything: '
                                                'commands and file changes anywhere your account can, without '
                                                'asking. Still asked every time: anything that leaves this computer '
@@ -243,37 +255,29 @@ class HubWidget(QWidget):
         self.full_button.setAccessibleName('Full access')
         self.full_button.clicked.connect(self.toggle_full_access)
         row.addWidget(self.full_button)
-        refresh = icon_button('refresh', 'Look again for installed models (Pi, Claude Code, Codex, Ollama, APIs)')
-        refresh.clicked.connect(self.core.refresh_backends)
-        row.addWidget(refresh)
-        self.secondary.append(refresh)
-        self.more_button = icon_button('more', 'More: layouts, calendar, to-do, e-mail, look for models, shortcuts')
-        self.more_button.setPopupMode(self.more_button.ToolButtonPopupMode.InstantPopup)
-        from PySide6.QtWidgets import QMenu as _QMenu
-        more = _QMenu(self.more_button)
-        from .svg_icons import icon as _icon
-        for mode, label in (('single', 'One chat at a time'), ('columns', 'Side by side'), ('grid', 'Grid')):
-            more.addAction(_icon('layout-' + mode), label, lambda m=mode: self.set_mode(m))
-        more.addSeparator()
-        more.addAction(_icon('calendar'), 'Calendar', lambda: self.open_organizer('calendar'))
-        more.addAction(_icon('todo'), 'To-do list', lambda: self.open_organizer('todo'))
-        more.addAction(_icon('mail'), 'E-mail', lambda: self.open_organizer('mail'))
-        more.addSeparator()
-        more.addAction(_icon('refresh'), 'Look again for installed models', self.core.refresh_backends)
-        more.addAction(_icon('help'), 'Keyboard shortcuts (F1)', lambda: self.show_help())
-        self.more_button.setMenu(more)
-        self.more_button.hide()
-        row.addWidget(self.more_button)
-        self.container_slot = QHBoxLayout()
+        self.container_slot = QHBoxLayout()       # detach / re-dock, only when a host supports it
         self.container_slot.setSpacing(2)
         row.addLayout(self.container_slot)
         settings = icon_button('gear', 'Settings (Ctrl+,)')
         settings.clicked.connect(self.open_settings)
-        helpb = icon_button('help', 'Keyboard shortcuts (F1)')
-        helpb.clicked.connect(self.show_help)
         row.addWidget(settings)
-        row.addWidget(helpb)
-        self.secondary.append(helpb)
+        # rarely used actions: the More menu (also everything hidden in a narrow panel)
+        self.more_button = icon_button('more', 'More: help and shortcuts, calendar, to-do, e-mail, layouts, look '
+                                               'again for models')
+        self.more_button.setPopupMode(self.more_button.ToolButtonPopupMode.InstantPopup)
+        more = _QMenu(self.more_button)
+        more.addAction(_icon('help'), 'Keyboard shortcuts and help (F1)', lambda: self.show_help())
+        more.addSeparator()
+        more.addAction(_icon('calendar'), 'Calendar (Ctrl+Shift+K)', lambda: self.open_organizer('calendar'))
+        more.addAction(_icon('todo'), 'To-do list (Ctrl+Shift+T)', lambda: self.open_organizer('todo'))
+        more.addAction(_icon('mail'), 'E-mail (Ctrl+Shift+O)', lambda: self.open_organizer('mail'))
+        more.addSeparator()
+        for mode, label in (('single', 'One chat at a time'), ('columns', 'Side by side'), ('grid', 'Grid')):
+            more.addAction(_icon('layout-' + mode), label, lambda m=mode: self.set_mode(m))
+        more.addSeparator()
+        more.addAction(_icon('refresh'), 'Look again for installed models', self.core.refresh_backends)
+        self.more_button.setMenu(more)
+        row.addWidget(self.more_button)
         self._settings_changed()
         return bar
 
@@ -290,8 +294,7 @@ class HubWidget(QWidget):
         self.full_button.setChecked(on)
         from .svg_icons import set_icon
         set_icon(self.full_button, 'full', 'accent_fg' if on else None)
-        for mode, b in self.layout_buttons.items():
-            b.setChecked(mode == self.mode)
+        self._sync_layout_button()
         i = self.profile.findData(self.core.conf.get('routing_profile', 'balanced'))
         self.profile.setCurrentIndex(max(0, i))
 
@@ -349,6 +352,9 @@ class HubWidget(QWidget):
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(lambda _t: self._list_timer.start())
         lay.addWidget(self.search)
+        from .sidebar import OrganizerLinks
+        self.organizer_links = OrganizerLinks(self.core, self.open_organizer)
+        lay.addWidget(self.organizer_links)
         self.tree = SidebarTree()
         self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tree.customContextMenuRequested.connect(self._list_menu)
@@ -673,6 +679,7 @@ class HubWidget(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
         self.tabs = QTabBar()
+        self.tabs.setObjectName('hubTabs')
         self.tabs.setTabsClosable(True)
         self.tabs.setMovable(True)
         self.tabs.setExpanding(False)
@@ -766,8 +773,15 @@ class HubWidget(QWidget):
             p.show()
             p.compact(self._narrow)
         self._show_current()
-        for m, b in self.layout_buttons.items():
-            b.setChecked(m == self.mode)
+        self._sync_layout_button()
+
+    def _sync_layout_button(self):
+        from .svg_icons import set_icon
+        mode = self.mode if self.mode in ('single', 'columns', 'grid') else 'single'
+        if getattr(self, 'layout_button', None) is not None:
+            set_icon(self.layout_button, 'layout-' + mode)
+            for m, act in self.layout_actions.items():
+                act.setChecked(m == mode)
 
     def set_mode(self, mode):
         self.mode = mode
@@ -793,7 +807,6 @@ class HubWidget(QWidget):
             self.counts.setVisible(not narrow)
             for b in self.secondary:
                 b.setVisible(not narrow)
-            self.more_button.setVisible(narrow)
             self._rebuild()
 
     # ================================================================== open / close

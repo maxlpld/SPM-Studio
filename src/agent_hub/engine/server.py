@@ -144,6 +144,7 @@ class Server:
 
     def _write_info(self):
         from ..agents.security import atomic_json
+        self.devices.local_token()               # created now: other apps on this computer can connect at once
         atomic_json(self.info_file(), {'url': self.url, 'port': self.port, 'pid': os.getpid(), 'version': __version__,
                                        'started': self.started})
 
