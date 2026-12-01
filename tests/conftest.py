@@ -12,6 +12,9 @@ import pytest
 # Tests never read or write the system keyring: a key stored there by the user (e.g. a Consensus sign-in) must not
 # change what a test sees, and a locked keychain must not block a run.
 os.environ['PYTHON_KEYRING_BACKEND'] = 'keyring.backends.fail.Keyring'
+# v0.0.24: tests never refresh the usage rings: that sends a real request with the developer's Claude
+# subscription (Agent Hub's own tests set the same switch)
+os.environ['AGENT_HUB_NO_AUTO_REFRESH'] = '1'
 # Tests that compile LaTeX change HOME; TeX would then miss packages the user installed in ~/texmf. Keep the user's
 # own TeX tree visible (it is read-only for the tests).
 os.environ.setdefault('TEXMFHOME', str(Path.home() / 'texmf'))
