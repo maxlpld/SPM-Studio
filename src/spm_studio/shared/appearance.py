@@ -645,6 +645,32 @@ def appearance_settings():
     return QSettings('SPM Studio', 'Appearance AI 0.7')
 
 
+_THEME_OVERLAYS = []
+
+
+def register_theme_overlay(provider):
+    """v0.0.24 hook for themes an extension ships: ``provider(theme_name, tokens) -> str`` returns extra QSS for its
+    own themes ('' for every other theme). Added after SPM Studio's stylesheet each time a theme is applied."""
+    if provider not in _THEME_OVERLAYS:
+        _THEME_OVERLAYS.append(provider)
+
+
+def unregister_theme_overlay(provider):
+    if provider in _THEME_OVERLAYS:
+        _THEME_OVERLAYS.remove(provider)
+
+
+def theme_overlay(name, tokens) -> str:
+    """The extra rules of the registered providers for theme ``name`` (a broken provider adds nothing)."""
+    parts = []
+    for provider in list(_THEME_OVERLAYS):
+        try:
+            parts.append(str(provider(name, tokens) or ''))
+        except Exception:
+            continue
+    return '\n'.join(p for p in parts if p.strip())
+
+
 def apply_theme(theme, app=None):
     """Apply ``theme`` (dict of tokens, partial allowed) to the whole application."""
     from PySide6.QtWidgets import QApplication

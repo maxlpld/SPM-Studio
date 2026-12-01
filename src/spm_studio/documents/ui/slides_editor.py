@@ -1022,8 +1022,10 @@ class PresentationWindow(QMainWindow):
         self._latex_source = None
         form = self._clear_page(self.item_page)
         if not items:
-            form.addRow(QLabel('Select an item on the slide to change it.\n\nDouble-click a text box to type in '
-                               'it; double-click a LaTeX box to edit its source.'))
+            hint = QLabel('Select an item on the slide to change it.\n\nDouble-click a text box to type in '
+                          'it; double-click a LaTeX box to edit its source.')
+            hint.setWordWrap(True)                      # v0.0.24: the whole sentence, wrapped (was cut off)
+            form.addRow(hint)
             return
         if len(items) > 1:
             form.addRow(QLabel(f'{len(items)} items selected'))

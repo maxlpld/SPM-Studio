@@ -1,6 +1,7 @@
 """Shared Qt pieces of the LaTeX and presentation editors: header bar, worker thread, conversions."""
 from __future__ import annotations
 
+import weakref
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QThread, Signal, QSize, QSizeF, QRectF, QUrl
@@ -64,7 +65,26 @@ def brand_mark() -> QLabel:
 
 
 class HeaderBar(QFrame):
-    """Top bar of an editor window, in the style of the main window's header."""
+    """Top bar of an editor window, in the style of the main window's header.
+
+    v0.0.24 hook for extension themes: ``HeaderBar.set_quiet(True)`` hides the logo and the small document-kind
+    label above the title in every editor window (the title stays); the default, used by every public theme,
+    shows them."""
+    quiet = False
+    _bars = weakref.WeakSet()
+
+    @classmethod
+    def set_quiet(cls, on: bool):
+        cls.quiet = bool(on)
+        for bar in list(cls._bars):
+            try:
+                bar._apply_quiet()
+            except RuntimeError:
+                pass
+
+    def _apply_quiet(self):
+        self.brand.setVisible(not self.quiet)
+        self.kind.setVisible(not self.quiet)
 
     def __init__(self, kind: str, parent=None):
         super().__init__(parent)
@@ -72,7 +92,8 @@ class HeaderBar(QFrame):
         self.row = QHBoxLayout(self)
         self.row.setContentsMargins(12, 6, 12, 6)
         self.row.setSpacing(6)
-        self.row.addWidget(brand_mark())
+        self.brand = brand_mark()
+        self.row.addWidget(self.brand)
         text = QVBoxLayout()
         text.setSpacing(0)
         self.kind = QLabel(kind.upper())
@@ -86,6 +107,8 @@ class HeaderBar(QFrame):
         holder.setLayout(text)
         self.row.addWidget(holder)
         self.row.addSpacing(10)
+        HeaderBar._bars.add(self)
+        self._apply_quiet()
 
     def add(self, widget):
         self.row.addWidget(widget)
@@ -96,11 +119,59 @@ class HeaderBar(QFrame):
 
 
 class Ribbon(QFrame):
-    """Formatting / insert toolbar under the header (one row, scrolls when the window is narrow)."""
+    """Formatting / insert toolbar under the header (one row, scrolls when the window is narrow).
+
+    v0.0.24 hook for extension themes: ``Ribbon.set_compact('auto')`` shows the buttons as icons only while the
+    row does not fit the window ('on': always, 'off': never, the default of every public theme); tooltips and
+    accessible names keep the full names."""
+    compact = 'off'
+    _ribbons = weakref.WeakSet()
+
+    @classmethod
+    def set_compact(cls, mode: str):
+        cls.compact = mode if mode in ('off', 'auto', 'on') else 'off'
+        for ribbon in list(cls._ribbons):
+            try:
+                ribbon.fit()
+            except RuntimeError:
+                pass
+
+    def _buttons(self):
+        from PySide6.QtWidgets import QToolButton
+        return [b for b in self.findChildren(QToolButton) if not b.icon().isNull() and
+                (b.text() or b.property('compactText'))]
+
+    def fit(self):
+        def compact(on):
+            for b in self._buttons():
+                if on:
+                    if not b.property('compactText'):
+                        b.setProperty('compactText', b.text())
+                        if not b.accessibleName():
+                            b.setAccessibleName(b.text())
+                    b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+                elif b.property('compactText'):
+                    b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+                if bool(b.property('compact')) != on:          # a theme may style compact buttons
+                    b.setProperty('compact', on)
+                    b.style().unpolish(b)
+                    b.style().polish(b)
+        compact(self.compact == 'on')
+        if self.compact == 'auto':
+            inner = self.scroll.widget()
+            inner.layout().activate()
+            if inner.sizeHint().width() > self.scroll.viewport().width():
+                compact(True)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self.compact != 'off':
+            self.fit()
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName('docRibbon')
+        Ribbon._ribbons.add(self)
         outer = QHBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         from PySide6.QtWidgets import QScrollArea
@@ -116,6 +187,7 @@ class Ribbon(QFrame):
         self.row.setSpacing(2)
         scroll.setWidget(inner)
         outer.addWidget(scroll)
+        self.scroll = scroll
 
     def add(self, widget):
         self.row.addWidget(widget)

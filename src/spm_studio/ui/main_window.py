@@ -107,6 +107,8 @@ def make_snapshot(run_dir, scan, channel, direction, selected_data, parameters, 
     return context
 
 class MainWindow(QMainWindow):
+    themeApplied = Signal(str)          # v0.0.24 hook: the name of the theme just applied (extension themes)
+
     def __init__(self):
         super().__init__()
         self.setWindowTitle('SPM Studio')
@@ -373,6 +375,7 @@ class MainWindow(QMainWindow):
         self.topbar.addWidget(self.brand_mark)
         self.topbar.addWidget(self.brand_copy)
         self.topbar.addSpacing(10)
+        self._brand_spacer = self.topbar.itemAt(self.topbar.count() - 1).spacerItem()
         # v0.0.20: a project is a folder (its scans + the saved state of the work). "Open" and "Dataset" did
         # the same thing; they become Open project / New project, and Add scans adds single files.
         self.folder_button=QPushButton('Open project')
@@ -864,6 +867,59 @@ class MainWindow(QMainWindow):
     def resizeEvent(self,event):
         super().resizeEvent(event)
         if getattr(self,'_welcome',None) is not None:self._welcome.place()
+        if getattr(self,'_header_compact','off')!='off':
+            self._fit_header()
+
+    def set_header_compact(self, mode: str = 'off'):
+        """v0.0.24 hook for extension themes: 'auto' shows the secondary header buttons (Compare, LaTeX, Slides,
+        Calendar, To-do, Logs, Assistant) as icons only while the header does not fit the window, 'on' always,
+        'off' (the default, every public theme) never. Tooltips and accessible names keep the full names."""
+        self._header_compact = mode if mode in ('off', 'auto', 'on') else 'off'
+        self._fit_header()
+
+    def _header_secondary(self):
+        names = ('compare_tool', 'latex_button', 'slides_button', 'calendar_button', 'todo_button',
+                 'logs_toolbar_button', 'ai_toolbar_button')
+        return [w for w in (getattr(self, n, None) for n in names) if w is not None]
+
+    def _fit_header(self):
+        from PySide6.QtWidgets import QToolButton
+        mode = getattr(self, '_header_compact', 'off')
+        labels = self.__dict__.setdefault('_header_labels', {})
+
+        def compact(on):
+            for w in self._header_secondary():
+                key = id(w)
+                if on:
+                    labels.setdefault(key, w.text())
+                    if not w.accessibleName():
+                        w.setAccessibleName(labels[key])
+                    if isinstance(w, QToolButton):
+                        w.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+                    else:
+                        w.setText('')
+                elif key in labels:
+                    if isinstance(w, QToolButton):
+                        w.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+                    else:
+                        w.setText(labels[key])
+                if bool(w.property('compact')) != on:          # a theme may style compact buttons
+                    w.setProperty('compact', on)
+                    w.style().unpolish(w)
+                    w.style().polish(w)
+        if mode == 'off':
+            compact(False)
+            return
+        if mode == 'on':
+            compact(True)
+            return
+        scroll = getattr(self, 'action_scroll', None)
+        if scroll is None or scroll.widget() is None:
+            return
+        compact(False)
+        scroll.widget().layout().activate()
+        if scroll.widget().sizeHint().width() > scroll.viewport().width():
+            compact(True)
 
     def open_update_dialog(self,result=None):
         from .update_dialog import UpdateDialog
@@ -1378,6 +1434,22 @@ class MainWindow(QMainWindow):
         menu.addAction('Import theme…',self.import_theme)
         menu.addAction('Open themes folder',lambda:self._open_directory(paths.customization_dir()/'themes'))
 
+    def set_brand_visible(self, visible: bool = True):
+        """v0.0.24 hook for extension themes: show or hide the logo and name at the left of the header (the app name
+        stays in the window title). Visible by default; the public themes never call it."""
+        visible = bool(visible)
+        for widget in (getattr(self, 'brand_mark', None), getattr(self, 'brand_copy', None)):
+            if widget is not None:
+                widget.setVisible(visible)
+        spacer = getattr(self, '_brand_spacer', None)
+        if spacer is not None:
+            spacer.changeSize(10 if visible else 0, 0)
+            self.topbar.invalidate()
+        self._brand_visible = visible
+
+    def brand_visible(self) -> bool:
+        return bool(getattr(self, '_brand_visible', True))
+
     def _apply_theme(self,name):
         """v0.8: every theme file goes through the one design system (shared.appearance)."""
         from ..core.presets import validate_theme
@@ -1396,6 +1468,11 @@ class MainWindow(QMainWindow):
         if os.environ.get('RS_EMBEDDED_QT')!='1':
             apply_theme(tokens)
             self.setStyleSheet('')
+            from spm_studio.shared.appearance import theme_overlay
+            extra=theme_overlay(name,tokens)      # v0.0.24 hook: a theme an extension ships adds its rules
+            if extra:
+                app=QApplication.instance()
+                app.setStyleSheet(app.styleSheet()+'\n'+extra)
         else:
             from spm_studio.shared.appearance import stylesheet
             self.setStyleSheet(stylesheet(tokens))
@@ -1410,6 +1487,7 @@ class MainWindow(QMainWindow):
             self._apply_tile_outline()          # v0.0.19: the outline follows the theme accent
         except Exception:
             pass
+        self.themeApplied.emit(name)
 
     def _load_profiles(self):
         presets={'STM':dict(DEFAULT_PROFILE),

@@ -7,6 +7,33 @@ so write it for users. Add new versions **at the top**.
 The internal builds that preceded the GitHub project (0.7.0 – 0.8.3) are documented in
 [`docs/DEVELOPMENT_HISTORY.md`](docs/DEVELOPMENT_HISTORY.md).
 
+## 0.0.24 — 2026-12-01
+
+### Agent Hub 0.6: clearer settings, easy skill installs, updates on its own
+
+- **Literature, not "SPM Studio".** In the assistant's settings, the page with Consensus and Zotero is called
+  "Literature" again, with the book icon. The confusing "Connections · From SPM Studio" box is gone. The page uses
+  SPM Studio's flat sections (no box inside a box), the "Advanced" parts open and close with a chevron, the help
+  text is shown in full, and empty lines no longer leave gaps.
+- **Agent Hub can be updated on its own**, without waiting for an SPM Studio release: the assistant's Updates page
+  shows the version that comes with SPM Studio and the one in use, and "Check for Agent Hub updates" downloads a
+  newer release, checks it and keeps it in your user folder (never in SPM Studio's install folder). SPM Studio uses
+  the newest version that fits it at its next start; if that version fails it uses its own copy and says so in one
+  line. "Return to the bundled version" and "Use the previous version" go back, and a newer Agent Hub that comes with
+  an SPM Studio update replaces older downloaded ones. "Check for SPM Studio updates" is still on the same page.
+- **Add a skill by pasting what the skills website shows** (a GitHub address, `owner/repo`, `npx skills add …`, or a
+  SKILL.md), with a preview of its files before it is installed. Commands are read, never run.
+- **Agents page at a glance**: one card each for Pi, Claude Code and Codex with its status and one button; the
+  details are under "Advanced".
+
+### Also
+
+- The presentation editor's help text in the Format panel is shown in full (it was cut off).
+- "Open zotero.org key page" and "Browse…" on the Literature page work again.
+- English only: a test flags French words in the interface.
+- For extension themes (no visible change in the shipped themes): hooks to add theme rules, hide the header logo,
+  and show secondary header and editor-ribbon buttons as icons when the window is too narrow.
+
 ## 0.0.23 — 2026-11-30
 
 ### Agent Hub 0.5: it works with your real tools, clearer settings, a calmer look

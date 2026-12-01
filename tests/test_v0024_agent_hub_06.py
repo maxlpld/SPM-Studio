@@ -172,3 +172,74 @@ def test_user_visible_strings_are_english():
         for w in WORD.findall(path.read_text(encoding='utf8', errors='ignore')):
             found.append(f'{path.relative_to(base)}: {w}')
     assert not found, found
+
+
+# ---------------------------------------------------------------- theme hooks (used by extension themes)
+def test_theme_hooks_change_nothing_by_default(qt_home):
+    tmp_path, app = qt_home
+    from spm_studio.shared import appearance
+    from spm_studio.ui.main_window import MainWindow
+    from spm_studio.documents.ui.common import HeaderBar, Ribbon
+    win = MainWindow()
+    win.resize(1440, 900)
+    win.show()
+    app.processEvents()
+    seen = []
+    win.themeApplied.connect(seen.append)
+    win._apply_theme('graphite')
+    assert seen == ['graphite'] and win.brand_visible() and win.brand_mark.isVisible()
+    labels = [b.text() for b in win._header_secondary()]
+    assert all(labels) and HeaderBar.quiet is False and Ribbon.compact == 'off'
+    # an extension's overlay is added for its own theme only, and a broken provider adds nothing
+    def provider(name, tokens):
+        return '/* demo overlay */ QLabel { }' if name == 'porcelain' else ''
+
+    def broken(name, tokens):
+        raise RuntimeError('broken')
+    appearance.register_theme_overlay(provider)
+    appearance.register_theme_overlay(broken)
+    try:
+        win._apply_theme('porcelain')
+        assert '/* demo overlay */' in app.styleSheet()
+        win._apply_theme('graphite')
+        assert '/* demo overlay */' not in app.styleSheet()
+    finally:
+        appearance.unregister_theme_overlay(provider)
+        appearance.unregister_theme_overlay(broken)
+    win.set_brand_visible(False)
+    assert not win.brand_mark.isVisible() and not win.brand_copy.isVisible()
+    win.set_brand_visible(True)
+    assert win.brand_mark.isVisible()
+    # compact header: icons only, names kept as tooltips / accessible names, back to labels when switched off
+    win.set_header_compact('on')
+    for b in win._header_secondary():
+        assert b.accessibleName() and b.toolTip() and b.property('compact')
+    win.set_header_compact('off')
+    assert [b.text() for b in win._header_secondary()] == labels
+    win.close()
+
+
+def test_slides_help_text_wraps(qt_home, tmp_path):
+    tmp, app = qt_home
+    from PySide6.QtWidgets import QLabel
+    from spm_studio.documents import deck
+    from spm_studio.documents.ui.common import HeaderBar, Ribbon
+    from spm_studio.documents.ui.slides_editor import PresentationWindow
+    win = PresentationWindow(deck.create_project(tmp_path, 'Talk'))
+    win.resize(1280, 800)
+    win.show()
+    app.processEvents()
+    hint = next(w for w in win.findChildren(QLabel) if w.text().startswith('Select an item on the slide'))
+    assert hint.wordWrap()
+    HeaderBar.set_quiet(True)
+    Ribbon.set_compact('on')
+    try:
+        assert not win.header.brand.isVisible() and not win.header.kind.isVisible()
+        assert win.header.title.isVisible()
+        ribbon = win.findChild(Ribbon)
+        assert ribbon._buttons() and all(b.toolTip() or b.accessibleName() for b in ribbon._buttons())
+    finally:
+        HeaderBar.set_quiet(False)
+        Ribbon.set_compact('off')
+    assert win.header.brand.isVisible()
+    win.close()
