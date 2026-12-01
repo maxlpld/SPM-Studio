@@ -333,6 +333,18 @@ class Sparkline(QWidget):
         p.end()
 
 
+_RUNNING_SAMPLERS = set()                 # samplers still finishing after their strip was destroyed
+
+
+def _retire(sampler):
+    """Stop a sampler; one still busy (a slow sensor read) is kept alive until it ends. A QThread destroyed while
+    running aborts the whole program, so it never belongs to the widget."""
+    sampler.alive = False
+    if not sampler.wait(1500):
+        _RUNNING_SAMPLERS.add(sampler)
+        sampler.finished.connect(lambda s=sampler: _RUNNING_SAMPLERS.discard(s))
+
+
 class _Sampler(QThread):
     sampled = Signal(dict)
 
@@ -402,8 +414,9 @@ class MonitorStrip(QFrame):
         has_local = any(b.get('group') == 'local' for b in self.core.backends)
         if enabled and has_local and self.sampler is None:
             self.sampler = _Sampler(int(self.core.conf.get('monitor_interval_ms', 1000)),
-                                    (self.core.ai_conf or {}).get('judge_url') or 'http://127.0.0.1:11434', self)
+                                    (self.core.ai_conf or {}).get('judge_url') or 'http://127.0.0.1:11434')
             self.sampler.sampled.connect(self._sample)
+            self.destroyed.connect(lambda *_a, s=self.sampler: _retire(s))     # the window went away
             from PySide6.QtWidgets import QApplication
             QApplication.instance().aboutToQuit.connect(self.stop)
             self.sampler.start()
@@ -458,8 +471,7 @@ class MonitorStrip(QFrame):
 
     def stop(self):
         if self.sampler is not None:
-            self.sampler.alive = False
-            self.sampler.wait(1500)
+            _retire(self.sampler)
             self.sampler = None
 
     def hideEvent(self, event):
