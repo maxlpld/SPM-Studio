@@ -21,7 +21,7 @@ jobs:
   test:
     name: ${{ inputs.os }} · Python ${{ inputs.python-version }}
     runs-on: ${{ inputs.os }}
-    timeout-minutes: 120  # slow shared runners: the full suite has taken up to ~90 min (Linux, Xvfb)
+    timeout-minutes: 180  # slow shared runners: the full suite has taken 69-120+ min on Windows for the same commit
     env:
       QT_QPA_PLATFORM: offscreen
       SPM_STUDIO_USE_GH_CLI: '0'       # tests never use a GitHub sign-in
