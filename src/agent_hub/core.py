@@ -530,7 +530,8 @@ class ChatRun(QObject):
             context_file = ctx.build(chat, project, self.core.store.projects(), conf, self.core.root, workspace,
                                      roots, info['tools'] and not brainstorming, github_text=self.core.github_text(),
                                      setup_text=self.core.setup_text(info))
-            organizer_text = self.core.organizer_instructions() if not brainstorming else ''
+            organizer_text = (self.core.organizer_instructions() + self.core.skill_instructions()) \
+                if not brainstorming else ''
             if brainstorming or organizer_text:
                 context_file.write_text(context_file.read_text(encoding='utf8') + '\n\n' +
                                         (brainstorm.INSTRUCTIONS if brainstorming else organizer_text),
@@ -572,7 +573,7 @@ class ChatRun(QObject):
             if brainstorming:
                 preamble += '\n\n' + brainstorm.INSTRUCTIONS
             else:
-                preamble += self.core.organizer_instructions()
+                preamble += self.core.organizer_instructions() + self.core.skill_instructions()
                 try:
                     host_extra = current_host().extra_instructions('direct') or ''
                 except Exception:
@@ -797,6 +798,12 @@ class ChatRun(QObject):
             self.finalPrompt.emit(ctx.strip_tags(brainstorm.strip_spec(text)))
         if moves:
             self.core.agent_move(self, moves[0])
+        if text and not self.error_text and meta['mode'] != 'brainstorm':
+            try:                                   # "install the skill from …": the same preview card as Settings
+                for source in self.core.skill_library().requests_in(text)[:3]:
+                    self.core.skillRequested.emit(self.chat_id, source)
+            except Exception:
+                pass
         if text and not self.error_text:
             self._after_reply(text, key)
 
@@ -981,6 +988,8 @@ class HubCore(QObject):
     overall = Signal(str)               # aggregated state for host decorations: working · listening · success …
     limitsChanged = Signal()            # provider-reported limits (rate-limit events, headers, Codex logs)
     organizerChanged = Signal()         # the assistant changed the calendar / to-do / outbox
+    skillsChanged = Signal(str)         # the skill library changed (event kind)
+    skillRequested = Signal(str, str)   # chat id, source: a reply asked to install a skill (shown as a preview card)
 
     def __init__(self, root: Path | None = None, parent=None):
         super().__init__(parent)
@@ -1016,6 +1025,12 @@ class HubCore(QObject):
 
     def organizer_enabled(self) -> bool:
         return bool(self.conf.get('assistant_organizer', True))
+
+    def skill_instructions(self) -> str:
+        try:
+            return '\n\n' + self.skill_library().instructions()
+        except Exception:
+            return ''
 
     def organizer_instructions(self) -> str:
         if not self.organizer_enabled():
@@ -1113,6 +1128,31 @@ class HubCore(QObject):
         from . import github
         self.github = github.status()
         return self.github
+
+    def skill_library(self):
+        """The engine's skill library on this app's data folder (the same folder, index and links as the web
+        interface): preview cards, install, enable, update and remove."""
+        lib = getattr(self, '_skills', None)
+        if lib is None:
+            from .engine import skills as skills_mod
+            core = self
+
+            class _Events:
+                def publish(self, kind, **data):
+                    core.skillsChanged.emit(kind)
+
+            class _Engine:
+                root = self.root
+                events = _Events()
+
+                @property
+                def conf(self):
+                    return core.conf
+
+                def save_settings(self, conf):
+                    core.save_settings(conf)
+            lib = self._skills = skills_mod.Library(_Engine())
+        return lib
 
     def setup_text(self, info: dict | None = None) -> str:
         """What the assistant knows about this setup (accounts, backend, routing, permissions, skills)."""

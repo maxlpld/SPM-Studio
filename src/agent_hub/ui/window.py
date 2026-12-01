@@ -161,6 +161,7 @@ class HubWidget(QWidget):
         self._list_timer.setInterval(120)
         self._list_timer.timeout.connect(self.fill_list)
         core.chatsChanged.connect(self._list_timer.start)
+        core.skillRequested.connect(self._skill_requested)
         core.stateChanged.connect(self._run_state)
         core.settingsChanged.connect(self._settings_changed)
         core.backendsChanged.connect(self._providers_label)
@@ -183,6 +184,37 @@ class HubWidget(QWidget):
                              'stays untouched for rollback).')
 
     # ================================================================== toolbar
+
+    def _skill_requested(self, chat_id: str, source: str):
+        """A reply asked to install a skill: fetch it, then show the same preview card as Settings › Skills."""
+        from PySide6.QtCore import QThread, Signal
+
+        class Fetch(QThread):
+            done = Signal(object)
+
+            def __init__(self, fn, parent):
+                super().__init__(parent)
+                self.fn = fn
+
+            def run(self):
+                try:
+                    self.done.emit(self.fn())
+                except Exception as exc:
+                    self.done.emit(exc)
+        lib = self.core.skill_library()
+        job = Fetch(lambda: lib.prepare(source, chat=chat_id), self.core)
+        self._skill_jobs = getattr(self, '_skill_jobs', []) + [job]
+
+        def shown(card):
+            from PySide6.QtWidgets import QMessageBox
+            from .skills_page import SkillPreviewDialog
+            if isinstance(card, Exception):
+                QMessageBox.warning(self, 'Install a skill', f'Could not fetch {source}: {card}')
+                return
+            SkillPreviewDialog(lib, card, self).exec()
+        job.done.connect(shown)
+        job.finished.connect(job.deleteLater)
+        job.start()
     def _toolbar(self):
         bar = QWidget()
         bar.setObjectName('hubToolbar')

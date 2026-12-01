@@ -3,24 +3,59 @@
 v0.0.21: moved here from SPM Studio's main Settings (one place for every AI option). The page is the same as
 before (v0.0.7) and edits the same settings file, so nothing had to be copied: your connections, keys (in the
 keyring) and choices are kept as they were.
+
+v0.0.24: SPM Studio's flat section style (a section title, then its content; no box inside a box), the "Advanced"
+parts open and close with the chevron icon, empty status lines take no space, and every help text wraps. Inside the
+Agent Hub settings (``embedded=True``) the page title and intro come from Agent Hub's page ("Literature").
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QLabel,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel,
                                QLineEdit, QProgressBar, QPushButton, QVBoxLayout, QWidget)
 
+from spm_studio.shared.collapsible import Collapsible
 from spm_studio.shared.dialogs import MessageDialog
 from spm_studio.ui.settings_dialog import _ConsensusSignIn, _Task, _hint, _icon_button
 
 
-class LiteraturePage(QWidget):
-    """``LiteraturePage(window, changed=callable)``; ``stop()`` ends a pending sign-in and background checks."""
-    title = 'Literature (Consensus & Zotero)'
+class _Status(QLabel):
+    """A wrapped status line that takes no space while it is empty."""
 
-    def __init__(self, window=None, changed=None, parent=None):
+    def __init__(self, text: str = ''):
+        super().__init__('')
+        self.setObjectName('hint')
+        self.setWordWrap(True)
+        self.setText(text)
+
+    def setText(self, text):
+        super().setText(text)
+        self.setVisible(bool(text))
+
+
+def _section(title: str) -> QLabel:
+    label = QLabel(title)
+    label.setObjectName('hubSectionTitle')
+    label.setTextFormat(Qt.TextFormat.PlainText)
+    font = label.font()
+    font.setBold(True)
+    label.setFont(font)
+    return label
+
+
+class LiteraturePage(QWidget):
+    """``LiteraturePage(window, changed=callable, embedded=False)``; ``stop()`` ends a pending sign-in and background
+    checks."""
+    title = 'Literature'
+    INTRO = ('Let the assistant look things up in the published literature and in your own reference library. It '
+             'only reads; it can never change your library.')
+
+    def __init__(self, window=None, changed=None, parent=None, embedded=False):
         super().__init__(parent)
+        self.embedded = embedded
         self.window_ = window
         self.changed = changed or (lambda: None)
         self._lit_tasks = []
@@ -69,15 +104,21 @@ class LiteraturePage(QWidget):
         conf = load()
         self._lit_tasks = []
         self._signin = None
-        page, layout = self._page(
-            'Literature',
-            'Let the assistant look things up in the published literature and in your own reference library. '
-            'It only reads; it can never change your library. Connect a source once here and it works with '
-            'every assistant, in ordinary chat too.')
+        if self.embedded:                          # Agent Hub shows the title and the intro
+            page = QWidget()
+            layout = QVBoxLayout(page)
+            layout.setContentsMargins(0, 0, 0, 0)
+            layout.setSpacing(10)
+            layout.addWidget(_hint('Connect a source once here and it works with every assistant, in ordinary '
+                                   'chat too.'))
+        else:
+            page, layout = self._page('Literature', self.INTRO + ' Connect a source once here and it works with '
+                                                                 'every assistant, in ordinary chat too.')
 
-        # ---- Consensus
-        box = QGroupBox('Consensus')
-        v = QVBoxLayout(box)
+        # ---- Consensus (a flat section: its title, then its content)
+        layout.addSpacing(6)
+        layout.addWidget(_section('Consensus'))
+        v = layout
         v.addWidget(_hint(
             'consensus.app searches peer-reviewed papers. Sign in with your own Consensus account — your '
             'university e-mail uses your institution’s licence — and, if you linked Zotero inside Consensus, '
@@ -110,7 +151,7 @@ class LiteraturePage(QWidget):
         self.consensus_progress.setTextVisible(False)
         self.consensus_progress.hide()
         v.addWidget(self.consensus_progress)
-        self.consensus_status = _hint('')
+        self.consensus_status = _Status('')
         self.consensus_status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         v.addWidget(self.consensus_status)
         self.consensus_enabled = QCheckBox('Let the assistant use Consensus')
@@ -118,10 +159,8 @@ class LiteraturePage(QWidget):
         self.consensus_enabled.setChecked(bool(conf.get('consensus_enabled')))
         self.consensus_enabled.clicked.connect(lambda _=False: self._literature_apply())
         v.addWidget(self.consensus_enabled)
-        self.consensus_advanced = QGroupBox('Advanced: use an API key instead')
-        self.consensus_advanced.setCheckable(True)
-        self.consensus_advanced.setChecked(False)
-        adv = QVBoxLayout(self.consensus_advanced)
+        self.consensus_advanced = Collapsible('Advanced: use an API key instead')
+        adv = self.consensus_advanced
         self.consensus_key_help = _hint('Only if your organisation gave you a Consensus API key (consensus.app › profile › '
                                         'API & MCP Dashboard › Keys). Otherwise use “Sign in to Consensus”.')
         adv.addWidget(self.consensus_key_help)
@@ -138,11 +177,10 @@ class LiteraturePage(QWidget):
         self.consensus_advanced.toggled.connect(self._consensus_advanced_toggled)
         self._consensus_advanced_toggled(False)
         v.addWidget(self.consensus_advanced)
-        layout.addWidget(box)
 
         # ---- Zotero
-        box = QGroupBox('Zotero')
-        v = QVBoxLayout(box)
+        layout.addSpacing(10)
+        layout.addWidget(_section('Zotero'))
         v.addWidget(_hint('Your own references: the assistant can search your library and read abstracts, notes and '
                           'the text of indexed PDFs. Works with or without Consensus, and nothing leaves this computer.'))
         self.zotero_state = QLabel('')
@@ -162,14 +200,13 @@ class LiteraturePage(QWidget):
             row.addWidget(button)
         row.addStretch(1)
         v.addLayout(row)
-        self.zotero_status = _hint('')
+        self.zotero_status = _Status('')
         self.zotero_status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         v.addWidget(self.zotero_status)
 
-        self.zotero_advanced = QGroupBox('Advanced: choose how Zotero is read')
-        self.zotero_advanced.setCheckable(True)
-        self.zotero_advanced.setChecked(conf.get('zotero_mode') in ('local', 'database', 'web'))
-        adv = QVBoxLayout(self.zotero_advanced)
+        self.zotero_advanced = Collapsible('Advanced: choose how Zotero is read',
+                                           opened=conf.get('zotero_mode') in ('local', 'database', 'web'))
+        adv = self.zotero_advanced
         self.zotero_advanced_body = QWidget()
         form = QFormLayout(self.zotero_advanced_body)
         form.setContentsMargins(0, 0, 0, 0)
@@ -182,7 +219,7 @@ class LiteraturePage(QWidget):
         self.zotero_mode.addItem('zotero.org account — library on the web', 'web')
         self.zotero_mode.setCurrentIndex(max(0, self.zotero_mode.findData(conf.get('zotero_mode', 'off'))))
         form.addRow('Read from', self.zotero_mode)
-        self.zotero_mode_help = _hint('')
+        self.zotero_mode_help = _Status('')
         form.addRow('', self.zotero_mode_help)
         folder_row = QWidget()
         fr = QHBoxLayout(folder_row)
@@ -215,21 +252,22 @@ class LiteraturePage(QWidget):
         self.zotero_save.setObjectName('LiteratureApplyV005')
         self.zotero_save.clicked.connect(lambda: (self._literature_apply(), self._zotero_test()))
         keys = QPushButton('Open zotero.org key page')
-        keys.clicked.connect(lambda: open_url('https://www.zotero.org/settings/security'))
+        keys.clicked.connect(lambda: QDesktopServices.openUrl(QUrl('https://www.zotero.org/settings/security')))
         self.zotero_keys_button = keys
         row.addWidget(self.zotero_save)
         row.addWidget(keys)
         row.addStretch(1)
         self.zotero_advanced_buttons = QWidget()
+        row.setContentsMargins(0, 0, 0, 0)                 # on the same left edge as the fields above
         self.zotero_advanced_buttons.setLayout(row)
         adv.addWidget(self.zotero_advanced_buttons)
         self.zotero_advanced.toggled.connect(self._zotero_advanced_toggled)
         v.addWidget(self.zotero_advanced)
-        layout.addWidget(box)
 
-        self.literature_result = _hint('')
+        self.literature_result = _Status('')
         layout.addWidget(self.literature_result)
-        self.literature_agent = _hint('')
+        layout.addSpacing(6)
+        self.literature_agent = _Status('')
         layout.addWidget(self.literature_agent)
         layout.addStretch(1)
         self.zotero_mode.currentIndexChanged.connect(lambda _=0: self._literature_sync())

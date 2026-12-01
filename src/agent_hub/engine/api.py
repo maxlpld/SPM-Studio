@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import base64
+import io
 import datetime as dt
 import json
 import re
 import threading
 import time
+import zipfile
 from pathlib import Path
 
 from .. import __version__
@@ -460,10 +462,15 @@ class Api:
         return self.call(get)
 
     def settings_layout(self, q):
-        """Pages, intros and every option's label and help (for the settings search); ``?host=`` adds the host page."""
+        """Pages, intros and every option's label and help (for the settings search). ``?pages=`` (JSON list of
+        ``{title, icon, intro, place}``) adds the host app's own pages, named by what they contain."""
         from .. import settings_layout
-        host = str(q.q('host', ''))[:80]
-        return settings_layout.layout(host, host_page=bool(host))
+        try:
+            pages = json.loads(str(q.q('pages', '') or '[]'))
+        except ValueError:
+            pages = []
+        pages = [p for p in pages if isinstance(p, dict)][:12] if isinstance(pages, list) else []
+        return settings_layout.layout(host_pages=pages)
 
     def accounts(self, q):
         """Sign-in states (no secrets): one plain line per account family, and the states themselves."""
@@ -511,6 +518,14 @@ class Api:
         release = updates.check()
         if release.get('error') or not release.get('newer'):
             return {'ok': False, 'error': release.get('error') or 'Already up to date.', 'version': release.get('version')}
+        if q.get('hosted'):                       # inside a host app: into the user versions folder
+            from ..host import CONTRACT
+            needs = tuple(int(x) for x in (q.get('needs') or CONTRACT)[:2])
+            try:
+                info = updates.install_for_host(release, self.engine.root / 'updates', needs)
+            except Exception as exc:
+                return {'ok': False, 'error': str(exc), 'version': release['version']}
+            return {'ok': True, 'error': '', 'version': info['version'], 'hosted': True}
         try:
             wheel = updates.download(release, self.engine.root / 'updates')
         except Exception as exc:
@@ -575,12 +590,26 @@ class Api:
             data = q.body['_raw']
         elif q.get('data'):
             data = base64.b64decode(str(q.get('data')))
+        if isinstance(q.body, dict) and isinstance(q.body.get('files'), list):     # "Import folder" (web)
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, 'w') as z:
+                for f in q.body['files'][:2000]:
+                    rel = str(f.get('path', '')).replace('\\', '/')
+                    parts = [x for x in rel.split('/') if x not in ('', '.', '..')]
+                    if parts:
+                        z.writestr('/'.join(parts), base64.b64decode(str(f.get('data', ''))))
+            name = str(q.body['files'][0].get('path', 'folder')).split('/')[0] if q.body['files'] else 'folder'
+            return self.engine.skills.prepare(name or 'folder', buf.getvalue())
+        if isinstance(q.body, dict) and '_raw' not in q.body and str(q.get('input', '')).strip():
+            return self.engine.skills.prepare_input(str(q.get('input')), chat=str(q.get('chat', '')))
         if not source and data is None:
             raise ValueError('give a folder, a .zip / .skill file or a GitHub URL')
         return self.engine.skills.prepare(source, data)
 
     def skill_approve(self, q):
-        return self.engine.skills.approve(str(q.get('id', '')), str(q.get('hash', '')))
+        selected = q.get('selected')
+        return self.engine.skills.approve(str(q.get('id', '')), str(q.get('hash', '')),
+                                          [str(x) for x in selected] if isinstance(selected, list) else None)
 
     def skill_reject(self, q):
         return {'rejected': self.engine.skills.reject(str(q.get('id', '')))}

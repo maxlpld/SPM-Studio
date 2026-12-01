@@ -178,6 +178,7 @@ ICONS = {
     'more': '<circle cx="6" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18" cy="12" r="1.2"/>',
     'chevron-down': '<path d="M6 9l6 6 6-6"/>',
     'chevron-up': '<path d="M6 15l6-6 6 6"/>',
+    'chevron-right': '<path d="M9 6l6 6-6 6"/>',
     'check': '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
     'minus': '<path d="M6 12h12"/>',
     'float': '<rect x="3.5" y="6.5" width="12" height="12" rx="1.5"/><path d="M12 3.5h8.5V12"/><path d="M20.5 3.5 13 11"/>',

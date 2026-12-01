@@ -178,16 +178,14 @@ class Bridge(QObject):
     def hostPages(self) -> str:
         host = current_host()
         if host.name == 'standalone':
-            return json.dumps({'label': '', 'pages': [], 'integrations': []})
+            return json.dumps({'label': '', 'pages': []})
         try:
-            pages = [{'title': e[0], 'place': e[3] if len(e) > 3 else 'host'} for e in host.settings_pages() or []]
+            pages = [{'title': str(e[0]), 'place': e[3] if len(e) > 3 else 'page',
+                      'icon': e[4] if len(e) > 4 else '', 'intro': e[5] if len(e) > 5 else ''}
+                     for e in host.settings_pages() or []]
         except Exception:
             pages = []
-        try:
-            integ = [{'label': i.get('label', ''), 'status': i.get('status', '')} for i in host.integrations() or []]
-        except Exception:
-            integ = []
-        return json.dumps({'label': host.label, 'pages': pages, 'integrations': integ})
+        return json.dumps({'label': host.label, 'pages': pages})
 
     @Slot(str)
     def openHostPage(self, title: str):
@@ -234,7 +232,26 @@ class Bridge(QObject):
             action = host.update_action() or {}
         except Exception:
             action = {}
-        return json.dumps({'host': host.label, 'label': host.label, 'action': action.get('label', '')})
+        out = {'host': host.label, 'label': host.label, 'action': action.get('label', '')}
+        try:
+            info = host.agent_hub_versions() or None
+        except Exception:
+            info = None
+        if info:
+            from . import versions
+            active = str(info.get('active') or '')
+            previous = next((i['version'] for i in versions.installed() if i['version'] != active), '')
+            out['versions'] = {k: info.get(k) for k in ('bundled', 'host_version', 'active', 'source', 'note')}
+            out['versions'].update(needs=list(info.get('needs') or []), previous=previous)
+        return json.dumps(out)
+
+    @Slot(str)
+    def useAgentHubVersion(self, choice: str):
+        """Inside a host: 'bundled' (the version that comes with the host) or a user-installed version; used from
+        the host's next start."""
+        from . import versions
+        if choice == 'bundled' or any(i['version'] == choice for i in versions.installed()):
+            versions.set_choice(choice)
 
     @Slot()
     def openHostUpdate(self):

@@ -1,7 +1,8 @@
 // Settings: every AI option lives here (a host app duplicates none of it). The pages, their one-sentence intros and
 // the search texts come from the engine (agent_hub.settings_layout, shared with the native window): General, AI
 // accounts, Agents, Routing & usage, Permissions, Mode & server, Skills, Calendar · To-do · Email, Voice, Updates,
-// About, and the host's own page when running inside a host app. Older page addresses still open the right page.
+// About, and the host app's own pages (named by what they contain, e.g. Literature) when running inside a host app.
+// Older page addresses still open the right page.
 import { api, Client } from './api.js';
 import { h, icon, button, clear, toast, dialog, confirmDialog, toggle, select, field, put } from './ui.js';
 import { bridge, call } from './bridge.js';
@@ -22,7 +23,7 @@ const SECTIONS = {
   general: [['Interface', 'page_general'], ['Start', 'sec_start'], ['Notifications', 'page_notifications'],
     ['Back up and move', 'sec_backup'], ['Share a profile', 'page_profile']],
   accounts: [['Cloud subscriptions', 'sec_subscriptions'], ['API keys and local models', 'page_models']],
-  agents: [['', 'sec_agents'], ['Worktrees', 'page_worktrees']],
+  agents: [['', 'sec_agents'], ['', 'sec_worktrees_advanced']],
   routing: [['Profiles and limits', 'page_routing'], ['Usage rings', 'sec_rings'], ['Observed usage', 'page_usage']],
   permissions: [['', 'page_permissions']],
   mode: [['', 'page_mode'], ['Paired devices', 'page_devices']],
@@ -31,8 +32,26 @@ const SECTIONS = {
   voice: [['', 'page_voice']],
   updates: [['', 'page_updates']],
   about: [['', 'page_about']],
-  host: [['', 'page_host']],
 };
+const AGENT_CARDS = [
+  ['pi', 'Pi', 'ai', 'Routes each request to the best model and splits big tasks.', 'npm install -g @earendil-works/pi-coding-agent', 'pi'],
+  ['claude', 'Claude Code', 'prompt', "Anthropic's coding agent, uses your Claude subscription.", 'npm install -g @anthropic-ai/claude-code', 'claude auth login'],
+  ['codex', 'Codex', 'run', "OpenAI's agent, uses your ChatGPT subscription.", 'npm install -g @openai/codex', 'codex login'],
+];
+// the same three states as the native window (settings_sections.agent_state)
+export function agentState(key, acc) {
+  const info = acc[key] || {};
+  const installed = key === 'pi' ? !!(info.installed || info.managed) : !!info.installed;
+  const signed = key === 'pi' ? !!(info.managed || (info.accounts && info.accounts.length)) : !!info.signed_in;
+  if (!installed) return ['missing', 'Not installed'];
+  if (!signed) return ['signed-out', 'Installed, not signed in'];
+  return ['ready', 'Installed and signed in'];
+}
+// a collapsed "Advanced" part with the line chevron icon
+export function collapsible(title, ...children) {
+  return h('details', { class: 'collapsible' }, h('summary', {}, icon('chevron-down', 'chev'), h('span', {}, title)),
+    h('div', { class: 'collapsible-body' }, ...children));
+}
 
 export class SettingsView {
   constructor(state, hooks) { this.state = state; this.hooks = hooks; this.layout = null; }
@@ -42,7 +61,8 @@ export class SettingsView {
     let host = { label: '', pages: [] };
     if (bridge()) { try { host = JSON.parse(await call('hostPages')) || host; } catch {} }
     try {
-      this.layout = await api.get('/api/v1/settings/layout' + (host.pages && host.pages.length ? '?host=' + encodeURIComponent(host.label) : ''));
+      const pages = (host.pages || []).map((x) => ({ title: x.title, icon: x.icon || '', intro: x.intro || '', place: x.place || 'page' }));
+      this.layout = await api.get('/api/v1/settings/layout' + (pages.length ? '?pages=' + encodeURIComponent(JSON.stringify(pages)) : ''));
     } catch { this.layout = { pages: FALLBACK_PAGES, entries: [] }; }
     this.host = host;
     return this.layout;
@@ -99,14 +119,14 @@ export class SettingsView {
     const spec = this.layout.pages.find((p) => p.key === this.page) || this.layout.pages[0];
     const page = clear(this.body).appendChild(h('div', {}));
     page.append(h('h2', {}, spec.title), spec.intro ? h('p', { class: 'muted page-intro' }, spec.intro) : null);
-    for (const [title, name] of SECTIONS[spec.key] || []) {
+    for (const [title, name] of (spec.host ? [['', 'page_host']] : SECTIONS[spec.key]) || []) {
       const box = h('div', { class: 'settings-section' });
       if (title) box.append(h('h3', { class: 'section-title' }, title));
       const inner = h('div', {});
       box.append(inner);
       page.append(box);
       try {
-        await this[name].call(this, inner);
+        await this[name].call(this, inner, spec);
         inner.querySelectorAll(':scope > h2').forEach((x) => x.remove());          // older pages had their own title
       } catch (e) { inner.append(h('p', { class: 'muted' }, e.message)); }
     }
@@ -169,19 +189,42 @@ export class SettingsView {
   async sec_agents(p) {
     let a = { lines: [], accounts: {} };
     try { a = await api.get('/api/v1/accounts'); } catch {}
-    const box = (title, what, line, install) => h('div', { class: 'section agent-box' }, h('h3', {}, title),
-      h('p', {}, what), h('p', { class: 'muted small-text' + (/not installed|not signed in/.test(line) ? ' warn-text' : '') }, line),
-      /not installed/.test(line) ? h('p', { class: 'small-text' }, 'Install: ', h('code', {}, install)) : null);
-    p.append(
-      box('Pi', 'An agent that routes each request to the accounts signed in to Pi (and a router extension if you use one).', a.lines[2] || '',
-        'npm install -g @earendil-works/pi-coding-agent, then run pi once to sign in'),
-      box('Claude Code', "Anthropic's coding agent; uses your Claude subscription or an API key.", a.lines[0] || '',
-        'npm install -g @anthropic-ai/claude-code, then run claude once to sign in'),
-      box('Codex', "OpenAI's coding agent; uses your ChatGPT subscription or an API key.", a.lines[1] || '',
-        'npm install -g @openai/codex, then run codex login'),
-      bridge() && this.host && this.host.pages && this.host.pages.some((x) => x.place === 'agents')
-        ? h('div', { class: 'row' }, this.host.pages.filter((x) => x.place === 'agents').map((x) =>
-          button(x.title + '…', { icon: 'ai', onclick: () => call('openHostPage', x.title) }))) : null);
+    const acc = a.accounts || {};
+    const result = h('p', { class: 'muted small-text', role: 'status' });
+    for (const [key, title, ic, purpose, install, login] of AGENT_CARDS) {
+      const [state, line] = agentState(key, acc);
+      const label = { missing: 'Install help', 'signed-out': 'Sign in', ready: 'Test' }[state];
+      const act = async () => {
+        if (state === 'missing') { dialog('Install ' + title, h('div', {}, h('p', {}, 'Install it with npm (Node.js 20 or later) on the computer where the engine runs:'),
+          h('pre', { class: 'notes-text' }, install), h('p', { class: 'muted' }, 'Then sign in, and press Look again under Advanced.')), [{ label: 'Close' }]); return; }
+        if (state === 'signed-out') { dialog('Sign in to ' + title, h('div', {}, h('p', {}, 'Run this in a terminal on the computer where the engine runs:'),
+          h('pre', { class: 'notes-text' }, login), h('p', { class: 'muted' }, 'Then press Look again under Advanced.')), [{ label: 'Close' }]); return; }
+        result.textContent = 'Testing…';
+        try { const r = await api.post('/api/v1/accounts/refresh'); result.textContent = `${title}: ${agentState(key, r.accounts || {})[1]}.`; }
+        catch (e) { result.textContent = e.message; }
+      };
+      const idx = { claude: 0, codex: 1, pi: 2 }[key];
+      const adv = collapsible('Advanced',
+        h('p', { class: 'muted small-text' }, a.lines[idx] || ''),
+        h('p', { class: 'small-text' }, 'Install command: ', h('code', {}, install)),
+        h('p', { class: 'small-text' }, 'Sign in: ', h('code', {}, login)),
+        key === 'pi' && bridge() && this.host && (this.host.pages || []).some((x) => x.place === 'agents')
+          ? h('div', { class: 'row' }, this.host.pages.filter((x) => x.place === 'agents').map((x) =>
+            button(x.title + '…', { icon: 'ai', onclick: () => call('openHostPage', x.title) }))) : null,
+        h('div', { class: 'row' }, button('Look again', { icon: 'refresh', onclick: async () => {
+          try { await api.post('/api/v1/accounts/refresh'); this.render(); } catch (e) { toast(e.message, 'error'); } } })));
+      p.append(h('div', { class: 'section agent-card', 'data-agent': key },
+        h('div', { class: 'agent-head' }, icon(ic, 'agent-icon'), h('div', { class: 'grow' }, h('h3', {}, title), h('p', {}, purpose),
+          h('p', { class: 'agent-status' + (state === 'ready' ? '' : ' muted') }, line)),
+        button(label, { kind: 'primary', onclick: act })), adv));
+    }
+    p.append(result);
+  }
+
+  async sec_worktrees_advanced(p) {
+    const inner = h('div', {});
+    p.append(collapsible('Advanced: worktrees for every agent', inner));
+    await this.page_worktrees(inner);
   }
 
   sec_rings(p) {
@@ -197,10 +240,11 @@ export class SettingsView {
     let host = null;
     if (bridge()) { try { host = JSON.parse(await call('hostUpdate')); } catch {} }
     const hello = this.state.hello || {};
-    if (host && host.label) {
+    const hostButton = host && host.action ? h('div', { class: 'row' }, button(host.action, { icon: 'download', onclick: () => call('openHostUpdate') })) : null;
+    const hosted = host && host.versions ? host.versions : null;
+    if (host && host.label && !hosted) {
       p.append(h('div', { class: 'section' }, h('p', {}, `Agent Hub ${hello.version || ''}`),
-        h('p', { class: 'muted' }, `Agent Hub comes with ${host.host}: it is updated together with ${host.host}, never on its own.`),
-        host.action ? button(host.action, { icon: 'download', onclick: () => call('openHostUpdate') }) : null));
+        h('p', { class: 'muted' }, `Agent Hub comes with ${host.host}: it is updated together with ${host.host}.`), hostButton));
       return;
     }
     const status = h('p', { class: 'muted', role: 'status' }, 'Not checked yet.');
@@ -210,8 +254,10 @@ export class SettingsView {
       install.disabled = true;
       status.textContent = 'Downloading and checking the SHA-256 checksum…';
       try {
-        const r = await api.post('/api/v1/updates/install');
-        status.textContent = r.ok ? `Installed Agent Hub ${r.version} (checksum verified). Restart Agent Hub to use it.` : 'Not installed: ' + r.error;
+        const r = await api.post('/api/v1/updates/install', hosted ? { hosted: true, needs: hosted.needs } : {});
+        status.textContent = !r.ok ? 'Not installed: ' + r.error : hosted
+          ? `Installed Agent Hub ${r.version} (checksum, wheel and files verified) in your user folder. ${host.host} uses it from its next start.`
+          : `Installed Agent Hub ${r.version} (checksum verified). Restart Agent Hub to use it.`;
         if (!r.ok) install.disabled = false;
       } catch (e) { status.textContent = 'Not installed: ' + e.message; install.disabled = false; }
     } });
@@ -221,23 +267,32 @@ export class SettingsView {
         const r = await api.get('/api/v1/updates/check');
         if (r.error) { status.textContent = r.error; return; }
         status.textContent = r.newer ? `Agent Hub ${r.version} is available (you have ${r.current}).` : `You have the latest version (${r.current}).`;
-        install.disabled = !(r.newer && local && r.wheel);
+        install.disabled = !(r.newer && (local || hosted) && r.wheel);
         put(notes, r.notes ? h('div', { class: 'section' }, h('h3', {}, `What's new in ${r.version}`), h('pre', { class: 'notes-text' }, r.notes)) : null);
       } catch (e) { status.textContent = e.message; }
     };
-    p.append(h('div', { class: 'section' }, h('p', {}, `Agent Hub ${hello.version || ''}`),
-      h('div', { class: 'row' }, button('Check now', { icon: 'refresh', onclick: check }), local ? install : null),
+    const source = hosted ? { bundled: `the version that comes with ${host.host}`, user: 'installed from the Updates page',
+      standalone: 'from the Agent Hub app on this computer' }[hosted.source] || '' : '';
+    const back = hosted ? h('div', { class: 'row' },
+      button('Return to the bundled version', { onclick: async () => {
+        await call('useAgentHubVersion', 'bundled'); status.textContent = `${host.host} uses the Agent Hub that comes with it from its next start. The installed versions are kept.`; } }),
+      hosted.previous && hosted.source === 'user' ? button(`Use the previous version (${hosted.previous})`, { onclick: async () => {
+        await call('useAgentHubVersion', hosted.previous); status.textContent = `${host.host} uses Agent Hub ${hosted.previous} from its next start.`; } }) : null) : null;
+    p.append(h('div', { class: 'section' }, h('p', {}, h('strong', {}, `Agent Hub ${hosted ? hosted.active : hello.version || ''}`), source ? ' — ' + source : ''),
+      hosted ? h('p', { class: 'muted small-text' }, `Comes with ${host.host} ${hosted.host_version || ''}: Agent Hub ${hosted.bundled}. Agent Hub can also be updated on its own; ${host.host} then uses the newest version that fits it.`) : null,
+      hosted && hosted.note ? h('p', { class: 'warn-text small-text' }, hosted.note) : null,
+      h('div', { class: 'row' }, button(hosted ? 'Check for Agent Hub updates' : 'Check now', { icon: 'refresh', onclick: check }), local || hosted ? install : null),
+      back,
       toggle('Check for updates at start', this.conf.update_check_at_start !== false, (v) => this.save({ update_check_at_start: v }),
         'Looks at the Agent Hub releases on GitHub once when the app opens.'),
-      status, local ? null : h('p', { class: 'muted small-text' }, 'Installing happens on the engine computer.')), notes);
+      status, local || hosted ? null : h('p', { class: 'muted small-text' }, 'Installing happens on the engine computer.')), notes, hostButton);
   }
 
-  async page_host(p) {
-    const host = this.host || { pages: [] };
-    p.append(h('div', { class: 'section' }, (host.pages || []).filter((x) => x.place !== 'agents').map((x) =>
-      h('div', { class: 'list-row' }, h('div', { class: 'grow' }, x.title, h('small', {}, `Opens ${host.label}'s own settings for this.`)),
-        button('Open', { onclick: () => call('openHostPage', x.title) }))),
-    (host.integrations || []).map((x) => h('div', { class: 'list-row' }, h('div', { class: 'grow' }, x.label, h('small', {}, x.status))))));
+  // one of the host app's own pages (its widgets are Qt: they open in their own window)
+  async page_host(p, spec) {
+    p.append(h('div', { class: 'section' }, h('div', { class: 'list-row' }, icon(spec.icon || 'plug'),
+      h('div', { class: 'grow' }, spec.title, h('small', {}, 'Opens in its own window.')),
+      button('Open', { kind: 'primary', onclick: () => call('openHostPage', spec.title) }))));
   }
 
   async page_mode(p) {
@@ -412,45 +467,67 @@ export class SettingsView {
 
   async page_skills(p) {
     const s = await api.get('/api/v1/skills');
-    const src = h('input', { type: 'text', placeholder: 'https://github.com/owner/repo  ·  …/tree/main/skills/name  ·  a folder on the engine' });
+    const src = h('textarea', { class: 'skill-input', rows: 3, 'aria-label': 'Add a skill',
+      placeholder: 'https://github.com/owner/repo  ·  owner/repo  ·  npx skills add owner/repo --skill name  ·  /plugin marketplace add owner/repo  ·  a pasted SKILL.md' });
     const status = h('div', { class: 'muted small-text', role: 'status' });
+    const preview = h('div', { class: 'skill-preview' });
+    const view = await import('./chat.js');
+    const cards = new view.ChatView(this.state, {});
+    const show = (card) => put(preview, cards.skillCard(card, () => { put(preview); this.render(); }));
     const prepare = async (body, raw) => {
-      status.textContent = 'Fetching for review…';
+      status.textContent = 'Fetching it to show what it contains…';
       try {
-        if (raw) await api.request('POST', '/api/v1/skills/prepare?name=' + encodeURIComponent(raw.name), raw.data, { type: 'application/zip' });
-        else await api.post('/api/v1/skills/prepare', body);
-        status.textContent = 'Review the approval card below.';
-        this.render();
+        const card = raw ? await api.request('POST', '/api/v1/skills/prepare?name=' + encodeURIComponent(raw.name), raw.data, { type: 'application/zip' })
+          : await api.post('/api/v1/skills/prepare', body);
+        status.textContent = '';
+        show(card);
       } catch (e) { status.textContent = e.message; }
     };
-    const upload = h('input', { type: 'file', accept: '.zip,.skill', class: 'sr-only', onchange: async () => {
-      const f = upload.files[0];
-      if (f) prepare(null, { name: f.name, data: new Uint8Array(await f.arrayBuffer()) });
+    const fromFile = async (f) => prepare(null, { name: f.name, data: new Uint8Array(await f.arrayBuffer()) });
+    const upload = h('input', { type: 'file', accept: '.zip,.skill', class: 'sr-only', onchange: () => { if (upload.files[0]) fromFile(upload.files[0]); } });
+    const folder = h('input', { type: 'file', class: 'sr-only', webkitdirectory: true, multiple: true, onchange: async () => {
+      const files = [];
+      for (const f of folder.files) {
+        const bytes = new Uint8Array(await f.arrayBuffer());
+        let bin = '';
+        for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+        files.push({ path: f.webkitRelativePath || f.name, data: btoa(bin) });
+      }
+      if (files.length) prepare({ files });
     } });
-    p.append(h('h2', {}, 'Skills & tools'),
-      h('p', { class: 'muted' }, 'One library for every agent (Agent Skills format: a folder with SKILL.md). Installed skills are linked into ' +
-        'Claude Code, Codex and Pi; chat-only models get a matching skill\'s instructions. Nothing is installed before you approve the ' +
-        'exact files, and updates ask again. You can also ask in a chat: “install the skill from …”.'),
-      h('div', { class: 'section' }, field('Add from GitHub or a folder', src),
-        h('div', { class: 'row' }, button('Fetch for review', { kind: 'primary', icon: 'download', onclick: () => prepare({ source: src.value }) }),
-          button('Import a .zip / .skill file', { icon: 'import', onclick: () => upload.click() }), upload), status));
-    for (const card of s.pending) {
-      const view = await import('./chat.js');
-      const tmp = new view.ChatView(this.state, {});
-      p.append(tmp.skillCard(card));
-    }
-    p.append(h('h3', {}, 'Installed skills'), h('div', { class: 'section' },
-      s.skills.length ? s.skills.map((k) => h('div', { class: 'list-row' }, icon('skill'), h('div', { class: 'grow' }, k.name,
-        h('small', {}, `${k.description || ''}${k.commit ? ' · ' + k.commit.slice(0, 10) : ''} · ${k.origin || k.source}`)),
-      toggle('', k.enabled, async (v) => { await api.patch('/api/v1/skills/' + encodeURIComponent(k.name), { enabled: v }); }),
-      button('Check for update', { icon: 'refresh', iconOnly: true, kind: 'ghost', onclick: async () => {
-        const r = await api.post(`/api/v1/skills/${encodeURIComponent(k.name)}/update`);
-        toast(r.up_to_date ? 'Up to date' : r.changed_locally ? 'Changed on disk since it was installed' : 'An update is waiting for your approval');
-        this.render();
+    folder.setAttribute('webkitdirectory', '');
+    const drop = h('div', { class: 'section skill-add' }, field('Add a skill', src, 'Paste what the skills website gives you: a GitHub address, owner/repo, an install ' +
+        'command such as "npx skills add …" (read, never run), or the text of a SKILL.md. You see what it contains before anything is installed.'),
+      h('div', { class: 'row' }, button('Preview', { kind: 'primary', icon: 'search', onclick: () => prepare({ input: src.value }) }),
+        button('Import file', { icon: 'import', onclick: () => upload.click() }), upload,
+        button('Import folder', { icon: 'folder', onclick: () => folder.click() }), folder,
+        h('span', { class: 'muted small-text' }, 'or drop a .zip here')), status);
+    drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('drop'); });
+    drop.addEventListener('dragleave', () => drop.classList.remove('drop'));
+    drop.addEventListener('drop', (e) => {
+      e.preventDefault(); drop.classList.remove('drop');
+      const f = e.dataTransfer.files[0];
+      if (f && /\.(zip|skill)$/i.test(f.name)) fromFile(f); else status.textContent = 'Drop a .zip or .skill file (use Import folder for a folder).';
+    });
+    p.append(drop, preview);
+    for (const card of s.pending) if (!card.chat) preview.append(cards.skillCard(card, () => this.render()));
+    p.append(h('h3', { class: 'section-title' }, 'Installed skills'), h('div', { class: 'section' },
+      s.skills.length ? s.skills.map((k) => h('div', { class: 'list-row skill-row' }, icon('skill'), h('div', { class: 'grow' }, h('strong', {}, k.name),
+        k.description ? h('div', { class: 'one-line', title: k.description }, k.description.split('\n')[0]) : null,
+        h('small', {}, `${k.origin || k.source}${k.pin ? ' · ' + k.pin : k.commit ? ' · commit ' + k.commit.slice(0, 12) : ''}`)),
+      toggle('Enabled', k.enabled, async (v) => { await api.patch('/api/v1/skills/' + encodeURIComponent(k.name), { enabled: v }); }),
+      button('Check for update', { icon: 'refresh', onclick: async () => {
+        status.textContent = `Checking ${k.name}…`;
+        try {
+          const r = await api.post(`/api/v1/skills/${encodeURIComponent(k.name)}/update`);
+          if (r.up_to_date) status.textContent = `${k.name} is up to date.`;
+          else if (r.changed_locally) status.textContent = `${k.name} was changed on this computer since it was installed; the source has not changed.`;
+          else { status.textContent = `A new version of ${k.name} is available: check it before updating.`; show(r); }
+        } catch (e) { status.textContent = e.message; }
       } }),
-      button('Uninstall', { icon: 'trash', iconOnly: true, kind: 'ghost', onclick: async () => {
-        if (await confirmDialog('Uninstall skill', `Uninstall ${k.name}?`, 'Uninstall', 'danger solid')) { await api.del('/api/v1/skills/' + encodeURIComponent(k.name)); this.render(); }
-      } }))) : h('p', { class: 'muted' }, 'No skill yet.'),
+      button('Remove', { icon: 'trash', onclick: async () => {
+        if (await confirmDialog('Remove skill', `Remove the skill "${k.name}"? It is unlinked from every agent and deleted from the library.`, 'Remove', 'danger solid')) { await api.del('/api/v1/skills/' + encodeURIComponent(k.name)); this.render(); }
+      } }))) : h('p', { class: 'muted' }, 'No skill installed yet.'),
       h('p', { class: 'muted small-text' }, 'Linked into: ' + (Object.keys(s.targets).join(', ') || 'no agent folder found on the engine computer'))),
       h('h3', {}, 'Tool servers (MCP)'), h('div', { class: 'section' },
         (s.mcp_servers || []).length ? s.mcp_servers.map((m, i) => h('div', { class: 'list-row' }, icon('plug'), h('div', { class: 'grow' }, m.name,

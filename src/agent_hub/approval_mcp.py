@@ -17,7 +17,7 @@ import sys
 PROTOCOL = '2025-06-18'
 TOOL = {
     'name': 'approve',
-    'description': 'Ask the SPM Studio user to allow or deny a tool call (used by Claude Code permission prompts).',
+    'description': 'Ask the user to allow or deny a tool call (used by Claude Code permission prompts).',
     'inputSchema': {'type': 'object',
                     'properties': {'tool_name': {'type': 'string'}, 'input': {'type': 'object'},
                                    'tool_use_id': {'type': 'string'}},
@@ -39,7 +39,7 @@ def ask_hub(port: int, token: str, chat: str, tool_name: str, tool_input: dict) 
                 buffer += chunk
         answer = json.loads(buffer.decode('utf8').strip() or '{}')
     except (OSError, ValueError) as exc:
-        return {'behavior': 'deny', 'message': f'SPM Studio could not ask the user ({exc}). Try again later.'}
+        return {'behavior': 'deny', 'message': f'Agent Hub could not ask the user ({exc}). Try again later.'}
     if answer.get('behavior') == 'allow':
         return {'behavior': 'allow', 'updatedInput': tool_input}
     return {'behavior': 'deny', 'message': str(answer.get('message') or 'The user denied this action.')}

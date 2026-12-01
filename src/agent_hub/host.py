@@ -11,11 +11,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
-CONTRACT = (1, 2)
+CONTRACT = (1, 3)
 # 1.1 (Agent Hub 0.3): optional organizer_dir, legacy_todo_files, handle_reply, extra_instructions,
 #     settings_pages, project_actions, notify; all with safe defaults below.
 # 1.2 (Agent Hub 0.5): optional update_action, shared_data_dirs; settings_pages entries may carry a placement
 #     ('host' or 'agents') as a fourth element.
+# 1.3 (Agent Hub 0.6): settings_pages entries may carry an icon and an intro (fifth and sixth elements); each host
+#     page is its own page named by its content. Optional agent_hub_versions(): which Agent Hub copy the host
+#     loaded (bundled, user-installed or standalone), so Agent Hub can be updated on its own inside the host.
 
 GENERAL_PROJECTS = [
     {'id': 'everyday', 'name': 'Everyday & admin', 'folder': 'general',
@@ -32,7 +35,7 @@ GENERAL_PROJECTS = [
     {'id': 'programming', 'name': 'Programming', 'folder': 'general',
      'keywords': ['python', 'javascript', 'rust', 'compile', 'refactor', 'unit test', 'stack trace',
                   'exception', 'repository', 'docker', 'bash script'],
-     'instructions': 'Software projects outside SPM Studio. Keep changes minimal and tested.'},
+     'instructions': 'Software projects. Keep changes minimal and tested.'},
 ]
 
 
@@ -135,14 +138,22 @@ class Host:
         return False
 
     def settings_pages(self) -> list[tuple]:
-        """Host options inside the Agent Hub settings: ``[(title, factory(parent) -> QWidget, save|None[, place])]``.
-        They are shown on one page named after the host (``place`` 'host', the default), or under Agents › Pi
-        (``place`` 'agents', e.g. the host's own Pi setup)."""
+        """Host options inside the Agent Hub settings:
+        ``[(title, factory(parent) -> QWidget, save|None[, place[, icon[, intro]]])]``. Each entry is its own page,
+        named by what it contains (e.g. "Literature", icon "book"), shown only inside the host; ``place`` 'agents'
+        puts it under Agents › Pi instead (e.g. the host's own Pi setup). Never name a page after the host."""
         return []
 
     def update_action(self) -> dict | None:
-        """1.2: ``{'label', 'open': callable(parent)}`` shown on Settings › Updates inside the host (Agent Hub is
-        updated together with the host)."""
+        """1.2: ``{'label', 'open': callable(parent)}``: the host's own update check, shown on Settings › Updates
+        inside the host."""
+        return None
+
+    def agent_hub_versions(self) -> dict | None:
+        """1.3: which Agent Hub the host loaded, for Settings › Updates: ``{'bundled': version of the copy that comes
+        with the host, 'host_version': the host's version, 'active': loaded version, 'source': 'bundled' | 'user' |
+        'standalone', 'note': one sentence after a fallback, 'needs': (major, minor) host contract,
+        'restart': callable() | None}``. None: Agent Hub is updated together with the host only."""
         return None
 
     def project_actions(self, project: dict) -> list[tuple]:

@@ -50,7 +50,7 @@ def main(argv=None) -> int:
         QMessageBox.information(None, 'Agent Hub', guard)
         return 1
     if mode == 'busy':
-        QMessageBox.information(None, 'Agent Hub', 'Agent Hub is open in another program (for example SPM Studio) '
+        QMessageBox.information(None, 'Agent Hub', 'Agent Hub is open in another program on this computer '
                                 'and agents are working there, so it keeps the chats until they finish (brought to '
                                 'the front). Try again when they are done.')
         return 1

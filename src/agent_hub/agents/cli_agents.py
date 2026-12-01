@@ -99,7 +99,7 @@ class CliAgentBackend(QObject):
         program, prefix = pu.resolve_command(self.executable)
         system = self.system_text
         if self.agent == 'codex' and system and not self._session:
-            message = '[SPM Studio context — instructions for the assistant]\n' + system + '\n\n[User message]\n' + message
+            message = '[Context — instructions for the assistant]\n' + system + '\n\n[User message]\n' + message
             system = ''
         try:
             from ..host import current

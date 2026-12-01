@@ -41,7 +41,7 @@ _SYMBOLS = re.compile('[%s-%s%s-%s%s-%s%s-%s]%s?\\s?' % (chr(0x1F000), chr(0x1FF
 class SPMHost(ah_host.Host):
     name = 'spm-studio'
     label = 'SPM Studio'
-    contract = (1, 2)               # the Agent Hub host contract this adapter is written for
+    contract = (1, 3)               # the Agent Hub host contract this adapter is written for
     FOLDERS = [('scripts', 'SPM Studio analysis tools'), ('customization', 'SPM Studio customization'),
                ('documents', 'Documents (LaTeX, presentations)'), ('app', 'SPM Studio app source')]
 
@@ -304,27 +304,39 @@ class SPMHost(ah_host.Host):
                 {'id': 'zotero', 'label': 'Zotero (references)', 'status': zotero + ' — see the Literature page'}]
 
     def settings_pages(self) -> list[tuple]:
-        """SPM Studio's AI pages inside the Agent Hub settings (contract 1.2): its own Pi / assistant set-up under
-        Agents › Pi, the literature sources on the page named "SPM Studio" (moved from SPM Studio's main Settings
-        in 0.0.21)."""
+        """SPM Studio's pages inside the Agent Hub settings (contract 1.3): its own Pi / assistant set-up under
+        Agents › Pi, and the literature sources as a page named after what it holds, "Literature" (book icon)."""
         window = self.main_window
 
         def literature(parent):
             from .literature_page import LiteraturePage
-            return LiteraturePage(window, changed=lambda: None, parent=parent)
+            return LiteraturePage(window, changed=lambda: None, parent=parent, embedded=True)
 
         def setup(parent):
             from .setup_page import SetupPage
             return SetupPage(self, parent)
-        return [('SPM Studio assistant & Pi setup', setup, None, 'agents'),
-                ('Literature (Consensus & Zotero)', literature, None, 'host')]
+        from .literature_page import LiteraturePage
+        return [('SPM Studio Pi setup', setup, None, 'agents'),
+                ('Literature', literature, None, 'page', 'book', LiteraturePage.INTRO)]
 
     def update_action(self) -> dict | None:
-        """Agent Hub comes with SPM Studio: its Updates page shows SPM Studio's update check instead."""
+        """SPM Studio's own update check, kept on the assistant's Updates page."""
         window = self.main_window
         if window is None or not hasattr(window, 'open_settings'):
             return None
         return {'label': 'Check for SPM Studio updates', 'open': lambda parent=None: window.open_settings('updates')}
+
+    def agent_hub_versions(self) -> dict | None:
+        """Contract 1.3: Agent Hub can be updated on its own inside SPM Studio (see ``hub_versions``)."""
+        from . import hub_versions
+        info = hub_versions.info()
+        window = self.main_window
+
+        def restart():
+            from spm_studio.ui.update_dialog import restart_app
+            restart_app(window)
+        info['restart'] = restart if window is not None else None
+        return info
 
     def project_actions(self, project: dict) -> list[tuple]:
         if project.get('id') != 'scripts':

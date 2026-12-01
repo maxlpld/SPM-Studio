@@ -168,6 +168,25 @@ def _close(t: dict) -> str:
         return ''
 
 
+def palette(t: dict | None = None):
+    """A QPalette from the theme tokens, so plain buttons, lists, check boxes and fields follow light or dark even
+    when the system theme differs (the settings window, skill preview)."""
+    from PySide6.QtGui import QColor, QPalette
+    t = t or tokens()
+    pal = QPalette()
+    role = QPalette.ColorRole
+    for r, key in ((role.Window, 'window'), (role.WindowText, 'text'), (role.Base, 'surface'),
+                   (role.AlternateBase, 'surface_alt'), (role.Text, 'text'), (role.Button, 'surface'),
+                   (role.ButtonText, 'text'), (role.ToolTipBase, 'surface'), (role.ToolTipText, 'text'),
+                   (role.PlaceholderText, 'subtle'), (role.Highlight, 'accent'), (role.HighlightedText, 'accent_fg'),
+                   (role.Link, 'accent'), (role.Mid, 'border'), (role.Midlight, 'surface_alt'),
+                   (role.Light, 'surface'), (role.Dark, 'border')):
+        pal.setColor(r, QColor(t[key]))
+    for r in (role.Text, role.WindowText, role.ButtonText):
+        pal.setColor(QPalette.ColorGroup.Disabled, r, QColor(t['subtle']))
+    return pal
+
+
 def settings_stylesheet(t: dict | None = None) -> str:
     """The settings window, in SPM Studio's style: page list on the left, heading, one-sentence intro, titled
     sections (surface cards), muted help lines."""
@@ -179,14 +198,64 @@ def settings_stylesheet(t: dict | None = None) -> str:
 QLabel#hubHeading {{ font-size: 17px; font-weight: 600; color: {t['text']}; }}
 #hubSettings QLabel#hubHint {{ color: {t['muted']}; }}
 #hubSettings QLabel#hubError {{ color: {t['error']}; }}
-#hubSettings QGroupBox#hubSection {{ background: {t['surface']}; border: 1px solid {t['border']};
-    border-radius: {radius - 2}px; margin-top: 20px; padding: 12px 12px 10px 12px; font-weight: 600; }}
-#hubSettings QGroupBox#hubSection::title {{ subcontrol-origin: margin; subcontrol-position: top left; left: 4px;
-    top: 2px; padding: 0 2px; color: {t['muted']}; }}
+#hubSettings QGroupBox#hubSection {{ background: transparent; border: 0; margin-top: 30px; padding: 6px 0 0 0;
+    font-weight: 600; }}
+#hubSettings QGroupBox#hubSection::title {{ subcontrol-origin: margin; subcontrol-position: top left; left: 0;
+    top: 4px; padding: 0; color: {t['text']}; }}
 #hubSettings QGroupBox#hubSection QLabel, #hubSettings QGroupBox#hubSection QCheckBox,
-#hubSettings QGroupBox#hubSection QRadioButton {{ font-weight: 400; }}
+#hubSettings QGroupBox#hubSection QRadioButton, #hubSettings QGroupBox#hubSection QPushButton,
+#hubSettings QGroupBox#hubSection QToolButton, #hubSettings QGroupBox#hubSection QComboBox,
+#hubSettings QGroupBox#hubSection QLineEdit {{ font-weight: 400; }}
 #hubSettings QGroupBox QGroupBox {{ background: transparent; border: 0; border-top: 1px solid {t['border']};
     border-radius: 0; margin-top: 16px; padding: 10px 0 0 0; }}
+#hubSettings QLabel#hubSectionTitle {{ font-weight: 600; font-size: 14px; color: {t['text']}; padding-top: 4px; }}
+#hubSettings QFrame#hubCard {{ background: {t['surface']}; border: 1px solid {t['border']};
+    border-radius: {radius - 2}px; }}
+#hubSettings QFrame#hubCard QFrame#hubCard {{ background: transparent; border: 0; }}
+#hubSettings QLabel#hubCardTitle {{ font-weight: 600; font-size: 14px; color: {t['text']}; }}
+#hubSettings QLabel#hubRowTitle {{ font-weight: 600; color: {t['text']}; }}
+#hubSettings QLabel#hubStatus {{ color: {t['text']}; }}
+#hubSettings QFrame#hubListRow {{ border: 0; border-bottom: 1px solid {t['border']}; }}
+#hubSettings QToolButton#hubCollapsibleHeader {{ background: transparent; border: 0; padding: 4px 0;
+    color: {t['text']}; text-align: left; font-weight: 500; }}
+#hubSettings QToolButton#hubCollapsibleHeader:hover {{ color: {t['accent']}; }}
+#hubSettings QToolButton#hubCollapsibleHeader:focus {{ outline: 0; border-bottom: 1px solid {t['accent']}; }}
+#hubSettings QPushButton {{ background: {t['surface']}; color: {t['text']}; border: 1px solid {t['border']};
+    border-radius: 6px; padding: 5px 12px; }}
+#hubSettings QPushButton:hover {{ background: {t['surface_alt']}; }}
+#hubSettings QPushButton:pressed {{ background: {t['border']}; }}
+#hubSettings QPushButton:focus {{ border-color: {t['accent']}; }}
+#hubSettings QPushButton:disabled {{ color: {t['subtle']}; background: {t['surface_alt']}; }}
+#hubSettings QLineEdit, #hubSettings QSpinBox, #hubSettings QPlainTextEdit, #hubSettings QTextBrowser,
+#hubSettings QListWidget#hubFileList, #hubSettings QListWidget#hubSearchResults {{ background: {t['surface']};
+    color: {t['text']}; border: 1px solid {t['border']}; border-radius: 6px; selection-background-color:
+    {t['selection']}; selection-color: {t['text']}; }}
+#hubSettings QLineEdit {{ padding: 4px 6px; }}
+#hubSettings QLineEdit:focus, #hubSettings QSpinBox:focus {{ border-color: {t['accent']}; }}
+#hubSettings QComboBox {{ background: {t['surface']}; color: {t['text']}; border: 1px solid {t['border']};
+    border-radius: 6px; padding: 4px 8px; }}
+#hubSettings QComboBox:focus {{ border-color: {t['accent']}; }}
+#hubSettings QComboBox::drop-down {{ border: 0; width: 20px; }}
+#hubSettings QComboBox::down-arrow {{ image: url({_icon_file('chevron-down', t)}); width: 12px; height: 12px; }}
+#hubSettings QComboBox QAbstractItemView {{ background: {t['surface']}; color: {t['text']};
+    selection-background-color: {t['selection']}; selection-color: {t['text']}; border: 1px solid {t['border']}; }}
+#hubSettings QCheckBox, #hubSettings QRadioButton {{ color: {t['text']}; spacing: 8px; }}
+#hubSettings QCheckBox::indicator {{ width: 15px; height: 15px; border: 1px solid {t['subtle']}; border-radius: 4px;
+    background: {t['surface']}; }}
+#hubSettings QCheckBox::indicator:checked {{ background: {t['accent']}; border-color: {t['accent']};
+    image: url({_icon_file('check', dict(t, muted=t['accent_fg'], text=t['accent_fg']))}); }}
+#hubSettings QCheckBox::indicator:disabled {{ background: {t['surface_alt']}; border-color: {t['border']}; }}
+#hubSettings QLabel, #hubSettings QToolButton {{ color: {t['text']}; }}
+#hubSettings QLabel#hint {{ color: {t['muted']}; }}
+#hubSettings QToolTip {{ background: {t['surface']}; color: {t['text']}; border: 1px solid {t['border']}; }}
+#hubSettings QPushButton[primary="true"] {{ background: {t['accent']}; color: {t['accent_fg']};
+    border: 1px solid {t['accent']}; border-radius: 6px; padding: 5px 14px; }}
+#hubSettings QPushButton[primary="true"]:hover {{ border-color: {t['text']}; }}
+#hubSettings QPushButton[primary="true"]:disabled {{ background: {t['border']}; color: {t['muted']};
+    border-color: {t['border']}; }}
+#hubSettings QPlainTextEdit#hubSkillInput {{ background: {t['surface']}; border: 1px solid {t['border']};
+    border-radius: 8px; padding: 6px 8px; }}
+#hubSettings QPlainTextEdit#hubSkillInput:focus {{ border-color: {t['accent']}; }}
 QListWidget#hubSettingsNav {{ background: {t.get('hub_sidebar_bg', t['surface_alt'])}; border: 0;
     border-radius: {radius - 2}px; padding: 6px 4px; outline: 0; }}
 QListWidget#hubSettingsNav::item {{ padding: 4px 10px; margin: 1px 2px; border: 0; border-radius: 7px;

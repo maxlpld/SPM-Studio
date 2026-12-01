@@ -115,7 +115,7 @@ class PiRpcBackend(QObject):
         if self._context_pending:
             try:
                 context=Path(self.system_append).read_text(encoding='utf8')
-                message='[SPM Studio context — instructions for the assistant]\n'+context+'\n\n[User message]\n'+message
+                message='[Context — instructions for the assistant]\n'+context+'\n\n[User message]\n'+message
             except OSError:pass
             self._context_pending=False
         self.command('prompt',message=message)
@@ -165,7 +165,7 @@ class PiRpcBackend(QObject):
                 reply=json.dumps({'type':'extension_ui_response','id':event['id'],'cancelled':True}).encode('utf8')+b'\n'
                 self.process.write(reply)
             self.log.emit('Pi extension asked for '+str(event.get('method','input'))+
-                          (': '+str(event.get('title'))[:120] if event.get('title') else '')+' — declined in SPM Studio.')
+                          (': '+str(event.get('title'))[:120] if event.get('title') else '')+' — declined in Agent Hub.')
         elif kind=='status':
             self.status.emit(redact(value)[:300])
 

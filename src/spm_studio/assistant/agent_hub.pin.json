@@ -1,12 +1,10 @@
 {
  "package": "agent-hub",
- "version": "0.5.0",
+ "version": "0.6.0",
  "contract": [
   1,
-  2
+  3
  ],
- "commit": "b249db1460d5e2cc74b9d09fd4f38067c8c1d13f",
- "tree_sha256": "aeaf384777e3865577c5338ac45fadc3b56fd8ff15a782834194ec700cca83da",
- "wheel_sha256": "bdc50283026986a3c02b515a2c29432de9e4fdc05f234e78e3005a1c1446bf6e",
- "release": "maxlpld/Agent-Hub@v0.5.0"
+ "commit": "68f4800dbcab7851ef79027cd4ba1d69c79c36c7",
+ "tree_sha256": "fc03a36b6f8579ecec73990136785ba2fdccc2ff6d55ca06b39090d95ab61dfa"
 }

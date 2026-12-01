@@ -142,6 +142,7 @@ class SettingsDialog(SectionsMixin, QDialog):
         self.setObjectName('hubSettings')
         from . import theme
         self.setStyleSheet(theme.stylesheet() + theme.settings_stylesheet())
+        self.setPalette(theme.palette())
         self.resize(980, 700)
         root = QHBoxLayout(self)
         root.setSpacing(14)
@@ -172,27 +173,20 @@ class SettingsDialog(SectionsMixin, QDialog):
         buttons.rejected.connect(self.reject)
         right.addWidget(buttons)
         root.addLayout(right, 1)
-        # host pages: one page named after the host; its Pi setup goes to Agents › Pi when the host says so
+        # host pages (host contract): each is a page named by what it contains, with the host's title, icon and
+        # intro (e.g. "Literature"); a page placed under Agents (its Pi setup) goes to Agents › Pi. Only inside a host.
         try:
-            host_pages = list(self.host.settings_pages() or [])
+            host_pages = list(self.host.settings_pages() or []) if self.host.name != 'standalone' else []
         except Exception:
             host_pages = []
         self.host_agent_pages = []
-        host_sections = []
+        host_built = {}
+        for spec in settings_layout.host_page_specs(host_pages):
+            entry = next(e for e in host_pages if str(e[0]) == spec['title'])
+            host_built[spec['key']] = [('', lambda t=spec['title'], f=entry[1], sv=entry[2]: self._sec_host(t, f, sv))]
         for entry in host_pages:
-            title, factory, saver = entry[:3]
-            place = entry[3] if len(entry) > 3 else 'host'
-            if place == 'agents':
-                self.host_agent_pages.append((title, self._sec_host(title, factory, saver)))
-            else:
-                host_sections.append((title, lambda t=title, f=factory, sv=saver: self._sec_host(t, f, sv)))
-        try:
-            has_integrations = bool(self.host.integrations())
-        except Exception:
-            has_integrations = False
-        if has_integrations:
-            host_sections.append(('Connections', self._sec_host_integrations))
-        standalone = self.host.name == 'standalone'
+            if len(entry) > 3 and entry[3] == 'agents':
+                self.host_agent_pages.append((str(entry[0]), self._sec_host(str(entry[0]), entry[1], entry[2])))
         sections = {
             'general': [('Interface', self._sec_interface), ('Start', self._sec_start),
                         ('Chats and projects', self._projects), ('Notifications', self._sec_notifications),
@@ -200,7 +194,7 @@ class SettingsDialog(SectionsMixin, QDialog):
             'accounts': [('Cloud subscriptions', self._sec_subscriptions), ('API keys and local servers',
                                                                            self._sec_api_keys),
                          ('Local models', self._sec_local_models)],
-            'agents': [('', self._sec_agents), ('Worktrees', self._sec_worktrees), ('GitHub', self._sec_github)],
+            'agents': [('', self._sec_agents), ('GitHub', self._sec_github), ('', self._sec_worktrees_advanced)],
             'routing': [('Profiles and limits', self._routing), ('Brainstorming', self._brainstorm),
                         ('Usage rings', self._sec_usage)],
             'permissions': [('', self._permissions)],
@@ -211,9 +205,9 @@ class SettingsDialog(SectionsMixin, QDialog):
             'voice': [('', self._voice)],
             'updates': [('', self._sec_updates)],
             'about': [('', self._sec_about), ('Diagnostics', self._diagnostics)],
-            'host': host_sections,
+            **host_built,
         }
-        layout = settings_layout.layout(self.host.label, host_page=bool(host_sections) and not standalone)
+        layout = settings_layout.layout(host_pages=host_pages)
         self.page_keys, self.page_text, self.pages = [], {}, []
         for spec in layout['pages']:
             built = self._build_page(spec, sections.get(spec['key'], []))
@@ -223,7 +217,7 @@ class SettingsDialog(SectionsMixin, QDialog):
             scroll.setWidget(built)
             self.stack.addWidget(scroll)
             item = QListWidgetItem(line_icon(spec['icon']), spec['title'])
-            item.setToolTip(spec['intro'])
+            item.setToolTip(spec['intro'] or spec['title'])
             self.nav.addItem(item)
             self.page_keys.append(spec['key'])
             self.pages.append(spec['title'])
@@ -259,24 +253,32 @@ class SettingsDialog(SectionsMixin, QDialog):
             self.nav.item(i).setSizeHint(QSize(0, max(32, metrics.height() + 14)))
 
     def _build_page(self, spec, sections):
+        """One page, SPM Studio's flat style: the page title, one sentence, then titled sections (a section title
+        and its content; no box inside a box)."""
+        from .collapsible import mnemonic_safe
         page = QWidget()
         page.setObjectName('hubSettingsPage')
         v = QVBoxLayout(page)
         v.setContentsMargins(4, 0, 12, 8)
-        v.setSpacing(12)
+        v.setSpacing(10)
         heading = QLabel(spec['title'])
         heading.setObjectName('hubHeading')
+        heading.setTextFormat(Qt.TextFormat.PlainText)
         v.addWidget(heading)
-        v.addWidget(_hint(html.escape(spec['intro'])))
+        if spec.get('intro'):
+            v.addWidget(_hint(html.escape(spec['intro'])))
         for title, build in sections:
             try:
                 widget = build()
             except Exception as exc:                 # a broken section never breaks the settings
                 widget = _hint(f'This part could not be built: {html.escape(str(exc))}')
             if title:
-                box = QGroupBox(title)
+                box = QGroupBox(mnemonic_safe(title))
                 box.setObjectName('hubSection')
-                QVBoxLayout(box).addWidget(widget)
+                box.setFlat(True)
+                lay = QVBoxLayout(box)
+                lay.setContentsMargins(0, 6, 0, 4)
+                lay.addWidget(widget)
                 v.addWidget(box)
             else:
                 v.addWidget(widget)
@@ -410,7 +412,7 @@ class SettingsDialog(SectionsMixin, QDialog):
         fl = QHBoxLayout(files)
         fl.setContentsMargins(0, 0, 0, 0)
         imp = QPushButton('Import…')
-        imp.setToolTip('Import a theme file (SPM Studio / Theme Studio JSON). Themes use semantic tokens (background, '
+        imp.setToolTip('Import a theme file (Theme Studio JSON). Themes use semantic tokens (background, '
                        'surface, foreground, accent, muted, sidebar, input, border, selection, warning, danger, '
                        'success, radius, font_family, font_size, and hub_* tokens); missing tokens get defaults.')
         imp.clicked.connect(self._import_theme)
@@ -419,7 +421,7 @@ class SettingsDialog(SectionsMixin, QDialog):
         exp.clicked.connect(self._export_theme)
         fl.addWidget(imp)
         fl.addWidget(exp)
-        action_row(v, 'Theme files', 'SPM Studio / Theme Studio JSON files.', files)
+        action_row(v, 'Theme files', 'Theme Studio JSON files.', files)
         self.scale = QSpinBox()
         self.scale.setRange(70, 200)
         self.scale.setSuffix(' %')
@@ -609,7 +611,7 @@ class SettingsDialog(SectionsMixin, QDialog):
         row.addWidget(refresh)
         row.addStretch(1)
         v.addLayout(row)
-        v.addWidget(_hint('Recommended profile (when installed by SPM Studio\'s wizard): pi-shift-router with '
+        v.addWidget(_hint('Recommended profile (when installed by the host app\'s Pi wizard): pi-shift-router with '
                           'Fast / Smart tiers, a local Judge (small Ollama model, thinking off) and pi-subagents. '
                           'The Judge classifies requests; it is not used as a conversation model.'))
         v.addStretch(1)
@@ -703,7 +705,7 @@ class SettingsDialog(SectionsMixin, QDialog):
             return
         if not installed:
             self.local_status.setText(text + f"<br>Suggested: <b>{best['tag']}</b>. Install Ollama first "
-                                             '(ollama.com, or the SPM Studio wizard), then try again.')
+                                             '(ollama.com, or the host app\'s setup wizard), then try again.')
             return
         if best['installed']:
             self.local_status.setText(text + f"<br><b>{best['tag']}</b> is installed and used for small requests.")
@@ -823,33 +825,9 @@ class SettingsDialog(SectionsMixin, QDialog):
         return page
 
     # ---------------------------------------------------------------- connections
-    def _connections(self, github_only=False, integrations_only=False):
+    def _connections(self, github_only=False):
         page = QWidget()
         v = QVBoxLayout(page)
-        integrations = []
-        try:
-            integrations = self.host.integrations()
-        except Exception:
-            pass
-        if integrations and not github_only:
-            box = QGroupBox(f'From {self.host.label}')
-            b = QVBoxLayout(box)
-            for item in integrations:
-                row = QHBoxLayout()
-                lab = QLabel(f"<b>{html.escape(item['label'])}</b> — {html.escape(item.get('status', ''))}")
-                lab.setWordWrap(True)
-                row.addWidget(lab, 1)
-                if item.get('open'):
-                    btn = QPushButton('Settings…')
-                    btn.clicked.connect(lambda _=False, f=item['open']: (f(self), self.core.refresh_backends()))
-                    row.addWidget(btn)
-                b.addLayout(row)
-            b.addWidget(_hint('One source of truth: these buttons edit the same settings the host uses (no second '
-                              'copy).'))
-            v.addWidget(box)
-        if integrations_only:
-            v.addStretch(1)
-            return page
         gh = QWidget()
         g = QVBoxLayout(gh)
         g.setContentsMargins(0, 0, 0, 0)

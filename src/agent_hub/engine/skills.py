@@ -35,6 +35,7 @@ COPY_MARK = '.agent-hub-copy'           # a skill copied (not linked) into a too
 TAG = re.compile(r'<hub-skill\s+install\s*=\s*"([^"]{3,400})"\s*/?>', re.I)
 GITHUB = re.compile(r'^https://github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?(?:/tree/([^/]+)(?:/(.+?))?)?/?$')
 SCRIPT_SUFFIXES = {'.sh', '.py', '.js', '.ts', '.mjs', '.cjs', '.ps1', '.bat', '.cmd', '.rb', '.pl'}
+AGENT_LABELS = {'claude-code': 'Claude Code', 'codex': 'Codex', 'pi': 'Pi'}
 
 
 def tree_hash(folder: Path) -> str:
@@ -192,8 +193,10 @@ class Library:
             shutil.rmtree(tmp, ignore_errors=True)
 
     # ---- approval
-    def prepare(self, source, data: bytes | None = None, chat: str = '') -> dict:
-        """Fetch and inspect; returns the approval card (nothing installed yet)."""
+    def prepare(self, source, data: bytes | None = None, chat: str = '', select: list[str] | None = None,
+                command: str = '') -> dict:
+        """Fetch and inspect; returns the approval card (nothing installed yet). ``select``: the skills a pasted
+        command asked for (``--skill``); the others of a multi-skill repository are listed, unticked."""
         card_id = os.urandom(8).hex()
         into = self.staging / card_id
         shutil.rmtree(into, ignore_errors=True)
@@ -221,14 +224,36 @@ class Library:
                                                                                Path(str(source)).stem)),
                           'description': meta.get('description', '')[:400]})
         installed = self.index()
+        wanted = [w.lower() for w in (select or [])]
+        for n in names:
+            n['selected'] = not wanted or n['name'] in wanted or Path(n['folder']).name.lower() in wanted
+        commit = fetched.get('commit', '')
         card = {'id': card_id, 'kind': found['kind'], 'source': str(source or 'upload'), 'origin': fetched['origin'],
                 'commit': fetched.get('commit', ''), 'hash': tree_hash(into), 'files': files[:400],
                 'file_count': len(files), 'scripts': [f['path'] for f in files if f['script']][:100],
                 'skills': names, 'mcp': {k: v for k, v in found.items() if k in ('runtime', 'name')},
-                'update': any(n['name'] in installed for n in names), 'chat': chat, 'created': time.time()}
+                'update': any(n['name'] in installed for n in names), 'chat': chat, 'created': time.time(),
+                'pin': (f'commit {commit[:12]}' if commit else f'content {tree_hash(into)[:12]}'),
+                'agents': [AGENT_LABELS[a] for a in self.targets()], 'command': command,
+                'requested': list(select or []),
+                'requested_missing': [w for w in wanted if all(w not in (n['name'], Path(n['folder']).name.lower())
+                                                               for n in names)]}
         self.pending[card_id] = dict(card, folder=str(into))
         self.engine.events.publish('skill.approval', chat=chat, card=card)
         return card
+
+    def prepare_input(self, text: str, chat: str = '') -> dict:
+        """Whatever was pasted into "Add a skill" (see ``skill_input``): the same card as ``prepare``. A pasted
+        command is only read, never run."""
+        from ..skill_input import parse
+        found = parse(text)
+        if found['kind'] == 'text':
+            meta = front_matter(found['text'] + ('\n' if not found['text'].endswith('\n') else ''))
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, 'w') as z:
+                z.writestr('SKILL.md', found['text'])
+            return self.prepare(safe_name(meta.get('name') or 'pasted-skill'), buf.getvalue(), chat=chat)
+        return self.prepare(found['source'], chat=chat, select=found['skills'], command=found['command'])
 
     def reject(self, card_id: str) -> bool:
         card = self.pending.pop(card_id, None)
@@ -237,7 +262,9 @@ class Library:
             self.engine.events.publish('skill.answered', id=card_id, approved=False, chat=card.get('chat', ''))
         return bool(card)
 
-    def approve(self, card_id: str, digest: str) -> dict:
+    def approve(self, card_id: str, digest: str, selected: list[str] | None = None) -> dict:
+        """Install what the card showed. ``selected``: the skill names ticked in the card (default: the ones the
+        card ticked); the card's commit or content hash is recorded as the pinned version."""
         card = self.pending.get(card_id)
         if card is None:
             raise KeyError('no such approval card')
@@ -249,13 +276,17 @@ class Library:
         if card['kind'] == 'skill':
             index = self.index()
             installed = []
-            for s in card['skills']:
+            chosen = [s for s in card['skills'] if (s['name'] in selected if selected is not None
+                                                    else s.get('selected', True))]
+            if not chosen:
+                raise ValueError('no skill selected')
+            for s in chosen:
                 target = self.root / s['name']
                 shutil.rmtree(target, ignore_errors=True)
                 shutil.copytree(folder / s['folder'], target)
                 index[s['name']] = {'description': s['description'], 'source': card['source'],
                                     'origin': card['origin'], 'commit': card['commit'], 'subfolder': s['folder'],
-                                    'hash': tree_hash(target), 'enabled': index.get(s['name'], {}).get('enabled', True),
+                                    'pin': card.get('pin', ''), 'hash': tree_hash(target), 'enabled': index.get(s['name'], {}).get('enabled', True),
                                     'installed': time.time()}
                 installed.append(s['name'])
             self._save_index(index)
@@ -318,8 +349,11 @@ class Library:
         meta = self.index().get(name)
         if not meta:
             raise KeyError(name)
-        card = self.prepare(meta['source'])
-        if card['hash'] == meta.get('hash') or all(s['name'] != name for s in card['skills']):
+        card = self.prepare(meta['source'], select=[name])
+        mine = next((s for s in card['skills'] if s['name'] == name), None)
+        staged = Path(self.pending[card['id']]['folder'])
+        same = mine is None or tree_hash(staged / mine['folder']) == meta.get('hash')   # this skill's own files
+        if card['hash'] == meta.get('hash') or same:
             folder = self.root / name
             unchanged = tree_hash(folder) == meta.get('hash')
             self.reject(card['id'])

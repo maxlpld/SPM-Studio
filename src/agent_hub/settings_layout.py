@@ -5,9 +5,9 @@ interfaces. Every stored setting (``settings.DEFAULTS``) is listed here with the
 changed, its label and its help text; both interfaces search these texts (help = tooltip), and a test checks that
 no stored key is left out, so the reorganisation lost no option.
 
-The host app (for example SPM Studio) adds one page named after itself through the host contract
-(``Host.settings_pages()`` and ``Host.integrations()``); it is shown only inside that host. No host name is written
-here.
+A host app can add pages through the host contract (``Host.settings_pages()``). Each one is named by what it
+contains, with the title, icon and intro the host gives (for example "Literature" with the book icon); it is shown
+only while running inside that host, and never named after the host. No host name is written here.
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ PAGES = [
     {'key': 'accounts', 'title': 'AI accounts', 'icon': 'key',
      'intro': 'The cloud subscriptions, API keys and local models Agent Hub can use, with their status.'},
     {'key': 'agents', 'title': 'Agents', 'icon': 'ai',
-     'intro': 'The coding agents that work with files and tools for you: Pi, Claude Code and Codex.'},
+     'intro': 'Agents are AI programs that can use tools and work on your files. Agent Hub can use these:'},
     {'key': 'routing', 'title': 'Routing & usage', 'icon': 'compare',
      'intro': 'Which model answers when you choose Auto, how many requests run at once, and the usage rings.'},
     {'key': 'permissions', 'title': 'Permissions', 'icon': 'shield',
@@ -35,8 +35,29 @@ PAGES = [
     {'key': 'about', 'title': 'About', 'icon': 'info',
      'intro': 'Version, data folder, diagnostics and licence.'},
 ]
-HOST_PAGE = {'key': 'host', 'icon': 'plug',
-             'intro': 'Options that only exist inside {host}: they are stored by {host} itself.'}
+HOST_PAGE_ICON = 'plug'           # a host page without an icon of its own
+
+
+def host_page_specs(host_pages) -> list[dict]:
+    """The host's pages as page specs. ``host_pages``: (title, factory, saver, place, icon, intro) tuples from
+    ``Host.settings_pages()`` or dicts with ``title`` / ``icon`` / ``intro`` / ``place``. Pages placed under
+    Agents (``place == 'agents'``) are not separate pages."""
+    specs = []
+    for entry in host_pages or []:
+        if isinstance(entry, dict):
+            title, place = str(entry.get('title', '')), entry.get('place', 'page')
+            icon, intro = entry.get('icon') or '', entry.get('intro') or ''
+        else:
+            title = str(entry[0])
+            place = entry[3] if len(entry) > 3 else 'page'
+            icon = entry[4] if len(entry) > 4 else ''
+            intro = entry[5] if len(entry) > 5 else ''
+        if place == 'agents' or not title:
+            continue
+        specs.append({'key': f'host-{len(specs) + 1}', 'title': title, 'icon': icon or HOST_PAGE_ICON,
+                      'intro': intro or '', 'host': True})
+    return specs
+
 
 # key: (page, section, label, help). 'where' (5th, optional): 'toolbar' when it is changed from the main window.
 SETTINGS = {
@@ -231,10 +252,12 @@ def search(text: str, host_label: str = '') -> list[dict]:
     return found
 
 
-def layout(host_label: str = '', host_page: bool = False) -> dict:
-    """The structure for an interface: pages (with the host page when running inside a host) and entries."""
+def layout(host_label: str = '', host_page: bool = False, host_pages=None) -> dict:
+    """The structure for an interface: Agent Hub's pages, plus the host's own pages (``host_pages``, see
+    ``host_page_specs``) before Updates when running inside a host. ``host_label`` / ``host_page`` are accepted for
+    older callers; a page is never named after the host."""
     pages = [dict(p) for p in PAGES]
-    if host_page and host_label:
-        hp = dict(HOST_PAGE, title=host_label, intro=HOST_PAGE['intro'].format(host=host_label))
-        pages.insert(len(pages) - 2, hp)
+    extra = host_page_specs(host_pages)
+    at = next(i for i, p in enumerate(pages) if p['key'] == 'updates')
+    pages[at:at] = extra
     return {'pages': pages, 'entries': entries(host_label)}

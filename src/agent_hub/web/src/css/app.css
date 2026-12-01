@@ -407,3 +407,34 @@ pre.code code { display: block; padding: 10px 12px; background: none; white-spac
 .release-notes .notes-text { white-space: pre-wrap; font: inherit; margin: 0; }
 
 .topbar > .row { flex-wrap: nowrap; align-items: center; gap: 6px; flex: none; }
+
+/* ---- 0.6: Agents cards, collapsible Advanced parts, Skills page and preview card */
+.collapsible { margin-top: 6px; }
+.collapsible > summary { list-style: none; display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+  color: var(--text); font-weight: 500; padding: 4px 0; border-radius: 6px; }
+.collapsible > summary::-webkit-details-marker { display: none; }
+.collapsible > summary .chev { transition: transform .15s ease; transform: rotate(-90deg); }
+.collapsible[open] > summary .chev { transform: none; }
+.collapsible > summary:hover { color: var(--accent); }
+.collapsible-body { padding: 4px 0 2px 22px; }
+@media (prefers-reduced-motion: reduce) { .collapsible > summary .chev { transition: none; } }
+.agent-card { margin-bottom: 10px; }
+.agent-head { display: flex; align-items: flex-start; gap: 12px; }
+.agent-head .agent-icon { width: 22px; height: 22px; flex: none; margin-top: 2px; }
+.agent-head h3 { margin: 0 0 2px; font-size: 15px; }
+.agent-head p { margin: 0 0 2px; overflow-wrap: anywhere; }
+.agent-head .btn { flex: none; }
+.agent-status { font-size: 13px; }
+.skill-input { width: 100%; min-height: 4.6em; resize: vertical; font: inherit; }
+.skill-add.drop { outline: 2px dashed var(--accent); outline-offset: 2px; }
+.skill-add .row { flex-wrap: wrap; align-items: center; }
+.skill-card .fact { margin: 2px 0; overflow-wrap: anywhere; }
+.skill-card .files { max-height: 220px; overflow: auto; }
+.skill-card .files > div { display: flex; align-items: center; gap: 6px; overflow-wrap: anywhere; }
+.skill-card .files > .script { font-weight: 600; color: var(--text); }
+.skill-card .files > .script .icon { color: var(--warning, var(--accent)); flex: none; }
+.skill-choices { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
+.skill-choices .check { display: flex; gap: 8px; align-items: flex-start; }
+.skill-row { align-items: flex-start; flex-wrap: wrap; }
+.skill-row .grow { min-width: 200px; }
+.skill-row .one-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60ch; }

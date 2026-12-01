@@ -10,7 +10,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_host_contract_1_2_pages_and_update_action():
+def test_host_contract_pages_and_update_action():
     from agent_hub import host as ah_host
     from spm_studio.assistant.host import SPMHost
     opened = []
@@ -19,10 +19,12 @@ def test_host_contract_1_2_pages_and_update_action():
         def open_settings(self, page='general'):
             opened.append(page)
     h = SPMHost(Window())
-    assert h.contract == (1, 2) and ah_host.check_host(h) == ''
+    # v0.0.24 (contract 1.3): pages are named by what they hold ("Literature", book icon), never "SPM Studio"
+    assert h.contract == (1, 3) and ah_host.check_host(h) == ''
     pages = h.settings_pages()
     places = {entry[0]: entry[3] for entry in pages}
-    assert places == {'SPM Studio assistant & Pi setup': 'agents', 'Literature (Consensus & Zotero)': 'host'}
+    assert places == {'SPM Studio Pi setup': 'agents', 'Literature': 'page'}
+    assert [e[4] for e in pages if e[0] == 'Literature'] == ['book']
     action = h.update_action()
     assert action['label'] == 'Check for SPM Studio updates'
     action['open'](None)
@@ -33,7 +35,8 @@ def test_host_contract_1_2_pages_and_update_action():
     assert Path(h.data_dir()) == Path(hub_dir())
 
 
-def test_settings_show_spm_studio_as_one_page_and_pi_setup_under_agents(monkeypatch):
+def test_settings_show_literature_as_its_own_page_and_pi_setup_under_agents(monkeypatch):
+    # v0.0.24: the page is "Literature" (named by its content, as requested), not "SPM Studio"
     pytest.importorskip('PySide6')
     from PySide6.QtWidgets import QApplication, QLabel
     QApplication.instance() or QApplication([])
@@ -44,14 +47,14 @@ def test_settings_show_spm_studio_as_one_page_and_pi_setup_under_agents(monkeypa
 
     class Host(SPMHost):
         def settings_pages(self):
-            return [('SPM Studio assistant & Pi setup', lambda parent: QLabel('pi setup page'), None, 'agents'),
-                    ('Literature (Consensus & Zotero)', lambda parent: QLabel('literature page'), None, 'host')]
+            return [('SPM Studio Pi setup', lambda parent: QLabel('pi setup page'), None, 'agents'),
+                    ('Literature', lambda parent: QLabel('literature page'), None, 'page', 'book', 'Papers.')]
     ah_host.set_host(Host(None))
     core = HubCore()
     try:
         d = SettingsDialog(core)
-        assert 'SPM Studio' in d.pages and d.pages.index('SPM Studio') < d.pages.index('Updates')
-        page = d.stack.widget(d.page_keys.index('host')).widget()
+        assert 'SPM Studio' not in d.pages and d.pages.index('Literature') == d.pages.index('Updates') - 1
+        page = d.stack.widget(d.pages.index('Literature')).widget()
         texts = [w.text() for w in page.findChildren(QLabel)]
         assert 'literature page' in texts and 'pi setup page' not in texts
         agents = d.stack.widget(d.page_keys.index('agents')).widget()

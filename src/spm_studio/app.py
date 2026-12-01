@@ -43,6 +43,10 @@ def main():
         traceback.print_exception(t, value, tb, file=sys.stderr)
 
     sys.excepthook = excepthook
+    # v0.0.24: the newest Agent Hub that fits (bundled, user-installed from its Updates page, or the standalone app),
+    # chosen before anything imports it; a copy that fails falls back to the bundled one (one line in the log)
+    from .assistant import hub_versions
+    hub_versions.activate(log=lambda line: crash_log.write(line + '\n'))
     if sys.platform.startswith('win'):
         try:  # own taskbar group + icon instead of the generic Python one
             import ctypes
@@ -65,6 +69,12 @@ def main():
         app.setDesktopFileName('org.spmstudio.SPMStudio')
     win = MainWindow()
     win.show()
+    note = hub_versions.info().get('note')
+    if note and hasattr(win, 'log'):
+        try:
+            win.log(note)
+        except Exception:
+            pass
     if smoke_test:
         from PySide6.QtCore import QTimer
         from .smoke import run as smoke_run

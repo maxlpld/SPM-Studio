@@ -319,23 +319,40 @@ export class ChatView {
     return el;
   }
 
-  skillCard(s) {
+  // the preview card of a skill source (also used by Settings › Skills): name, description, source, the version it is
+  // pinned to, which agents get it, every file with the scripts marked, a checklist for a repository with several skills
+  skillCard(s, done) {
     const kind = { skill: 'Skill', mcp: 'Tool server (MCP)', repo: 'Repository' }[s.kind] || s.kind;
-    return card('outbound', s.kind === 'mcp' ? 'plug' : s.kind === 'repo' ? 'branch' : 'skill',
-      `${s.update ? 'Update' : 'Install'}: ${kind} from ${s.origin}`, h('div', {},
-        s.skills && s.skills.length ? h('p', {}, s.skills.map((x) => x.name + (x.description ? ' — ' + x.description : '')).join('; ')) : null,
-        h('p', { class: 'card-note' }, `${s.file_count} files${s.commit ? ' · commit ' + s.commit.slice(0, 12) : ''} · ` +
-          `content ${s.hash.slice(0, 12)}. ${s.scripts.length ? s.scripts.length + ' script(s): check them before installing.' : 'No scripts.'}` +
-          (s.kind === 'repo' ? ' It will be cloned into ~/github on the engine computer.' : '') +
-          (s.kind === 'mcp' ? ' It is added disabled; enable it in Settings › Skills & tools.' : '')),
-        h('div', { class: 'files' }, s.files.map((f) => h('div', { class: f.script ? 'script' : '' },
-          `${f.script ? 'script  ' : ''}${f.path}  (${f.size} B)`))),
-        h('div', { class: 'card-actions', style: { marginTop: '8px' } },
-          button('Install this exact version', { kind: 'primary', icon: 'download', onclick: async () => {
-            try { await api.post('/api/v1/skills/approve', { id: s.id, hash: s.hash }); toast('Installed'); }
-            catch (e) { toast(e.message, 'error'); }
-          } }),
-          button('Reject', { kind: 'danger', onclick: () => api.post('/api/v1/skills/reject', { id: s.id }) }))));
+    const many = s.kind === 'skill' && s.skills.length > 1;
+    const one = s.kind === 'skill' && s.skills.length === 1 ? s.skills[0] : null;
+    const checks = many ? s.skills.map((x) => h('input', { type: 'checkbox', checked: x.selected !== false, 'data-name': x.name })) : [];
+    const title = one ? one.name : many ? `${s.skills.length} skills` : s.kind === 'mcp' ? ((s.mcp || {}).name || kind) : 'A repository without skills';
+    const fact = (k, v) => h('div', { class: 'fact' }, h('strong', {}, k + ': '), v);
+    const finish = () => { if (done) done(); };            // in a chat, the skill.answered event removes the card
+    const install = button(s.update ? 'Update' : 'Install', { kind: 'primary', icon: 'download', onclick: async () => {
+      try {
+        const selected = many ? checks.filter((c) => c.checked).map((c) => c.dataset.name) : null;
+        await api.post('/api/v1/skills/approve', { id: s.id, hash: s.hash, selected });
+        toast('Installed'); finish();
+      } catch (e) { toast(e.message, 'error'); }
+    } });
+    const sync = () => { install.disabled = many && !checks.some((c) => c.checked); };
+    checks.forEach((c) => c.addEventListener('change', sync));
+    sync();
+    return card('outbound', s.kind === 'mcp' ? 'plug' : s.kind === 'repo' ? 'branch' : 'skill', `${s.update ? 'Update' : 'Install'}: ${title}`, h('div', { class: 'skill-card' },
+      h('p', {}, one ? (one.description || 'No description in its SKILL.md.') : many ? 'This repository has several skills: tick the ones to install.'
+        : s.kind === 'mcp' ? 'A tool server (MCP). It is added switched off; you switch it on yourself.' : 'It is cloned into your repositories folder; nothing is linked into the agents.'),
+      fact('Source', s.origin || s.source),
+      fact('Pinned to', s.pin || (s.commit ? 'commit ' + s.commit.slice(0, 12) : 'content ' + s.hash.slice(0, 12))),
+      fact('Agents that get it', (s.agents || []).join(', ') || 'none found on the engine computer yet'),
+      s.command ? fact('From the command', `"${s.command}" was read, not run: Agent Hub installs the same files itself.`) : null,
+      (s.requested_missing || []).length ? h('p', { class: 'warn-text' }, 'Not found in this source: ' + s.requested_missing.join(', ') + '. Pick from the list below.') : null,
+      many ? h('div', { class: 'skill-choices' }, s.skills.map((x, i) => h('label', { class: 'check' }, checks[i], h('span', {}, x.name + (x.description ? ' — ' + x.description : ''))))) : null,
+      h('p', { class: 'card-note' }, `Files (${s.file_count})` + (s.scripts.length ? ` — ${s.scripts.length} script${s.scripts.length > 1 ? 's' : ''}, marked: read them before installing.` : ' — no scripts.')),
+      h('div', { class: 'files' }, s.files.map((f) => h('div', { class: f.script ? 'script' : '' }, f.script ? icon('warning') : null,
+        h('span', {}, `${f.path}  (${f.size} B)${f.script ? '  script' : ''}`)))),
+      h('div', { class: 'card-actions', style: { marginTop: '8px' } },
+        button('Cancel', { onclick: async () => { await api.post('/api/v1/skills/reject', { id: s.id }); finish(); } }), install)));
   }
 
   moveCard(m) {

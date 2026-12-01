@@ -1,8 +1,10 @@
 """Updates of the standalone Agent Hub (Qt-free): check the GitHub releases, show the changelog, download the
 wheel and verify it against the release's SHA256SUMS.txt, install it (pipx or pip), restart.
 
-Inside a host app (SPM Studio) Agent Hub comes with the host: the Updates page shows the host's update action
-instead (``Host.update_action()``), and nothing is installed here.
+Inside a host app, Agent Hub can be updated on its own too (host contract 1.3, ``Host.agent_hub_versions()``): a
+newer release is downloaded, checked against SHA256SUMS.txt and the release pin (wheel hash and package tree hash)
+and unpacked into a user folder (``versions.install_wheel``); the host loads it at its next start. The host's own
+update check stays on the same page (``Host.update_action()``).
 """
 from __future__ import annotations
 
@@ -54,7 +56,7 @@ def check(api_url: str | None = None) -> dict:
     return {'version': version, 'tag': tag, 'newer': bool(version) and newer(version),
             'notes': str(data.get('body') or '').strip(), 'url': str(data.get('html_url') or ''),
             'wheel': wheel, 'wheel_name': wheel.rsplit('/', 1)[-1] if wheel else '',
-            'sums': assets.get('SHA256SUMS.txt', ''), 'error': ''}
+            'sums': assets.get('SHA256SUMS.txt', ''), 'pin': assets.get('agent_hub.pin.json', ''), 'error': ''}
 
 
 def sha256(path: Path) -> str:
@@ -98,6 +100,24 @@ def download(release: dict, folder: Path, progress=None) -> Path:
     if progress:
         progress(70)
     return target
+
+
+def install_for_host(release: dict, folder: Path, needs: tuple, root: Path | None = None, progress=None) -> dict:
+    """Inside a host: download and verify the release (SHA256SUMS.txt, then the pin's wheel hash and package tree
+    hash) and unpack it into the user versions folder. Raises ``ValueError`` on any mismatch (nothing kept)."""
+    from . import versions
+    wheel = download(release, folder, progress)
+    sums = _get(release['sums']).decode('utf8', 'replace')
+    pin = {}
+    if release.get('pin'):
+        try:
+            pin = json.loads(_get(release['pin']).decode('utf8'))
+        except (OSError, ValueError) as exc:
+            raise ValueError(f'The release pin could not be read: {exc}. Not installed.') from exc
+    info = versions.install_wheel(wheel, expected_hash(sums, wheel.name), pin, root=root, needs=needs)
+    if progress:
+        progress(100)
+    return info
 
 
 def install_command(wheel: Path) -> list[str]:

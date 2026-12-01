@@ -208,8 +208,9 @@ class SectionsMixin:
 
     def _account_terminal(self, key: str, args: list[str]):
         from ..agents import platform_util as pu
-        exe = next((b.get('executable') for b in self.core.backends
-                    if b['key'] == ('claude-code' if key == 'claude' else 'codex')), '') or key
+        tool = {'claude': 'claude-code', 'codex': 'codex', 'pi': 'pi'}.get(key, key)
+        exe = next((b.get('executable') for b in self.core.backends if b['key'] == tool), '') or \
+            {'claude': 'claude'}.get(key, key)
         script = Path(self.core.root) / 'launchers' / f'{key}-account.sh'
         script.parent.mkdir(parents=True, exist_ok=True)
         script.write_text('#!/bin/sh\n' + ' '.join([json.dumps(exe)] + args) + '\necho\necho "Done. You can close '
@@ -271,35 +272,145 @@ class SectionsMixin:
         return page
 
     # ------------------------------------------------------------------ Agents
+    AGENT_CARDS = (
+        ('pi', 'Pi', 'ai', 'Routes each request to the best model and splits big tasks.',
+         'npm install -g @earendil-works/pi-coding-agent', ['pi']),
+        ('claude', 'Claude Code', 'prompt', "Anthropic's coding agent, uses your Claude subscription.",
+         'npm install -g @anthropic-ai/claude-code', ['auth', 'login']),
+        ('codex', 'Codex', 'run', "OpenAI's agent, uses your ChatGPT subscription.",
+         'npm install -g @openai/codex', ['login']),
+    )
+
+    @staticmethod
+    def agent_state(key: str, acc: dict) -> tuple[str, str]:
+        """('missing' | 'signed-out' | 'ready', the status line) of one agent."""
+        info = acc.get(key) or {}
+        if key == 'pi':
+            installed = bool(info.get('installed') or info.get('managed'))
+            signed = bool(info.get('managed') or info.get('accounts'))
+        else:
+            installed, signed = bool(info.get('installed')), bool(info.get('signed_in'))
+        if not installed:
+            return 'missing', 'Not installed'
+        if not signed:
+            return 'signed-out', 'Installed, not signed in'
+        return 'ready', 'Installed and signed in'
+
     def _sec_agents(self):
+        """One card per agent: icon, name, purpose, status and one button that fits the status (Install help,
+        Sign in, Test). Paths, the host's Pi setup, Pi's router and the rest are in each card's Advanced part
+        (collapsed); worktrees and GitHub, shared by every agent, below."""
+        from .collapsible import Collapsible
+        from .svg_icons import icon as line_icon
         page = QWidget()
         v = QVBoxLayout(page)
         v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(10)
         acc = setup_info.cached() or setup_info.accounts(self.core.backends, self.core.ai_conf)
-        lines = setup_info.summary_lines(acc)
-        rows = (('Pi', 'An agent that routes each request to the accounts signed in to Pi (and a router extension '
-                       'if you use one).', lines[2], 'npm install -g @earendil-works/pi-coding-agent, then run pi '
-                                                     'once to sign in.'),
-                ('Claude Code', "Anthropic's coding agent; uses your Claude subscription or an API key.", lines[0],
-                 'npm install -g @anthropic-ai/claude-code, then run claude once to sign in.'),
-                ('Codex', "OpenAI's coding agent; uses your ChatGPT subscription or an API key.", lines[1],
-                 'npm install -g @openai/codex, then run codex login.'))
-        for title, what, state, install in rows:
-            box = QGroupBox(title)
-            box.setObjectName('hubSection')
-            b = QVBoxLayout(box)
-            b.addWidget(QLabel(what))
-            b.addWidget(status_line('not installed' not in state, state))
-            if 'not installed' in state:
-                b.addWidget(hint('Install: <code>' + html.escape(install) + '</code>'))
-            if title == 'Pi':
-                b.addWidget(strip_stretch(self._pi()))
-                for page_title, widget in getattr(self, 'host_agent_pages', []):
-                    sub = QGroupBox(page_title)
-                    QVBoxLayout(sub).addWidget(widget)
-                    b.addWidget(sub)
-            v.addWidget(box)
+        self.agent_cards = {}
+        for key, title, icon_name, purpose, install, login in self.AGENT_CARDS:
+            state, line = self.agent_state(key, acc)
+            card = QFrame()
+            card.setObjectName('hubCard')
+            c = QVBoxLayout(card)
+            c.setContentsMargins(14, 12, 14, 12)
+            c.setSpacing(6)
+            top = QHBoxLayout()
+            top.setSpacing(10)
+            pic = QLabel()
+            pic.setPixmap(line_icon(icon_name).pixmap(22, 22))
+            pic.setAlignment(Qt.AlignmentFlag.AlignTop)
+            top.addWidget(pic)
+            text = QVBoxLayout()
+            text.setSpacing(2)
+            name = QLabel(title)
+            name.setObjectName('hubCardTitle')
+            text.addWidget(name)
+            what = QLabel(purpose)
+            what.setWordWrap(True)
+            text.addWidget(what)
+            status = status_line(state == 'ready' if state != 'missing' else None, line)
+            status.setObjectName('hubStatus' if state == 'ready' else 'hubHint')
+            text.addWidget(status)
+            top.addLayout(text, 1)
+            label = {'missing': 'Install help', 'signed-out': 'Sign in', 'ready': 'Test'}[state]
+            primary = QPushButton(label)
+            primary.setProperty('primary', True)
+            primary.setObjectName(f'hubAgentPrimary_{key}')
+            primary.clicked.connect(lambda _=False, k=key, st=state, i=install, a=login: self._agent_action(k, st, i, a))
+            top.addWidget(primary, 0, Qt.AlignmentFlag.AlignTop)
+            c.addLayout(top)
+            adv = Collapsible('Advanced')
+            adv.setObjectName(f'hubAgentAdvanced_{key}')
+            self._agent_advanced(key, adv, acc, install)
+            c.addWidget(adv)
+            self.agent_cards[key] = {'card': card, 'status': status, 'primary': primary, 'advanced': adv,
+                                     'state': state}
+            v.addWidget(card)
+        self.agent_result = hint('')
+        self.agent_result.hide()
+        v.addWidget(self.agent_result)
         return page
+
+    def _agent_advanced(self, key: str, adv, acc: dict, install: str):
+        tool = {'pi': 'pi', 'claude': 'claude-code', 'codex': 'codex'}[key]
+        backend = next((b for b in self.core.backends if b['key'] == tool), None)
+        exe = (backend or {}).get('executable', '')
+        adv.addWidget(hint('Program: <code>' + html.escape(exe or 'not found on this computer') + '</code>'))
+        adv.addWidget(hint('Install command: <code>' + html.escape(install) + '</code>'))
+        if key == 'pi':
+            adv.addWidget(strip_stretch(self._pi()))
+            for page_title, widget in getattr(self, 'host_agent_pages', []):
+                head = QLabel(page_title)
+                head.setObjectName('hubSectionTitle')
+                head.setTextFormat(Qt.TextFormat.PlainText)
+                adv.addWidget(head)
+                adv.addWidget(widget)
+            return
+        info = acc.get(key) or {}
+        line = setup_info.summary_lines({key: info, 'pi': {'installed': True}})[0 if key == 'claude' else 1]
+        adv.addWidget(hint(html.escape(line)))
+        row = QHBoxLayout()
+        out = QPushButton('Sign out')
+        out.setEnabled(bool(info.get('signed_in')))
+        out.clicked.connect(lambda _=False, k=key: self._account_terminal(k, ['auth', 'logout'] if k == 'claude'
+                                                                          else ['logout']))
+        again = QPushButton('Look again')
+        again.clicked.connect(self._refresh_agents)
+        row.addWidget(out)
+        row.addWidget(again)
+        row.addStretch(1)
+        adv.addLayout(row)
+
+    def _agent_action(self, key: str, state: str, install: str, login: list[str]):
+        if state == 'missing':
+            QMessageBox.information(self, 'Install', f'Install it with npm (Node.js 20 or later):\n\n  {install}\n\n'
+                                    'Then sign in, and press Look again under Advanced.')
+            return
+        if state == 'signed-out':
+            if key == 'pi':
+                self._account_terminal('pi', [])
+            else:
+                self._account_terminal(key, login)
+            return
+        self._test_agent(key)
+
+    def _test_agent(self, key: str):
+        self.agent_result.setText('Testing…')
+        self.agent_result.show()
+
+        def work(log, progress):
+            from .. import setup_info as si
+            si.reset_cache()
+            acc = si.accounts(self.core.backends, self.core.ai_conf, refresh=True)
+            return self.agent_state(key, acc)[1]
+        name = {'pi': 'Pi', 'claude': 'Claude Code', 'codex': 'Codex'}[key]
+        self._job(work, lambda text: self.agent_result.setText(html.escape(f'{name}: {text}.')))
+
+    def _refresh_agents(self):
+        setup_info.reset_cache()
+        self.core.refresh_backends()
+        self._fill_connections()
 
     def _sec_worktrees(self):
         page = QWidget()
@@ -320,6 +431,14 @@ class SectionsMixin:
             action_row(v, title, help_text, edit)
             self.wt_fields[key] = edit
         return page
+
+    def _sec_worktrees_advanced(self):
+        """Worktrees (used by every agent) in a collapsed Advanced section."""
+        from .collapsible import Collapsible
+        adv = Collapsible('Advanced: worktrees for every agent')
+        adv.setObjectName('hubWorktreesAdvanced')
+        adv.addWidget(self._sec_worktrees())
+        return adv
 
     def _sec_github(self):
         page = strip_stretch(self._connections(github_only=True))
@@ -424,31 +543,22 @@ class SectionsMixin:
 
     # ------------------------------------------------------------------ Skills
     def _sec_skills(self):
+        """Add a skill (field, file, folder, drop) with a preview card first, then the installed skills; the tool
+        servers (MCP) below."""
+        from .skills_page import SkillsPage
         page = QWidget()
         v = QVBoxLayout(page)
         v.setContentsMargins(0, 0, 0, 0)
-        try:
-            index = json.loads((Path(self.core.root) / 'skills' / 'skills.json').read_text(encoding='utf8'))
-        except (OSError, ValueError):
-            index = {}
-        self.skill_list = QListWidget()
-        for name, meta in sorted(index.items()):
-            item = QListWidgetItem(f"{name} — {meta.get('description', '')}".strip(' —'))
-            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-            item.setCheckState(Qt.CheckState.Checked if meta.get('enabled', True) else Qt.CheckState.Unchecked)
-            item.setData(Qt.ItemDataRole.UserRole, name)
-            self.skill_list.addItem(item)
-        if not index:
-            self.skill_list.addItem('No skill installed yet.')
-        v.addWidget(self.skill_list)
-        v.addWidget(hint('Ask in a chat ("install the skill at …") or use the web interface to install one from a '
-                         'folder, a zip or a git URL; Agent Hub shows what it contains and its checksum first. A '
-                         'skill is linked into Claude Code, Codex and Pi when their folders exist.'))
+        v.setSpacing(10)
+        self.skills_page = SkillsPage(self.core, page)
+        v.addWidget(self.skills_page)
         mcp = self.conf.get('mcp_servers') or []
-        v.addWidget(QLabel('<b>Tool servers (MCP)</b>'))
+        title = QLabel('Tool servers (MCP)')
+        title.setObjectName('hubSectionTitle')
+        v.addWidget(title)
         v.addWidget(hint('<br>'.join(f"{html.escape(m.get('name', ''))} — "
                                      f"{'enabled' if m.get('enabled') else 'disabled'}" for m in mcp) or
-                         'None added. A tool server is added from an approval card and stays disabled until you '
+                         'None added. A tool server is added from a preview card and stays disabled until you '
                          'enable it.'))
         return page
 
@@ -508,6 +618,3 @@ class SectionsMixin:
     # ------------------------------------------------------------------ host page
     def _sec_host(self, title, factory, saver):
         return strip_stretch(self._extra(title, factory, saver))
-
-    def _sec_host_integrations(self):
-        return strip_stretch(self._connections(integrations_only=True))
