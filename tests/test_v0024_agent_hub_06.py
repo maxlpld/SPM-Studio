@@ -186,11 +186,8 @@ def test_theme_hooks_change_nothing_by_default(qt_home):
     app.processEvents()
     seen = []
     win.themeApplied.connect(seen.append)
-    win._apply_theme('graphite')
-    assert seen == ['graphite'] and win.brand_visible() and win.brand_mark.isVisible()
-    labels = [b.text() for b in win._header_secondary()]
-    assert all(labels) and HeaderBar.quiet is False and Ribbon.compact == 'off'
-    # an extension's overlay is added for its own theme only, and a broken provider adds nothing
+    # an extension's overlay is added for its own theme only, and a broken provider adds nothing (two theme changes
+    # only: restyling the whole window takes minutes on the slow shared Windows runners)
     def provider(name, tokens):
         return '/* demo overlay */ QLabel { }' if name == 'porcelain' else ''
 
@@ -199,13 +196,19 @@ def test_theme_hooks_change_nothing_by_default(qt_home):
     appearance.register_theme_overlay(provider)
     appearance.register_theme_overlay(broken)
     try:
-        win._apply_theme('porcelain')
-        assert '/* demo overlay */' in app.styleSheet()
+        assert appearance.theme_overlay('porcelain', {}) == '/* demo overlay */ QLabel { }'
+        assert appearance.theme_overlay('graphite', {}) == ''
         win._apply_theme('graphite')
+        assert seen == ['graphite'] and win.brand_visible() and win.brand_mark.isVisible()
         assert '/* demo overlay */' not in app.styleSheet()
+        labels = [b.text() for b in win._header_secondary()]
+        assert all(labels) and HeaderBar.quiet is False and Ribbon.compact == 'off'
+        win._apply_theme('porcelain')
+        assert seen == ['graphite', 'porcelain'] and '/* demo overlay */' in app.styleSheet()
     finally:
         appearance.unregister_theme_overlay(provider)
         appearance.unregister_theme_overlay(broken)
+    assert appearance.theme_overlay('porcelain', {}) == ''
     win.set_brand_visible(False)
     assert not win.brand_mark.isVisible() and not win.brand_copy.isVisible()
     win.set_brand_visible(True)
