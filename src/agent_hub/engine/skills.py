@@ -38,6 +38,14 @@ SCRIPT_SUFFIXES = {'.sh', '.py', '.js', '.ts', '.mjs', '.cjs', '.ps1', '.bat', '
 AGENT_LABELS = {'claude-code': 'Claude Code', 'codex': 'Codex', 'pi': 'Pi'}
 
 
+def is_script(path: Path) -> bool:
+    """A file that can run: a script suffix, or (POSIX) the executable bit. Windows reports every file as
+    executable, so only the suffix counts there."""
+    if path.suffix.lower() in SCRIPT_SUFFIXES:
+        return True
+    return os.name != 'nt' and os.access(path, os.X_OK)
+
+
 def tree_hash(folder: Path) -> str:
     h = hashlib.sha256()
     for p in sorted(folder.rglob('*')):
@@ -211,8 +219,7 @@ class Library:
         for p in sorted(into.rglob('*')):
             if p.is_file():
                 rel = p.relative_to(into).as_posix()
-                files.append({'path': rel, 'size': p.stat().st_size,
-                              'script': p.suffix.lower() in SCRIPT_SUFFIXES or os.access(p, os.X_OK)})
+                files.append({'path': rel, 'size': p.stat().st_size, 'script': is_script(p)})
         if len(files) > MAX_FILES:
             shutil.rmtree(into, ignore_errors=True)
             raise ValueError('too many files')

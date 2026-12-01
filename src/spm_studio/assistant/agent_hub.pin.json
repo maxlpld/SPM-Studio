@@ -5,6 +5,8 @@
   1,
   3
  ],
- "commit": "68f4800dbcab7851ef79027cd4ba1d69c79c36c7",
- "tree_sha256": "fc03a36b6f8579ecec73990136785ba2fdccc2ff6d55ca06b39090d95ab61dfa"
+ "commit": "9f9f83fd7c007a02d0f4481347b9fca4baf2822f",
+ "tree_sha256": "7317e44780324e2445ddf59b62df82d5f60c86b918a58ebdcb4890e42ef3f56f",
+ "wheel_sha256": "e2cf5dc88a6e6e91ad823a4694b251d04c25bfa04d771df9cb59a7fd46d88c6c",
+ "release": "maxlpld/Agent-Hub@v0.6.0"
 }
