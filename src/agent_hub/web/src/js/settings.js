@@ -12,12 +12,15 @@ import { guideView, diagram } from './guide.js';
 const FALLBACK_PAGES = [
   ['general', 'General', 'settings'], ['accounts', 'AI accounts', 'key'], ['agents', 'Agents', 'ai'],
   ['routing', 'Routing & usage', 'compare'], ['permissions', 'Permissions', 'shield'], ['mode', 'Mode & server', 'server'],
-  ['skills', 'Skills', 'skill'], ['organizer', 'Calendar, To-do, Email', 'calendar'], ['voice', 'Voice', 'mic'],
+  ['skills', 'Skills', 'skill'], ['calendar', 'Calendar', 'calendar'], ['todo', 'To-do', 'todo'], ['email', 'Email', 'mail'],
+  ['voice', 'Voice', 'mic'],
   ['updates', 'Updates', 'download'], ['about', 'About', 'info'],
 ].map(([key, title, ic]) => ({ key, title, icon: ic, intro: '' }));
 // 0.4 page names → 0.5 pages
 const OLD = { models: 'accounts', usage: 'routing', devices: 'mode', notifications: 'general', profile: 'general',
-  worktrees: 'agents' };
+  worktrees: 'agents', organizer: 'calendar', mail: 'email' };
+const SERVER_SUMMARY = ['Your server runs the agents, so they keep working when your PC is off.',
+  'Your phone and PC reach it through Tailscale, a private network.', 'Nothing is open to the internet.'];
 // each page: [section title ('' = none), builder]
 const SECTIONS = {
   general: [['Interface', 'page_general'], ['Start', 'sec_start'], ['Notifications', 'page_notifications'],
@@ -26,9 +29,11 @@ const SECTIONS = {
   agents: [['', 'sec_agents'], ['', 'sec_worktrees_advanced']],
   routing: [['Profiles and limits', 'page_routing'], ['Usage rings', 'sec_rings'], ['Observed usage', 'page_usage']],
   permissions: [['', 'page_permissions']],
-  mode: [['', 'page_mode'], ['Paired devices', 'page_devices']],
+  mode: [['', 'page_mode'], ['Server guide', 'sec_guide'], ['Devices', 'page_devices']],
   skills: [['', 'page_skills']],
-  organizer: [['', 'page_organizer']],
+  calendar: [['', 'page_calendar']],
+  todo: [['', 'page_todo']],
+  email: [['', 'page_email']],
   voice: [['', 'page_voice']],
   updates: [['', 'page_updates']],
   about: [['', 'page_about']],
@@ -139,32 +144,31 @@ export class SettingsView {
     try { theme = localStorage.getItem('agent-hub-theme') || ''; } catch {}
     p.append(
       h('div', { class: 'section' },
-        field('Interface', select([['native', 'Native (Qt widgets)'], ['web', 'Web (this one)']], c.interface,
-          (v) => this.save({ interface: v })), 'Used by the Agent Hub app and the host app the next time they start.'),
-        bridge() ? null : field('Theme on this device', select([['', 'Same as the system'], ['light', 'Light'], ['dark', 'Dark']], theme, (v) => {
+        field('Interface', select([['native', 'Native window'], ['web', 'Web pages (this one)']], c.interface,
+          (v) => this.save({ interface: v })), 'Applies the next time Agent Hub starts.'),
+        bridge() ? null : field('Theme', select([['', 'Same as the system'], ['light', 'Light'], ['dark', 'Dark']], theme, (v) => {
           try { v ? localStorage.setItem('agent-hub-theme', v) : localStorage.removeItem('agent-hub-theme'); } catch {}
           if (v) document.documentElement.dataset.theme = v; else delete document.documentElement.dataset.theme;
         })),
-        toggle('Enter sends the message', c.send_with_enter !== false, (v) => this.save({ send_with_enter: v }), 'Otherwise Ctrl+Enter.'),
-        toggle('Sort new chats into projects', c.auto_sort !== 'off', (v) => this.save({ auto_sort: v ? 'ask' : 'off' }),
-          'The assistant may suggest a project; you confirm (unless set to automatic in Permissions).'),
+        toggle('Enter sends', c.send_with_enter !== false, (v) => this.save({ send_with_enter: v }), 'Shift+Enter adds a line. When off, Ctrl+Enter sends.'),
+        toggle('Sort new chats', c.auto_sort !== 'off', (v) => this.save({ auto_sort: v ? 'ask' : 'off' }),
+          'Suggest a project for a new chat that clearly fits one.'),
         h('div', { class: 'row' }, button('Keyboard shortcuts (F1)', { icon: 'keyboard', onclick: () => import('./keys.js').then((k) => k.shortcutsHelp()) }))));
   }
 
   async sec_start(p) {
     const c = this.conf;
     p.append(h('div', { class: 'section' },
-      toggle('Keep the engine running in the background', !!c.keep_running, (v) => this.save({ keep_running: v }),
-        'Agents keep working after the window closes.'),
+      toggle('Run in background', !!c.keep_running, (v) => this.save({ keep_running: v }),
+        'Chats keep running after you close the window.'),
       h('div', { class: 'field' }, h('span', {}, 'Start with the system'), await this.serviceRow(),
-        h('small', {}, 'A background service of your user (systemd, launchd or a log-on task), on 127.0.0.1 only.')),
-      h('div', { class: 'row' }, button('Run the first-run setup again', { icon: 'sparkle', onclick: async () => {
+        h('small', {}, 'Starts the engine when you log in.')),
+      h('div', { class: 'row' }, button('Run first-run setup again', { icon: 'sparkle', onclick: async () => {
         await this.save({ first_run_done: false }); location.reload(); } }))));
   }
 
   sec_backup(p) {
-    p.append(h('div', { class: 'section' }, h('p', { class: 'muted' }, 'Export chats, projects, settings, skills, calendar and to-do — without ' +
-      'any password, key or token — to move them to another computer or a server.'),
+    p.append(h('div', { class: 'section' }, h('p', { class: 'muted' }, 'Move your chats and settings to another computer, without secrets.'),
     h('div', { class: 'row' }, button('Export setup (.zip)', { icon: 'export', onclick: () => this.exportSetup() }),
       this.state.device && this.state.device.kind === 'local' ? button('Import a setup…', { icon: 'import', onclick: () => this.importSetup() }) : null)));
   }
@@ -177,11 +181,10 @@ export class SettingsView {
       installed && !signed ? h('code', { class: 'small-text' }, cmd) : null);
     const acc = a.accounts || {};
     p.append(h('div', { class: 'section' },
-      h('p', { class: 'muted small-text' }, 'A website subscription (claude.ai, chatgpt.com) is used through its official agent: Claude Code ' +
-        'for Claude, Codex for ChatGPT. Signing in happens in that tool, on the computer where the engine runs.'),
+      h('p', { class: 'muted small-text' }, 'A claude.ai or chatgpt.com subscription works through its agent: Claude Code or Codex.'),
       row('Claude subscription', a.lines[0] || '', (acc.claude || {}).signed_in, (acc.claude || {}).installed, 'claude auth login'),
       row('ChatGPT subscription (Codex)', a.lines[1] || '', (acc.codex || {}).signed_in, (acc.codex || {}).installed, 'codex login'),
-      h('div', { class: 'row' }, button('Refresh accounts and usage', { icon: 'refresh', onclick: async () => {
+      h('div', { class: 'row' }, button('Refresh accounts', { icon: 'refresh', onclick: async () => {
         try { await api.post('/api/v1/accounts/refresh'); toast('Looked again'); this.render(); } catch (e) { toast(e.message, 'error'); }
       } }))));
   }
@@ -223,17 +226,17 @@ export class SettingsView {
 
   async sec_worktrees_advanced(p) {
     const inner = h('div', {});
-    p.append(collapsible('Advanced: worktrees for every agent', inner));
+    p.append(collapsible('Advanced: worktrees', inner));
     await this.page_worktrees(inner);
   }
 
   sec_rings(p) {
     const c = this.conf;
     p.append(h('div', { class: 'section' },
-      toggle('Usage rings in the sidebar', c.usage_rings !== false, (v) => this.save({ usage_rings: v }),
-        'One ring per cloud account (Claude, ChatGPT, API keys), as reported by the provider. Pi has none: its use counts in the account it used.'),
-      toggle('Refresh old usage values at start', c.usage_auto_refresh !== false, (v) => this.save({ usage_auto_refresh: v }),
-        'When the saved values are older than 3 hours. For Claude this sends one tiny request, which uses a tiny amount of the subscription.')));
+      toggle('Usage rings', c.usage_rings !== false, (v) => this.save({ usage_rings: v }),
+        'One ring per cloud account in the sidebar, as reported by the provider.'),
+      toggle('Refresh at start', c.usage_auto_refresh !== false, (v) => this.save({ usage_auto_refresh: v }),
+        'Update values older than 3 hours. For Claude this sends one tiny request.')));
   }
 
   async page_updates(p) {
@@ -283,8 +286,8 @@ export class SettingsView {
       hosted && hosted.note ? h('p', { class: 'warn-text small-text' }, hosted.note) : null,
       h('div', { class: 'row' }, button(hosted ? 'Check for Agent Hub updates' : 'Check now', { icon: 'refresh', onclick: check }), local || hosted ? install : null),
       back,
-      toggle('Check for updates at start', this.conf.update_check_at_start !== false, (v) => this.save({ update_check_at_start: v }),
-        'Looks at the Agent Hub releases on GitHub once when the app opens.'),
+      toggle('Check at start', this.conf.update_check_at_start !== false, (v) => this.save({ update_check_at_start: v }),
+        'Look for a new release once when the app opens.'),
       status, local || hosted ? null : h('p', { class: 'muted small-text' }, 'Installing happens on the engine computer.')), notes, hostButton);
   }
 
@@ -297,44 +300,59 @@ export class SettingsView {
 
   async page_mode(p) {
     const c = this.conf;
-    const card = (key, title, text, ic) => h('button', { class: 'mode-card' + (c.mode === key ? ' active' : ''), type: 'button',
-      'aria-pressed': String(c.mode === key), onclick: async () => { await this.save({ mode: key }); this.render(); } },
+    const stored = c.mode || '';
+    const current = stored || 'direct';
+    const choices = [['direct', 'Cloud only (no agents)', 'Chat with cloud or local models. No agents, no file tools.', 'cloud'],
+      ['local', 'This computer', 'Agents run here in the background, also when the window is closed.', 'laptop'],
+      ['remote', 'My server', 'Agents run on your own server; this app is one of its devices.', 'server']];
+    const card = ([key, title, text, ic]) => h('button', { class: 'mode-card' + (current === key ? ' active' : ''), type: 'button',
+      'aria-pressed': String(current === key), onclick: async () => { await this.save({ mode: key }); this.render(); } },
     icon(ic), h('h4', {}, title), h('p', {}, text));
-    p.append(h('h2', {}, 'Mode & server'),
-      h('p', { class: 'muted' }, 'Modes 2 and 3 are the same Agent Hub; only the place where the engine runs differs.'),
-      h('div', { class: 'modes' },
-        card('direct', '1 · Direct', 'Chat with a cloud API or a local model. Simple; no agent tools.', 'chat'),
-        card('local', '2 · Local agent', 'Pi, Claude Code and Codex on this computer, with approvals, skills and worktrees.', 'laptop'),
-        card('remote', '3 · Remote agent', 'The same, running on your home server or VPS; this app is only a window to it.', 'server')),
-      await diagram('modes'));
-    // ---- this engine as a server
+    p.append(h('div', { class: 'modes' }, choices.map(card)));
+    // the server address with its test beside it; Connect when this window can switch engines
+    const url = h('input', { type: 'url', value: c.remote_url || '', placeholder: 'https://your-server.tailnet.ts.net', 'aria-label': 'Server address' });
+    const out = h('div', { role: 'status' });
+    const test = async () => {
+      put(out, h('p', { class: 'muted' }, 'Testing…'));
+      const rows = await testConnection(url.value);
+      put(out, rows.map((r) => h('div', { class: 'check-row ' + (r.ok ? 'ok' : 'bad') }, icon(r.ok ? 'check' : 'warning'),
+        h('div', {}, h('b', {}, r.name), ' — ', r.text, r.fix ? h('div', { class: 'small-text muted' }, r.fix) : null))));
+    };
+    p.append(h('div', { class: 'field' }, h('span', {}, 'Server address'),
+      h('div', { class: 'row address-row' }, url, button('Test connection', { icon: 'refresh', onclick: test }),
+        bridge() ? button('Connect', { kind: 'primary', icon: 'link', onclick: async () => {
+          await this.save({ remote_url: url.value, mode: 'remote' });
+          const ok = await call('connectTo', url.value);
+          if (!ok) toast('Type the pairing code from the server in the window that opens.');
+        } }) : null,
+        bridge() && c.remote_url ? button('Use this computer again', { onclick: async () => { await this.save({ remote_url: '' }); call('connectTo', ''); } }) : null),
+      h('small', {}, 'The https address of your server on Tailscale.')), out);
+    // technical options: collapsed
     const hosts = h('input', { type: 'text', value: (c.serve_hosts || []).join(', '), placeholder: 'myserver.tail1234.ts.net' });
-    p.append(h('h3', {}, 'This engine'),
-      h('div', { class: 'section' },
-        h('p', {}, `Answering on ${location.host || 'this computer'} · version ${this.state.hello ? this.state.hello.version : ''}.`),
-        field('Tailscale names allowed', hosts, 'The address of this machine on your tailnet (shown by "tailscale status"). Only these names and this computer are accepted.'),
-        button('Save names', { onclick: () => this.save({ serve_hosts: hosts.value.split(',').map((s) => s.trim()).filter(Boolean) }) }),
-        h('h3', {}, 'Keep running after I close the window'),
-        h('p', { class: 'muted small-text' }, 'A background service of your user (systemd on Linux, launchd on macOS, a log-on task on Windows), on 127.0.0.1 only.'),
-        await this.serviceRow(),
-        h('h3', {}, 'Network'),
-        h('p', { class: 'muted small-text' }, 'The engine listens on 127.0.0.1 only. Phones and other computers reach it through Tailscale Serve ' +
-          '(private to your tailnet). Tailscale Funnel is never used.'),
-        toggle('Listen on every network interface (not recommended)', !!c.listen_everywhere, async (v) => {
-          if (v) {
-            const ok = await confirmDialog('Expose the engine to the network?', 'Every device on your local network (and the internet, if a port is ' +
-              'forwarded) could then reach the engine. Paired-device tokens still protect it, but Tailscale Serve is safer. Continue?', 'I understand', 'danger solid');
-            if (!ok) { this.render(); return; }
-            await this.save({ listen_everywhere: true, listen_everywhere_acknowledged: true });
-          } else await this.save({ listen_everywhere: false, listen_everywhere_acknowledged: false });
-        }, 'Takes effect when the engine starts next time.')));
-    // ---- connecting this app to a server (mode 3)
-    if (bridge() || c.mode === 'remote') p.append(await this.connectSection());
-    p.append(h('h3', {}, 'Server guide'), await guideView(), h('h3', {}, 'Move my local setup to a server'),
-      h('div', { class: 'section' }, h('p', { class: 'muted' }, 'Exports chats, projects, settings, skills, calendar and to-do — without ' +
-        'any password, key or token, and without this machine\'s devices or addresses. On the server you sign into Claude, Codex and Pi again.'),
-      h('div', { class: 'row' }, button('Export setup (.zip)', { icon: 'export', onclick: () => this.exportSetup() }),
-        this.state.device && this.state.device.kind === 'local' ? button('Import a setup…', { icon: 'import', onclick: () => this.importSetup() }) : null)));
+    const port = h('input', { type: 'number', min: 1, max: 65535, value: c.server_port || 8765, style: { width: '120px' } });
+    p.append(collapsible('Advanced',
+      h('p', { class: 'muted small-text' }, `This engine answers on ${location.host || 'this computer'} · version ${this.state.hello ? this.state.hello.version : ''}.`),
+      field('Tailscale names', hosts, "This server's Tailscale names; other names are refused."),
+      field('Port', port, 'The engine listens on 127.0.0.1 at this port. Default 8765.'),
+      h('div', { class: 'row' }, button('Save', { onclick: () => this.save({ serve_hosts: hosts.value.split(',').map((x) => x.trim()).filter(Boolean),
+        server_port: Math.max(1, Math.min(65535, Number(port.value) || 8765)) }) })),
+      toggle('Listen on all networks', !!c.listen_everywhere, async (v) => {
+        if (v) {
+          const ok = await confirmDialog('Open the engine to your network?', 'Every device on your network could then reach the engine. ' +
+            'Paired-device tokens still protect it, but Tailscale Serve is safer. Continue?', 'I understand', 'danger solid');
+          if (!ok) { this.render(); return; }
+          await this.save({ listen_everywhere: true, listen_everywhere_acknowledged: true });
+        } else await this.save({ listen_everywhere: false, listen_everywhere_acknowledged: false });
+      }, 'Only after the warning. Tailscale Serve is the safe way.'),
+      h('div', { class: 'row' }, button('Move my setup to a server (.zip)', { icon: 'export', onclick: () => this.exportSetup() }))));
+    if (stored === '') p.append(h('p', { class: 'muted small-text' }, 'Not chosen yet: Agent Hub works as Cloud only until you pick.'));
+  }
+
+  async sec_guide(p) {
+    p.append(await diagram('overview'),
+      ...SERVER_SUMMARY.map((x) => h('p', {}, x)),
+      h('p', {}, h('a', { href: '#', onclick: async (e) => { e.preventDefault(); dialog('Server guide', await guideView(), [{ label: 'Close' }]); } },
+        'Read the full guide')));
   }
 
   async serviceRow() {
@@ -345,28 +363,6 @@ export class SettingsView {
       local ? button(st.installed ? 'Remove the service' : 'Install the service', { onclick: async () => {
         try { await api.post('/api/v1/service', { enable: !st.installed }); this.render(); } catch (e) { toast(e.message, 'error'); }
       } }) : h('span', { class: 'muted small-text' }, 'Change it on the engine computer.'));
-  }
-
-  async connectSection() {
-    const url = h('input', { type: 'url', value: this.conf.remote_url || '', placeholder: 'https://myserver.tail1234.ts.net' });
-    const out = h('div', {});
-    const test = async () => {
-      put(out, h('p', { class: 'muted' }, 'Testing…'));
-      const rows = await testConnection(url.value);
-      put(out, rows.map((r) => h('div', { class: 'check-row ' + (r.ok ? 'ok' : 'bad') }, icon(r.ok ? 'check' : 'warning'),
-        h('div', {}, h('b', {}, r.name), ' — ', r.text, r.fix ? h('div', { class: 'small-text muted' }, r.fix) : null))));
-    };
-    return h('div', {}, h('h3', {}, 'Connect to an Agent Hub server'), h('div', { class: 'section' },
-      h('p', { class: 'muted small-text' }, 'Mode 3: this app shows the server\'s chats. Pair it once with a code from the server.'),
-      field('Server address', url),
-      h('div', { class: 'row' }, button('Test connection', { icon: 'refresh', onclick: test }),
-        bridge() ? button('Connect', { kind: 'primary', icon: 'link', onclick: async () => {
-          await this.save({ remote_url: url.value, mode: 'remote' });
-          const ok = await call('connectTo', url.value);
-          if (!ok) toast('Use the pairing code from the server in the window that opens.');
-        } }) : null,
-        bridge() && this.conf.remote_url ? button('Use this computer again', { onclick: async () => { await this.save({ remote_url: '' }); call('connectTo', ''); } }) : null),
-      out));
   }
 
   async exportSetup() {
@@ -391,8 +387,7 @@ export class SettingsView {
     const [b, prov] = await Promise.all([api.get('/api/v1/backends'), api.get('/api/v1/providers')]);
     this.state.backends = b.backends;
     p.append(h('h2', {}, 'Models & accounts'),
-      h('p', { class: 'muted' }, 'Claude Code, Codex and Pi use their own sign-in on the computer where the engine runs ' +
-        '(run "claude", "codex login" or "pi" there once). API keys are stored in the system keyring, or the encrypted file on a server.'),
+      h('p', { class: 'muted' }, 'API keys stay in the system keyring, or in the encrypted file on a server.'),
       h('div', { class: 'section' }, h('div', { class: 'row' }, h('h3', { style: { flex: 1 } }, 'Available now'),
         button('Detect again', { icon: 'refresh', kind: 'small', onclick: async () => { await api.post('/api/v1/backends/refresh'); this.render(); } })),
       b.backends.length ? b.backends.map((x) => h('div', { class: 'list-row' }, icon(x.tools ? 'ai' : x.group === 'local' ? 'laptop' : 'cloud'),
@@ -402,18 +397,18 @@ export class SettingsView {
     const model = h('input', { type: 'text', placeholder: 'model name, e.g. gpt-4.1-mini or llama3.2' });
     const base = h('input', { type: 'url', placeholder: 'only for custom / local endpoints' });
     const key = h('input', { type: 'password', placeholder: 'API key (not needed for local models)', autocomplete: 'off' });
-    p.append(h('h3', {}, 'Direct connections'), h('div', { class: 'section' },
+    p.append(h('h3', {}, 'API keys and local models'), h('div', { class: 'section' },
       prov.connections.map((c) => h('div', { class: 'list-row' }, h('div', { class: 'grow' }, `${c.label || c.provider} · ${c.model}`,
         h('small', {}, `${c.provider}${c.base ? ' · ' + c.base : ''}${c.has_key ? ' · key stored' : ''}`)),
       button('Remove', { icon: 'trash', iconOnly: true, kind: 'ghost', onclick: async () => {
-        if (await confirmDialog('Remove connection', `Remove ${c.label || c.provider}?`, 'Remove', 'danger solid')) {
+        if (await confirmDialog('Remove account', `Remove ${c.label || c.provider}?`, 'Remove', 'danger solid')) {
           await api.del('/api/v1/providers/' + c.id); this.render();
         }
       } }))),
       h('div', { class: 'row' }, h('div', { style: { flex: 1, minWidth: '160px' } }, field('Provider', providerSel)),
         h('div', { style: { flex: 1, minWidth: '160px' } }, field('Model', model))),
       field('Address', base), field('API key', key),
-      button('Add connection', { kind: 'primary', icon: 'plus', onclick: async () => {
+      button('Add account', { kind: 'primary', icon: 'plus', onclick: async () => {
         try {
           await api.post('/api/v1/providers', { provider: providerSel.value, model: model.value, base: base.value, api_key: key.value });
           key.value = '';
@@ -426,21 +421,21 @@ export class SettingsView {
     const c = this.conf;
     p.append(h('h2', {}, 'Routing'),
       h('div', { class: 'section' },
-        field('Profile', select([['eco', 'Eco — cheapest that works'], ['balanced', 'Balanced'], ['performance', 'Performance'],
-          ['local', 'Local only (never the cloud)'], ['manual', 'Manual (always the chosen model)']], c.routing_profile, (v) => this.save({ routing_profile: v }))),
-        field('New chats use', select([['auto', 'Auto (by task and free capacity)']].concat((this.state.backends || []).map((x) => [x.key, x.label])),
+        field('Routing profile', select([['eco', 'Eco: local or low-cost first'], ['balanced', 'Balanced: by task size'], ['performance', 'Performance: strong models first'],
+          ['local', 'Local only: never the cloud'], ['manual', 'Manual: only the model you pick']], c.routing_profile, (v) => this.save({ routing_profile: v }))),
+        field('New chats use', select([['auto', 'Auto: by task and free capacity']].concat((this.state.backends || []).map((x) => [x.key, x.label])),
           c.default_backend, (v) => this.save({ default_backend: v }))),
-        field('When the chosen model is busy', select([['ask', 'Ask me'], ['auto', 'Choose another automatically'], ['queue', 'Wait in the queue']],
+        field('Busy model', select([['ask', 'Ask me which model to use'], ['auto', 'Switch to a free model'], ['queue', 'Wait until it is free']],
           c.when_busy, (v) => this.save({ when_busy: v }))),
-        toggle('Prefer a local model for small requests', c.local_for_small, (v) => this.save({ local_for_small: v })),
-        h('h3', {}, 'Parallel requests per account'),
+        toggle('Local for short questions', c.local_for_small, (v) => this.save({ local_for_small: v }), 'Use a local model for short questions when one is installed. Saves tokens.'),
+        h('h3', {}, 'Requests at once, per account'),
         Object.entries(c.limits || {}).map(([g, n]) => h('div', { class: 'list-row' }, h('div', { class: 'grow' },
           { anthropic: 'Claude subscription', openai: 'ChatGPT subscription', pi: 'Pi accounts', local: 'This computer', api: 'API keys' }[g] || g),
         h('input', { type: 'number', min: 1, max: 8, value: n, style: { width: '80px' }, 'aria-label': 'Parallel requests',
           onchange: (e) => this.save({ limits: { ...c.limits, [g]: Number(e.target.value) } }) })))),
       h('h3', {}, 'Brainstorming'), h('div', { class: 'section' },
-        toggle('Allow bounded read-only research', c.brainstorm_research, (v) => this.save({ brainstorm_research: v })),
-        field('Token budget per brainstorming', h('input', { type: 'number', min: 0, step: 1000, value: c.brainstorm_budget_tokens,
+        toggle('Web research (read-only)', c.brainstorm_research, (v) => this.save({ brainstorm_research: v })),
+        field('Token budget (0 = no limit)', h('input', { type: 'number', min: 0, step: 1000, value: c.brainstorm_budget_tokens,
           onchange: (e) => this.save({ brainstorm_budget_tokens: Number(e.target.value) }) }))));
   }
 
@@ -449,15 +444,15 @@ export class SettingsView {
     const folders = h('textarea', { rows: 3 }, (c.extra_folders || []).join('\n'));
     p.append(h('h2', {}, 'Permissions'),
       h('div', { class: 'section' },
-        field('Agents may change files without asking in', select([['app', 'The project folders and the app folders'],
-          ['folders', 'Also the folders below'], ['everywhere', 'Everywhere in my home folder']], c.access_mode, (v) => this.save({ access_mode: v }))),
-        field('Extra folders (one per line, on the engine computer)', folders),
+        field('Where agents edit freely', select([['app', 'App folders only'],
+          ['folders', 'App folders and the folders below'], ['everywhere', 'Anywhere in my home folder']], c.access_mode, (v) => this.save({ access_mode: v }))),
+        field('Extra folders (one per line)', folders),
         button('Save folders', { onclick: () => this.save({ extra_folders: folders.value.split('\n').map((s) => s.trim()).filter(Boolean) }) }),
         toggle('Full access', c.full_access, async (v) => {
-          if (v && !await confirmDialog('Turn on full access?', 'Agents then run commands and change files without asking. Anything that ' +
-            'sends something away (e-mail, git push, uploads, posting) still always asks.', 'Turn on', 'danger solid')) { this.render(); return; }
+          if (v && !await confirmDialog('Turn on Full access?', 'Agents will run commands and change files without approval. ' +
+            'Sending anything still asks.', 'Turn on', 'danger solid')) { this.render(); return; }
           await this.save({ full_access: v });
-        }, 'Sending e-mail and other outbound actions always ask, whatever this setting.')),
+        }, 'Agents run file and shell tools without approval. Sending anything still asks.')),
       h('h3', {}, '“Always allow” answers'), h('div', { class: 'section' },
         (c.always_rules || []).length ? c.always_rules.map((r, i) => h('div', { class: 'list-row' }, h('div', { class: 'grow' },
           r.tool + (r.prefix ? ': ' + r.prefix : r.path ? ': ' + r.path : '')),
@@ -496,8 +491,7 @@ export class SettingsView {
       if (files.length) prepare({ files });
     } });
     folder.setAttribute('webkitdirectory', '');
-    const drop = h('div', { class: 'section skill-add' }, field('Add a skill', src, 'Paste what the skills website gives you: a GitHub address, owner/repo, an install ' +
-        'command such as "npx skills add …" (read, never run), or the text of a SKILL.md. You see what it contains before anything is installed.'),
+    const drop = h('div', { class: 'section skill-add' }, field('Add a skill', src, 'A GitHub link, owner/repo, an install command (read, never run) or a SKILL.md. You see it before it installs.'),
       h('div', { class: 'row' }, button('Preview', { kind: 'primary', icon: 'search', onclick: () => prepare({ input: src.value }) }),
         button('Import file', { icon: 'import', onclick: () => upload.click() }), upload,
         button('Import folder', { icon: 'folder', onclick: () => folder.click() }), folder,
@@ -533,7 +527,7 @@ export class SettingsView {
         (s.mcp_servers || []).length ? s.mcp_servers.map((m, i) => h('div', { class: 'list-row' }, icon('plug'), h('div', { class: 'grow' }, m.name,
           h('small', {}, `${m.runtime || ''} · ${m.source} ${m.commit ? '· ' + m.commit.slice(0, 10) : ''}`)),
         toggle('', m.enabled, (v) => this.save({ mcp_servers: s.mcp_servers.map((x, j) => (j === i ? { ...x, enabled: v } : x)) }))))
-          : h('p', { class: 'muted' }, 'None.')));
+          : h('p', { class: 'muted' }, 'None yet. Tool servers come from a preview card and stay off until you turn them on.')));
   }
 
   async page_worktrees(p) {
@@ -542,11 +536,9 @@ export class SettingsView {
     const root = h('input', { type: 'text', value: c.worktrees_root || '', placeholder: '~/github/.worktrees' });
     const ci = h('input', { type: 'text', value: c.ci_command || '', placeholder: '~/github/tools/local-ci when present' });
     p.append(h('h2', {}, 'Worktrees'),
-      h('p', { class: 'muted' }, 'Each chat that works in a git repository gets its own worktree and branch (agent/<chat>), so several agents ' +
-        'work at the same time without touching each other\'s files. "Review changes" in the chat shows the diff and the CI result; Merge ' +
-        'is possible only when CI is green on that exact commit.'),
-      h('div', { class: 'section' }, toggle('One worktree per chat in a repository', c.worktrees !== false, (v) => this.save({ worktrees: v })),
-        field('Worktrees folder', root), field('CI command (runs in the worktree)', ci),
+      h('div', { class: 'section' }, toggle('Worktree per chat', c.worktrees !== false, (v) => this.save({ worktrees: v }),
+        'A chat working in a repository gets its own branch and folder, merged after CI.'),
+        field('Worktrees folder', root), field('CI command', ci),
         button('Save', { onclick: () => this.save({ worktrees_root: root.value.trim(), ci_command: ci.value.trim() }) })),
       h('h3', {}, 'Worktrees'), h('div', { class: 'section' }, w.worktrees.length ? w.worktrees.map((x) => h('div', { class: 'list-row' },
         icon('branch'), h('div', { class: 'grow' }, `${x.title} · ${x.branch}`, h('small', {}, `${x.state}${x.path ? ' · ' + x.path : ''}`)),
@@ -559,20 +551,20 @@ export class SettingsView {
     const local = this.state.device && this.state.device.kind === 'local';
     const pairBox = h('div', {});
     p.append(h('h2', {}, 'Devices'),
-      h('p', { class: 'muted' }, 'Every phone, browser or computer must be paired once. It then holds a long random token; the engine keeps only its hash. Revoke a device to cut it off at once.'),
+      h('p', { class: 'muted' }, 'Pair a phone or PC once; revoke it to cut it off at once.'),
       h('div', { class: 'section' }, d.devices.map((x) => h('div', { class: 'list-row' }, icon(x.kind === 'local' ? 'laptop' : /phone|iphone|android/i.test(x.name) ? 'phone' : 'devices'),
         h('div', { class: 'grow' }, x.name + (this.state.device && x.id === this.state.device.id ? ' (this device)' : ''),
           h('small', {}, `paired ${new Date(x.created * 1000).toLocaleDateString()} · last seen ${x.last_seen ? new Date(x.last_seen * 1000).toLocaleString() : 'never'}`)),
         local && x.kind !== 'local' ? button('Revoke', { kind: 'danger small', onclick: async () => {
           if (await confirmDialog('Revoke device', `Revoke ${x.name}? It must be paired again to connect.`, 'Revoke', 'danger solid')) { await api.del('/api/v1/devices/' + x.id); this.render(); }
         } }) : null))),
-      local ? h('div', {}, button('Pair a new device', { kind: 'primary', icon: 'qr', onclick: async () => {
+      local ? h('div', {}, button('Pair a device', { kind: 'primary', icon: 'qr', onclick: async () => {
         const r = await api.post('/api/v1/devices/pairing', { base: this.conf.serve_hosts && this.conf.serve_hosts[0] ? 'https://' + this.conf.serve_hosts[0] : '' });
         put(pairBox, h('div', { class: 'section' }, h('div', { class: 'row', style: { alignItems: 'flex-start' } },
           r.qr ? h('div', { class: 'qr', html: r.qr, 'aria-label': 'Pairing QR code' }) : null,
           h('div', {}, h('p', {}, 'Scan with the phone camera, or open the address and type the code:'),
             h('div', { class: 'code-big' }, r.code), h('p', { class: 'small-text muted' }, r.link),
-            h('p', { class: 'small-text muted' }, 'Valid for 5 minutes, once. On the iPhone, then use Share › Add to Home Screen.')))));
+            h('p', { class: 'small-text muted' }, 'Valid once, for five minutes. On the iPhone, then Share › Add to Home Screen.')))));
       } }), pairBox) : h('p', { class: 'muted' }, 'New devices are paired from the engine computer.'));
   }
 
@@ -588,10 +580,11 @@ export class SettingsView {
             this.render();
           } }), st.subscribed ? button('Send a test', { onclick: () => api.post('/api/v1/push/test').then((r) => toast(r.accepted ? 'Sent' : 'The push service did not accept it')) }) : null) : null),
       h('div', { class: 'section' }, h('h3', {}, 'What is sent'),
-        toggle('Approval cards', c.push_approval, (v) => this.save({ push_approval: v })),
-        toggle('Finished runs', c.push_run_finished, (v) => this.save({ push_run_finished: v })),
-        toggle('Calendar reminders and to-do deadlines', c.push_reminder, (v) => this.save({ push_reminder: v })),
-        h('p', { class: 'muted small-text' }, 'The notification text is encrypted for your device; the push service of your browser cannot read it.')));
+        toggle('Approvals waiting', c.push_approval, (v) => this.save({ push_approval: v }), 'Notify you when an agent waits for your approval.'),
+        toggle('Replies ready', c.push_run_finished, (v) => this.save({ push_run_finished: v }), 'Notify you when a reply is finished.'),
+        toggle('Reminders', c.push_reminder, (v) => this.save({ push_reminder: v }), 'Calendar reminders and to-do deadlines.'),
+        toggle('Meetings', c.push_meeting !== false, (v) => this.save({ push_meeting: v }), 'Phone notification before a meeting, with Join.'),
+        h('p', { class: 'muted small-text' }, 'Encrypted for your device; the push service cannot read it.')));
   }
 
   async page_voice(p) {
@@ -599,34 +592,62 @@ export class SettingsView {
     let st = {};
     try { st = await api.get('/api/v1/voice/status'); } catch {}
     p.append(h('h2', {}, 'Voice'),
-      h('p', { class: 'muted' }, 'Hold F11 (or Ctrl+Space, or the microphone button). In a browser the microphone of this device records; the ' +
-        'engine transcribes. On the iPhone this needs the HTTPS address (Tailscale Serve).'),
+      h('p', { class: 'muted' }, 'Hold F11 or press the microphone; the text is inserted, never sent.'),
       h('div', { class: 'section' },
-        field('Recognition', select([['vosk', 'Offline on the engine (Vosk)'], ['cloud', 'Cloud transcription (OpenAI-compatible)']], c.voice_backend, (v) => this.save({ voice_backend: v }))),
+        field('Transcription', select([['vosk', 'Offline (Vosk): audio stays on the engine'], ['cloud', 'Cloud: one of your accounts']], c.voice_backend, (v) => this.save({ voice_backend: v }))),
         field('Language', select([['en', 'English'], ['fr', 'Français'], ['de', 'Deutsch']], c.voice_language, (v) => this.save({ voice_language: v }))),
-        toggle('I agree that recordings are sent to the cloud service', c.voice_cloud_consent, (v) => this.save({ voice_cloud_consent: v })),
-        h('p', { class: 'muted small-text' }, `Offline engine: ${st.vosk ? 'installed' : 'not installed'} · model ${st.model ? 'present' : 'missing'} (install in the desktop app's voice settings).`)));
+        toggle('Allow cloud audio', c.voice_cloud_consent, (v) => this.save({ voice_cloud_consent: v }), 'Recordings are sent to that account for transcription.'),
+        h('p', { class: 'muted small-text' }, `Vosk: ${st.vosk ? 'installed' : 'not installed'} · language model ${st.model ? 'present' : 'missing'}.`)));
   }
 
-  page_organizer(p) {
+  page_calendar(p) {
     const c = this.conf;
-    p.append(h('h2', {}, 'Calendar · to-do · e-mail'),
-      h('div', { class: 'section' }, h('h3', {}, 'The assistant'),
-        toggle('May use the calendar and the to-do list', c.assistant_organizer, (v) => this.save({ assistant_organizer: v })),
-        toggle('May read e-mail (sending always needs your click)', c.assistant_mail, (v) => this.save({ assistant_mail: v })),
-        toggle('May suggest reminders on its own', c.assistant_reminders, (v) => this.save({ assistant_reminders: v })),
-        toggle('Administrative e-mails become a to-do with a form card', c.admin_mail_detection, (v) => this.save({ admin_mail_detection: v }))),
-      h('div', { class: 'section' }, h('h3', {}, 'Calendar'),
+    const sec = (title, ...kids) => h('div', { class: 'section' }, h('h3', {}, title), ...kids);
+    const m = c.meeting_reminder_minutes ?? 5;
+    p.append(
+      sec('Display',
         field('Week starts on', select([['0', 'Monday'], ['6', 'Sunday']], String(c.calendar_week_start), (v) => this.save({ calendar_week_start: Number(v) }))),
-        field('Default view', select([['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ['schedule', 'Schedule']], c.calendar_default_view, (v) => this.save({ calendar_default_view: v }))),
-        field('Default reminder (minutes before, -1 = none)', h('input', { type: 'number', value: c.calendar_default_reminder, onchange: (e) => this.save({ calendar_default_reminder: Number(e.target.value) }) })),
-        toggle('Notifications for reminders', c.calendar_notifications, (v) => this.save({ calendar_notifications: v })),
-        toggle('To-dos with a deadline appear in the calendar', c.todo_on_calendar, (v) => this.save({ todo_on_calendar: v }))),
-      h('div', { class: 'section' }, h('h3', {}, 'E-mail accounts'),
-        h('p', { class: 'muted small-text' }, 'Accounts (IMAP / SMTP with an app password, Gmail and Microsoft 365 with your own OAuth client) are set up in the ' +
-          'desktop app\'s settings, where the password goes straight to the keyring. They then work from every device.'),
-        toggle('Check for new mail in the background', c.mail_poll, (v) => this.save({ mail_poll: v }))));
+        field('Opens in', select([['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ['schedule', 'Schedule']], c.calendar_default_view, (v) => this.save({ calendar_default_view: v })))),
+      sec('Reminders',
+        field('Default notification', select([['-1', 'None'], ['0', 'At the start'], ['5', '5 min before'], ['10', '10 min before'], ['30', '30 min before'],
+          ['60', '1 h before'], ['1440', '1 day before'], ...([-1, 0, 5, 10, 30, 60, 1440].includes(c.calendar_default_reminder ?? 10) ? [] : [[String(c.calendar_default_reminder), `${c.calendar_default_reminder} min before`]])],
+        String(c.calendar_default_reminder ?? 10), (v) => this.save({ calendar_default_reminder: Number(v) })), 'Added to new events; each event can change it.'),
+        toggle('Desktop notifications', c.calendar_notifications !== false, (v) => this.save({ calendar_notifications: v }), 'Show reminders while Agent Hub runs.')),
+      sec('Meeting reminders',
+        toggle('Remind me before meetings', c.meeting_reminders !== false, (v) => this.save({ meeting_reminders: v }), 'A small window with Join appears before each meeting.'),
+        field('When', select([['0', 'At the start'], ['1', '1 min before'], ['5', '5 min before'], ['10', '10 min before'], ['15', '15 min before'],
+          ['30', '30 min before'], ...([0, 1, 5, 10, 15, 30].includes(m) ? [] : [[String(m), `${m} min before`]])], String(m),
+        (v) => this.save({ meeting_reminder_minutes: Number(v) })), 'Each event can set its own time.'),
+        field('Custom (minutes before)', h('input', { type: 'number', min: 0, max: 1440, value: m,
+          onchange: (e) => this.save({ meeting_reminder_minutes: Math.max(0, Number(e.target.value) || 0) }) })),
+        toggle('Also without a link', !!c.meeting_reminder_all_events, (v) => this.save({ meeting_reminder_all_events: v }), 'Timed events without a video call get the reminder too.'),
+        toggle('Play a sound', c.meeting_reminder_sound !== false, (v) => this.save({ meeting_reminder_sound: v }))),
+      sec('Assistant',
+        toggle('Assistant uses calendar', c.assistant_organizer !== false, (v) => this.save({ assistant_organizer: v }), 'It reads your calendar and to-do list; changing your own items needs approval.'),
+        toggle('Assistant reminders', c.assistant_reminders !== false, (v) => this.save({ assistant_reminders: v }), 'The assistant may add reminders you can dismiss.'),
+        toggle('Prep and follow-up tasks', c.assistant_event_tasks !== false, (v) => this.save({ assistant_event_tasks: v }), 'The assistant may add to-dos linked to an event.')));
   }
+
+  page_todo(p) {
+    const c = this.conf;
+    p.append(h('div', { class: 'section' }, h('h3', {}, 'Tasks'),
+      toggle('Show completed tasks', c.todo_show_completed !== false, (v) => this.save({ todo_show_completed: v }), 'Done tasks stay in their list, crossed out.'),
+      toggle('Tasks on the calendar', c.todo_on_calendar !== false, (v) => this.save({ todo_on_calendar: v }), 'A task with a deadline appears in the calendar, linked both ways.')),
+    h('p', { class: 'muted small-text' }, 'Quick add understands dates, #tags, !priority and @List.'));
+  }
+
+  page_email(p) {
+    const c = this.conf;
+    p.append(h('div', { class: 'section' }, h('h3', {}, 'Accounts'),
+      h('p', { class: 'muted small-text' }, 'Add mail accounts in the desktop app, where the password goes straight to the keyring.'),
+      toggle('Check in background', c.mail_poll !== false, (v) => this.save({ mail_poll: v }), 'Look for new mail while an account is connected.')),
+    h('div', { class: 'section' }, h('h3', {}, 'Assistant'),
+      toggle('Assistant drafts mail', c.assistant_mail !== false, (v) => this.save({ assistant_mail: v }), 'Drafts wait in the outbox; nothing is sent without your click.'),
+      toggle('Spot admin e-mails', c.admin_mail_detection !== false, (v) => this.save({ admin_mail_detection: v }), 'A form or deadline in an e-mail becomes a to-do with a form card.')));
+  }
+
+  // before 0.7 one page held the calendar, the to-do list and e-mail
+  page_organizer(p) { this.page_calendar(p); this.page_todo(p); this.page_email(p); }
 
   async page_usage(p) {
     const u = await api.get('/api/v1/usage');
@@ -643,8 +664,7 @@ export class SettingsView {
 
   async page_profile(p) {
     p.append(h('h2', {}, 'Profile'),
-      h('p', { class: 'muted' }, 'Share your routing profile, skill list and project templates — opt-in. Secrets, addresses, e-mail addresses and ' +
-        'home paths are removed automatically.'),
+      h('p', { class: 'muted' }, 'Share your routing profile, skills and project templates; secrets and paths are removed.'),
       h('div', { class: 'row' }, button('Export profile', { icon: 'export', onclick: async () => {
         const prof = await api.get('/api/v1/profile');
         const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(prof, null, 1)], { type: 'application/json' })), download: 'agent-hub-profile.json' });
@@ -664,7 +684,7 @@ export class SettingsView {
     const hello = this.state.hello || {};
     p.append(h('h2', {}, 'About'), h('div', { class: 'section' },
       h('p', {}, `Agent Hub ${hello.version || ''} · API v${hello.api || 1} · host contract ${(hello.contract || []).join('.')}`),
-      h('p', { class: 'muted' }, 'MIT licence. Your data stays in your data folder on the engine computer; secrets in the keyring.'),
+      h('p', { class: 'muted' }, 'MIT licence. Your data stays in the data folder of the engine; secrets in the keyring.'),
       h('p', {}, h('a', { href: 'https://github.com/maxlpld/Agent-Hub', target: '_blank', rel: 'noopener noreferrer' }, 'Project page')),
       button('Keyboard shortcuts (F1)', { icon: 'keyboard', onclick: () => import('./keys.js').then((k) => k.shortcutsHelp()) }),
       this.state.device && this.state.device.kind !== 'local' ? button('Forget this device', { kind: 'danger', onclick: () => {

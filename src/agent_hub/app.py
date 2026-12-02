@@ -79,9 +79,24 @@ def main(argv=None) -> int:
     QTimer.singleShot(300, lambda: maybe_run(core, window.hub))
     if core.conf.get('update_check_at_start', True) and not os.environ.get('AGENT_HUB_NO_AUTO_REFRESH'):
         check_updates_later(window.hub)
+    notifier = start_reminders(core, window)
     code = app.exec()
+    if notifier is not None:
+        notifier.stop()
     guard.release()
     return code
+
+
+def start_reminders(core, window):
+    """Calendar reminders and meeting popups of the standalone app (a host runs its own)."""
+    try:
+        from .organizer import shared
+        from .ui.organizer.notifier import Notifier
+        notifier = Notifier(shared(), lambda: core.conf, notify=None, parent=window)
+        notifier.start()
+        return notifier
+    except Exception:
+        return None
 
 
 def check_updates_later(hub):

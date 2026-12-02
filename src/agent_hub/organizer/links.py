@@ -51,7 +51,7 @@ class Organizer:
         if due is None:
             return None
         title = task['title']
-        fields = {'title': title, 'description': task.get('notes', ''), 'links': {'todo': task['id']},
+        fields = {'title': title, 'description': task.get('notes', ''), 'links': {'todo': task['id']}, 'kind': 'task',
                   'calendar': self.calendar.default_calendar('tasks')['id'], 'status': 'DONE' if task['done'] else ''}
         if isinstance(due, dt.datetime):
             minutes = int(task.get('duration_min') or 30)
@@ -136,6 +136,27 @@ class Organizer:
         self.changed('calendar')
         return ev
 
+    def create_entry(self, fields: dict, created_by: str = 'user') -> dict:
+        """What the editor's Save creates: an event, or — for the type *Task* — a to-do with that date, whose
+        calendar entry is linked to it both ways. Returns the calendar entry."""
+        fields = dict(fields)
+        if fields.get('kind') != 'task':
+            return self.create_event(fields, created_by=created_by)
+        start = parse_time(fields['start'])
+        if fields.get('all_day') or not isinstance(start, dt.datetime):
+            day = start.date() if isinstance(start, dt.datetime) else start
+            task = {'due': day.isoformat()}
+        else:
+            end = parse_time(fields['end']) if fields.get('end') else start + dt.timedelta(minutes=30)
+            minutes = int((end - start).total_seconds() // 60) if isinstance(end, dt.datetime) else 30
+            task = {'due': start.strftime('%Y-%m-%dT%H:%M'), 'duration_min': max(5, minutes)}
+        task.update(title=str(fields.get('title') or '(no title)'), notes=str(fields.get('description') or ''))
+        made = self.add_task(task, created_by=created_by)
+        entry = self.calendar.get((made.get('links') or {}).get('event', ''))
+        if entry is not None and fields.get('reminders'):
+            entry = self.calendar.update(entry['uid'], _sync=True, reminders=fields['reminders'])
+        return entry or {'uid': '', 'title': made['title'], 'kind': 'task', 'todo': made['id']}
+
     def update_event(self, uid: str, **fields) -> dict:
         ev = self.calendar.update(uid, **fields)
         self.event_changed(uid)
@@ -153,6 +174,27 @@ class Organizer:
         if ev is not None:
             self.event_deleted(ev)
             self.changed('calendar')
+        return ev
+
+    # ------------------------------------------------------------------ undo
+    def snapshot(self, uid: str) -> dict | None:
+        """Everything a delete or change of the event touches (the event, its to-do, its prep tasks)."""
+        import copy
+        ev = self.calendar.get(uid)
+        if ev is None:
+            return None
+        tid = (ev.get('links') or {}).get('todo')
+        tasks = [t for t in [self.todo.get(tid) if tid else None] if t]
+        tasks += [t for t in self.event_tasks(uid) if t not in tasks]
+        return {'event': copy.deepcopy(ev), 'tasks': copy.deepcopy(tasks)}
+
+    def restore(self, snap: dict) -> dict:
+        """Undo: put the event (and the tasks it touched) back as they were."""
+        ev = self.calendar.restore(snap['event'])
+        for t in snap.get('tasks') or []:
+            self.todo.restore(t)
+        self.changed('calendar')
+        self.changed('todo')
         return ev
 
     # ------------------------------------------------------------------ calendar → to-do

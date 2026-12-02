@@ -103,7 +103,7 @@ export class TodoView {
   }
 
   async edit(t) {
-    const title = h('input', { type: 'text', value: t.title });
+    const title = h('input', { type: 'text', value: t.title, placeholder: 'Task name', 'aria-label': 'Task name' });
     const due = h('input', { type: 'datetime-local', value: t.due ? (t.due.length <= 10 ? t.due + 'T09:00' : t.due.slice(0, 16)) : '' });
     const dateOnly = h('input', { type: 'checkbox', checked: t.due && t.due.length <= 10 });
     const prio = h('select', {}, [['0', 'None'], ['1', 'Low'], ['2', 'Medium'], ['3', 'High']].map(([v, l]) =>

@@ -75,8 +75,15 @@ class EngineLink:
         self.handle = start_embedded()
         self.dispatcher = _UiDispatcher()               # host hooks (handle_reply, assistant_state) on the GUI thread
         self.handle.engine.ui = self.dispatcher.run.emit
+        self.handle.engine.notifiers.append(self._engine_notify)
         self.url, self.token = self.handle.url, self.handle.token()
         return self
+
+    def _engine_notify(self, kind, title, text, data):
+        """Engine thread: a meeting reminder becomes the desktop popup (unless a native notifier shows them)."""
+        if kind != 'meeting' or not (data or {}).get('reminder'):
+            return
+        self.dispatcher.run.emit(lambda r=data['reminder']: show_meeting_popup(r))
 
     @property
     def engine(self):
@@ -92,6 +99,24 @@ class EngineLink:
         if self.handle is not None:
             self.handle.stop()
             self.handle = None
+
+
+def show_meeting_popup(reminder: dict):
+    from .organizer.reminders import from_json, meeting_settings
+    from .ui.organizer import notifier
+    if notifier.ACTIVE:
+        return                                       # the native notifier of this process shows them
+    from .ui.organizer.meeting import show_popup
+    try:
+        conf = __import__('agent_hub.settings', fromlist=['load']).load(current_host().data_dir())
+    except Exception:
+        conf = {}
+    r = from_json(reminder)
+
+    def snooze(rem, minutes):
+        QTimer.singleShot(int(minutes) * 60_000, lambda: show_popup(rem, meeting_settings(conf)['sound'],
+                                                                      on_snooze=snooze))
+    show_popup(r, meeting_settings(conf)['sound'], on_snooze=snooze)
 
 
 class Bridge(QObject):

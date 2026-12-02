@@ -31,7 +31,7 @@ class _Transcribe(QThread):
                 conn = next((c for c in ss.load_ai()['connections']
                              if c['id'] == self.conf.get('voice_cloud_connection')), None)
                 if conn is None:
-                    raise RuntimeError('Choose the cloud transcription connection in Settings › Voice.')
+                    raise RuntimeError('Choose the cloud account in Settings › Voice.')
                 text = speech.transcribe_cloud(self.pcm, conn.get('base') or ss.PROVIDERS[conn['provider']]['base'],
                                                ss.api_key(conn), self.conf.get('voice_language', ''))
             else:
@@ -66,7 +66,7 @@ class VoiceController(QObject):
     def backend_label(self) -> str:
         c = self.conf()
         if c.get('voice_backend') == 'cloud' and c.get('voice_cloud_consent') and c.get('routing_profile') != 'local':
-            return 'cloud transcription (your connection)'
+            return 'cloud transcription (your account)'
         return f"offline Vosk ({c.get('voice_language', 'en')})"
 
     def ready(self) -> str:

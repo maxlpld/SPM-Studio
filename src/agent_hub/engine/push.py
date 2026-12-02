@@ -128,7 +128,7 @@ class Push:
         if not endpoint.startswith('https://') or not keys.get('p256dh') or not keys.get('auth'):
             raise ValueError('not a push subscription')
         entry = {'device': device, 'endpoint': endpoint, 'keys': {'p256dh': keys['p256dh'], 'auth': keys['auth']},
-                 'kinds': list(kinds or ['approval', 'run_finished', 'reminder']), 'created': time.time()}
+                 'kinds': list(kinds or ['approval', 'run_finished', 'reminder', 'meeting']), 'created': time.time()}
         with self._lock:
             subs = [s for s in self._subs() if s['endpoint'] != endpoint]
             atomic_json(self.subs_file, {'subscriptions': subs + [entry]})
@@ -151,13 +151,14 @@ class Push:
         accepted = 0
         opener = opener or urllib.request.urlopen
         for sub in self._subs():
-            if kind not in sub.get('kinds', []):
-                continue
+            wanted = sub.get('kinds', [])
+            if kind not in wanted and not (kind == 'meeting' and 'reminder' in wanted):
+                continue                                  # older subscriptions: meetings come with reminders
             body = encrypt(payload, sub['keys']['p256dh'], sub['keys']['auth'])
             req = urllib.request.Request(sub['endpoint'], data=body, method='POST', headers={
                 'Authorization': self.vapid_header(sub['endpoint']), 'Content-Encoding': 'aes128gcm',
                 'Content-Type': 'application/octet-stream', 'TTL': '86400',
-                'Urgency': 'high' if kind == 'approval' else 'normal'})
+                'Urgency': 'high' if kind in ('approval', 'meeting') else 'normal'})
             try:
                 with opener(req, timeout=15) as resp:
                     status = getattr(resp, 'status', 201)

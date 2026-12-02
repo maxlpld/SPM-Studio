@@ -49,7 +49,7 @@ def request_chat_full(provider:str, model:str, messages:list[dict], api_key:str=
         headers={'Authorization':'Bearer '+api_key}
     else:raise ValueError('Unknown provider')
     if provider!='ollama' and not api_key:
-        raise ValueError('No API key available. Configure a key or use a Pi account connection.')
+        raise ValueError('No API key available. Add a key, or use an account signed in to Pi.')
     req=Request(dest, data=json.dumps(payload).encode(),method='POST',
                 headers={'Content-Type':'application/json',**headers})
     try:

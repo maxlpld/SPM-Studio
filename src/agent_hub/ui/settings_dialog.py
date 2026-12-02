@@ -23,8 +23,9 @@ OLD_PAGES = {'general': 'general', 'appearance': 'general', 'ai providers': 'acc
              'models & routing': 'routing', 'brainstorming': 'routing', 'voice': 'voice',
              'connections': 'agents', 'projects': 'general', 'permissions': 'permissions', 'usage': 'routing',
              'local hardware': 'general', 'desktop': 'general', 'remote': 'mode', 'updates': 'updates',
-             'diagnostics': 'about', 'calendar': 'organizer', 'to-do': 'organizer', 'e-mail': 'organizer',
-             'assistant & organizer': 'organizer'}
+             'diagnostics': 'about', 'calendar': 'calendar', 'to-do': 'todo', 'e-mail': 'email', 'mail': 'email',
+             'assistant & organizer': 'calendar', 'organizer': 'calendar', 'calendar, to-do': 'calendar'}
+LEARN = 'https://github.com/maxlpld/Agent-Hub/blob/main/docs/'
 
 
 def _hint(text):
@@ -198,10 +199,12 @@ class SettingsDialog(SectionsMixin, QDialog):
             'routing': [('Profiles and limits', self._routing), ('Brainstorming', self._brainstorm),
                         ('Usage rings', self._sec_usage)],
             'permissions': [('', self._permissions)],
-            'mode': [('Mode', self._sec_mode), ('Server guide', self._sec_guide), ('Paired devices',
-                                                                                  self._sec_devices)],
+            'mode': [('', self._sec_mode), ('Server guide', self._sec_guide),
+                     ('Devices', self._sec_devices)],
             'skills': [('', self._sec_skills)],
-            'organizer': [('', self._sec_organizer)],
+            'calendar': [('', lambda: self._sec_organizer_page('calendar'))],
+            'todo': [('', lambda: self._sec_organizer_page('todo'))],
+            'email': [('', lambda: self._sec_organizer_page('email'))],
             'voice': [('', self._voice)],
             'updates': [('', self._sec_updates)],
             'about': [('', self._sec_about), ('Diagnostics', self._diagnostics)],
@@ -294,11 +297,6 @@ class SettingsDialog(SectionsMixin, QDialog):
             key = next((v for k, v in OLD_PAGES.items() if low.startswith(k)), '')
         if key in self.page_keys:
             self.nav.setCurrentRow(self.page_keys.index(key))
-            tabs = getattr(self, 'organizer_tabs', None)
-            if key == 'organizer' and tabs is not None:
-                for i in range(tabs.count()):
-                    if low and (tabs.tabText(i).lower().startswith(low[:4]) or low.startswith(tabs.tabText(i).lower())):
-                        tabs.setCurrentIndex(i)
             return True
         return False
 
@@ -405,28 +403,25 @@ class SettingsDialog(SectionsMixin, QDialog):
         if cur not in ('light', 'dark'):
             self.theme.addItem(Path(cur).name, cur)
         self.theme.setCurrentIndex(max(0, self.theme.findData(cur)))
-        inside = (f'Inside {self.host.label} Agent Hub follows its theme live. ' if self.host.name != 'standalone'
-                  else '')
-        action_row(v, 'Theme', inside + 'Light, dark or an imported theme file for the standalone window.', self.theme)
+        action_row(v, 'Theme', 'Follows the host app\'s theme here; this one is for the Agent Hub window.'
+                   if self.host.name != 'standalone' else 'Light, dark or a theme file.', self.theme)
         files = QWidget()
         fl = QHBoxLayout(files)
         fl.setContentsMargins(0, 0, 0, 0)
         imp = QPushButton('Import…')
-        imp.setToolTip('Import a theme file (Theme Studio JSON). Themes use semantic tokens (background, '
-                       'surface, foreground, accent, muted, sidebar, input, border, selection, warning, danger, '
-                       'success, radius, font_family, font_size, and hub_* tokens); missing tokens get defaults.')
+        imp.setToolTip('Import a Theme Studio file (JSON). Missing colours get defaults.')
         imp.clicked.connect(self._import_theme)
         exp = QPushButton('Export…')
-        exp.setToolTip('Export the current theme as a JSON file.')
+        exp.setToolTip('Save the current theme as a file.')
         exp.clicked.connect(self._export_theme)
         fl.addWidget(imp)
         fl.addWidget(exp)
-        action_row(v, 'Theme files', 'Theme Studio JSON files.', files)
+        action_row(v, 'Theme files', 'Import or export a Theme Studio file.', files)
         self.scale = QSpinBox()
         self.scale.setRange(70, 200)
         self.scale.setSuffix(' %')
         self.scale.setValue(self.conf['font_scale'])
-        action_row(v, 'Text size', 'Size of the text in Agent Hub.', self.scale)
+        action_row(v, 'Text size', 'Size of all text in Agent Hub, in percent.', self.scale)
         return page
 
     def _import_theme(self):
@@ -457,9 +452,8 @@ class SettingsDialog(SectionsMixin, QDialog):
     def _providers(self):
         page = QWidget()
         v = QVBoxLayout(page)
-        v.addWidget(_hint('Anthropic, OpenAI, Gemini, Mistral, OpenRouter, DeepSeek, any OpenAI-compatible endpoint, '
-                          'LM Studio and llama.cpp. Keys go to the system keyring (never to files, logs or '
-                          'exports).'))
+        v.addWidget(_hint('Anthropic, OpenAI, Gemini, Mistral, OpenRouter, DeepSeek and more. Keys stay in the '
+                          f'system keyring. <a href="{LEARN}PROVIDERS.md">Learn more</a>'))
         self.agents_label = QLabel('')           # the agents themselves are on the Agents page
         box2 = QWidget()
         b2 = QVBoxLayout(box2)
@@ -467,8 +461,8 @@ class SettingsDialog(SectionsMixin, QDialog):
         self.conn_list = QListWidget()
         b2.addWidget(self.conn_list)
         row = QHBoxLayout()
-        for text, slot in (('Add…', self._add_connection), ('Test / refresh models', self._test_connection),
-                           ('Default model…', self._set_model), ('Remove', self._remove_connection)):
+        for text, slot in (('Add account…', self._add_connection), ('Test', self._test_connection),
+                           ('Choose model…', self._set_model), ('Remove', self._remove_connection)):
             btn = QPushButton(text)
             btn.clicked.connect(slot)
             row.addWidget(btn)
@@ -477,8 +471,7 @@ class SettingsDialog(SectionsMixin, QDialog):
         self.conn_status = _hint('')
         b2.addWidget(self.conn_status)
         v.addWidget(box2)
-        v.addWidget(_hint('API and local connections are chat-only (no file tools); the agents are on the Agents '
-                          'page. Usage limits are on Routing & usage.'))
+        v.addWidget(_hint('These accounts chat only; agents with file tools are on the Agents page.'))
         v.addStretch(1)
         self._fill_connections()
         return page
@@ -505,14 +498,14 @@ class SettingsDialog(SectionsMixin, QDialog):
     def _add_connection(self):
         names = [f"{meta['label']}" for meta in ss.PROVIDERS.values()]
         keys = list(ss.PROVIDERS)
-        choice, ok = QInputDialog.getItem(self, 'Add a connection', 'Provider', names, 0, False)
+        choice, ok = QInputDialog.getItem(self, 'Add an account', 'Service', names, 0, False)
         if not ok:
             return
         provider = keys[names.index(choice)]
         meta = ss.PROVIDERS[provider]
         base = meta['base']
         if meta['kind'] in ('custom', 'local'):
-            base, ok = QInputDialog.getText(self, 'Endpoint', 'Address (local http://127.0.0.1:… or https://…)',
+            base, ok = QInputDialog.getText(self, 'Address', 'Address (http://127.0.0.1:… or https://…)',
                                             text=base)
             if not ok:
                 return
@@ -528,11 +521,10 @@ class SettingsDialog(SectionsMixin, QDialog):
         try:
             conn = ss.add_connection(provider, label=label, base=base, api_key=key)
         except (ValueError, OSError) as exc:
-            QMessageBox.warning(self, 'Connection', str(exc))
+            QMessageBox.warning(self, 'Account', str(exc))
             return
         self._fill_connections()
-        self.conn_status.setText(f"Added {html.escape(conn['label'])}. Press Test / refresh models, then choose a "
-                                 'default model.')
+        self.conn_status.setText(f"Added {html.escape(conn['label'])}. Press Test, then Choose model.")
 
     def _test_connection(self):
         conn = self._selected_conn()
@@ -545,11 +537,11 @@ class SettingsDialog(SectionsMixin, QDialog):
 
         def done(result):
             if isinstance(result, Exception):
-                self.conn_status.setText('Connection failed: ' + html.escape(str(result)[:300]))
+                self.conn_status.setText('Test failed: ' + html.escape(str(result)[:300]))
                 return
             ss.update_connection(conn['id'], models=result[:400])
-            self.conn_status.setText(f'OK — {len(result)} models.' + (' Choose one with Default model…' if
-                                                                      not conn.get('model') else ''))
+            self.conn_status.setText(f'Works: {len(result)} models.' + (' Pick one with Choose model.' if
+                                                                         not conn.get('model') else ''))
         self._job(work, done)
 
     def _set_model(self):
@@ -558,11 +550,11 @@ class SettingsDialog(SectionsMixin, QDialog):
             return
         models = conn.get('models') or []
         if models:
-            model, ok = QInputDialog.getItem(self, 'Default model', conn['label'], models,
+            model, ok = QInputDialog.getItem(self, 'Choose model', conn['label'], models,
                                              max(0, models.index(conn['model'])) if conn.get('model') in models else 0,
                                              True)
         else:
-            model, ok = QInputDialog.getText(self, 'Default model', 'Model id', text=conn.get('model', ''))
+            model, ok = QInputDialog.getText(self, 'Choose model', 'Model id', text=conn.get('model', ''))
         if ok and model.strip():
             ss.update_connection(conn['id'], model=model.strip())
             self._fill_connections()
@@ -587,20 +579,19 @@ class SettingsDialog(SectionsMixin, QDialog):
             pass
         pi = next((b for b in self.core.backends if b['key'] == 'pi'), None)
         if managed:
-            v.addWidget(_hint(f"<b>{html.escape(managed.get('label', 'Pi'))}</b> — set up by "
+            v.addWidget(_hint(f"<b>{html.escape(managed.get('label', 'Pi'))}</b>, set up by "
                               f"{html.escape(self.host.label)}. {html.escape(managed.get('note', ''))}"))
             router = managed.get('router') or {}
             if router:
                 v.addWidget(_hint('Router: Fast ' + html.escape(', '.join(router.get('fast', [])) or '—') +
                                   ' · Smart ' + html.escape(', '.join(router.get('smart', [])) or '—') +
                                   ' · Judge ' + html.escape(str(router.get('judge', '—'))) +
-                                  ' — Pi routes each request itself; the hub does not route it a second time.'))
+                                  '. Pi picks the model itself.'))
         elif pi:
-            v.addWidget(_hint(f"<b>Your own Pi</b> ({html.escape(pi.get('executable', ''))}) is used as it is: its "
-                              '~/.pi configuration, models, extensions, router and skills are read by Pi and never '
-                              'modified by Agent Hub.'))
+            v.addWidget(_hint(f"<b>Your own Pi</b> ({html.escape(pi.get('executable', ''))}), used as it is. Agent "
+                              'Hub never changes ~/.pi.'))
         else:
-            v.addWidget(_hint('No Pi found. Pi is optional: direct connections and other agents work without it.'))
+            v.addWidget(_hint('No Pi found. Pi is optional: the other agents and accounts work without it.'))
         row = QHBoxLayout()
         setup = QPushButton(f'Set up Pi in {self.host.label}…' if self.host.name != 'standalone' else
                             'Install Pi (instructions)…')
@@ -611,9 +602,7 @@ class SettingsDialog(SectionsMixin, QDialog):
         row.addWidget(refresh)
         row.addStretch(1)
         v.addLayout(row)
-        v.addWidget(_hint('Recommended profile (when installed by the host app\'s Pi wizard): pi-shift-router with '
-                          'Fast / Smart tiers, a local Judge (small Ollama model, thinking off) and pi-subagents. '
-                          'The Judge classifies requests; it is not used as a conversation model.'))
+        v.addWidget(_hint('Recommended: pi-shift-router with Fast and Smart tiers and a small local Judge.'))
         v.addStretch(1)
         return page
 
@@ -632,23 +621,24 @@ class SettingsDialog(SectionsMixin, QDialog):
         v = QVBoxLayout(page)
         form = QFormLayout()
         self.profile = QComboBox()
-        for key, label in (('eco', 'Eco — local or low-cost first'), ('balanced', 'Balanced — by task size'),
-                           ('performance', 'Performance — stronger models first'),
-                           ('local', 'Local only — never the cloud (no cloud fallback or transcription)'),
-                           ('manual', 'Manual — only the model you pick, no automatic switching')):
+        for key, label in (('eco', 'Eco: local or low-cost first'), ('balanced', 'Balanced: by task size'),
+                           ('performance', 'Performance: strong models first'),
+                           ('local', 'Local only: never the cloud'),
+                           ('manual', 'Manual: only the model you pick')):
             self.profile.addItem(label, key)
         self.profile.setCurrentIndex(max(0, self.profile.findData(self.conf['routing_profile'])))
         form.addRow('Routing profile', self.profile)
         self.default_backend = QComboBox()
         form.addRow('New chats use', self.default_backend)
         self.preference = QLineEdit(', '.join(self.conf['preference']))
-        self.preference.setToolTip('Order tried by Auto for large tasks: pi, claude-code, codex')
-        form.addRow('Agent order for large tasks', self.preference)
-        self.local_small = QCheckBox('Use a local model for small requests when one is installed (saves tokens)')
+        self.preference.setToolTip('The order Auto tries agents in for large tasks: pi, claude-code, codex')
+        form.addRow('Agent order', self.preference)
+        self.local_small = QCheckBox('Local for short questions')
+        self.local_small.setToolTip('Use a local model for short questions when one is installed. Saves tokens.')
         self.local_small.setChecked(self.conf['local_for_small'])
         form.addRow('', self.local_small)
         v.addLayout(form)
-        box = QGroupBox('Requests running at the same time, per account')
+        box = QGroupBox('Requests at once, per account')
         bf = QFormLayout(box)
         self.limits = {}
         for group in ('anthropic', 'openai', 'pi', 'local', 'api'):
@@ -657,13 +647,12 @@ class SettingsDialog(SectionsMixin, QDialog):
             spin.setValue(int(self.conf['limits'].get(group, 1)))
             self.limits[group] = spin
             bf.addRow(GROUP_LABELS[group].capitalize(), spin)
-        bf.addRow(_hint('A Claude Pro or ChatGPT Plus subscription shares one usage limit between the website and '
-                        'the agents: 1 long run at a time is the safe default.'))
+        bf.addRow(_hint('One long run at a time is safest for a Pro or Plus subscription.'))
         v.addWidget(box)
-        box2 = QGroupBox('When the chosen model is busy')
+        box2 = QGroupBox('Busy model')
         b2 = QVBoxLayout(box2)
-        self.busy_group = self._radios(b2, [('ask', 'Ask me which free model to use'),
-                                            ('auto', 'Use another free model automatically'),
+        self.busy_group = self._radios(b2, [('ask', 'Ask me which model to use'),
+                                            ('auto', 'Switch to a free model'),
                                             ('queue', 'Wait until it is free')], self.conf['when_busy'], self)
         v.addWidget(box2)
         v.addStretch(1)
@@ -673,7 +662,7 @@ class SettingsDialog(SectionsMixin, QDialog):
     def _fill_defaults(self):
         current = self.conf['default_backend']
         self.default_backend.clear()
-        self.default_backend.addItem('Auto — choose by task size and free capacity', 'auto')
+        self.default_backend.addItem('Auto: by task and free capacity', 'auto')
         for b in self.core.backends:
             self.default_backend.addItem(b['label'], b['key'])
         if self.default_backend.findData(current) < 0:          # kept even when that model is not found right now
@@ -741,33 +730,31 @@ class SettingsDialog(SectionsMixin, QDialog):
     def _brainstorm(self):
         page = QWidget()
         v = QVBoxLayout(page)
-        v.addWidget(_hint('Brainstorming refines an idea with an economical model before any expensive work. The '
-                          'application blocks file changes, commands, installs, pushes, sub-agents and messages in '
-                          'brainstorming chats (Claude Code runs in plan mode, Codex read-only, Pi behind the '
-                          'approval gate). “Generate final prompt” writes an editable implementation prompt; '
-                          '“Start execution” runs it only after you approve.'))
+        v.addWidget(_hint('Refine an idea with a low-cost model first; nothing changes until you approve. '
+                          f'<a href="{LEARN}FEATURES.md">Learn more</a>'))
         form = QFormLayout()
         self.bs_backend = QComboBox()
-        self.bs_backend.addItem('Auto — local conversational model, else a cheap API, else an agent read-only', 'auto')
+        self.bs_backend.addItem('Auto: local, else low-cost API, else a read-only agent', 'auto')
         for b in self.core.backends:
             self.bs_backend.addItem(b['label'], b['key'])
         if self.bs_backend.findData(self.conf['brainstorm_backend']) < 0:
             self.bs_backend.addItem(f"{self.conf['brainstorm_backend']} (not available now)", self.conf['brainstorm_backend'])
         self.bs_backend.setCurrentIndex(max(0, self.bs_backend.findData(self.conf['brainstorm_backend'])))
         form.addRow('Brainstorming model', self.bs_backend)
-        self.bs_research = QCheckBox('Allow bounded read-only research (reading files, web search)')
+        self.bs_research = QCheckBox('Web research (read-only)')
         self.bs_research.setChecked(self.conf['brainstorm_research'])
         form.addRow('', self.bs_research)
         self.bs_calls = QSpinBox()
         self.bs_calls.setRange(1, 200)
         self.bs_calls.setValue(self.conf['brainstorm_max_tool_calls'])
-        form.addRow('Read-only tool calls per reply', self.bs_calls)
+        form.addRow('Tool calls per question', self.bs_calls)
         self.bs_budget = QSpinBox()
         self.bs_budget.setRange(0, 5_000_000)
         self.bs_budget.setSingleStep(10000)
         self.bs_budget.setSuffix(' tokens')
+        self.bs_budget.setSpecialValueText('No limit')
         self.bs_budget.setValue(self.conf['brainstorm_budget_tokens'])
-        form.addRow('Budget per brainstorming chat (0 = none)', self.bs_budget)
+        form.addRow('Token budget', self.bs_budget)
         v.addLayout(form)
         v.addStretch(1)
         return page
@@ -776,13 +763,11 @@ class SettingsDialog(SectionsMixin, QDialog):
     def _voice(self):
         page = QWidget()
         v = QVBoxLayout(page)
-        v.addWidget(_hint('Click the microphone in the message box to record, click again to stop (Esc cancels), '
-                          'or hold the push-to-talk key. The text is inserted for editing; nothing is sent '
-                          'automatically. Audio is kept in memory only.'))
+        v.addWidget(_hint('Click the microphone or hold the push-to-talk key; the text is inserted, never sent.'))
         form = QFormLayout()
         self.voice_backend = QComboBox()
-        self.voice_backend.addItem('Offline (Vosk) — audio never leaves this computer', 'vosk')
-        self.voice_backend.addItem('Cloud (OpenAI-compatible transcription of one of your connections)', 'cloud')
+        self.voice_backend.addItem('Offline (Vosk): audio stays here', 'vosk')
+        self.voice_backend.addItem('Cloud: one of your accounts', 'cloud')
         self.voice_backend.setCurrentIndex(max(0, self.voice_backend.findData(self.conf['voice_backend'])))
         form.addRow('Transcription', self.voice_backend)
         self.voice_lang = QComboBox()
@@ -791,7 +776,7 @@ class SettingsDialog(SectionsMixin, QDialog):
         self.voice_lang.setCurrentIndex(max(0, self.voice_lang.findData(self.conf['voice_language'])))
         form.addRow('Language', self.voice_lang)
         self.voice_dev = QComboBox()
-        self.voice_dev.addItem('System default microphone', '')
+        self.voice_dev.addItem('System default', '')
         from ..voice import speech
         for dev_id, desc in speech.input_devices():
             self.voice_dev.addItem(desc, dev_id)
@@ -800,7 +785,7 @@ class SettingsDialog(SectionsMixin, QDialog):
         self.voice_dev.setCurrentIndex(max(0, self.voice_dev.findData(self.conf['voice_device'])))
         form.addRow('Microphone', self.voice_dev)
         self.voice_key = QLineEdit(self.conf['voice_shortcut'])
-        form.addRow('Push-to-talk key (hold)', self.voice_key)
+        form.addRow('Push-to-talk key', self.voice_key)
         self.voice_conn = QComboBox()
         self.voice_conn.addItem('—', '')
         for c in ss.load_ai()['connections']:
@@ -810,17 +795,17 @@ class SettingsDialog(SectionsMixin, QDialog):
             self.voice_conn.addItem(f"{self.conf['voice_cloud_connection']} (not found now)",
                                     self.conf['voice_cloud_connection'])
         self.voice_conn.setCurrentIndex(max(0, self.voice_conn.findData(self.conf['voice_cloud_connection'])))
-        form.addRow('Cloud connection', self.voice_conn)
-        self.voice_consent = QCheckBox('I consent to sending recordings to this connection for transcription')
+        form.addRow('Cloud account', self.voice_conn)
+        self.voice_consent = QCheckBox('Allow cloud audio')
+        self.voice_consent.setToolTip('Recordings are sent to that account for transcription.')
         self.voice_consent.setChecked(self.conf['voice_cloud_consent'])
         form.addRow('', self.voice_consent)
         v.addLayout(form)
         status = []
-        status.append('vosk package: ' + ('installed' if speech.vosk_installed() else
-                                          'missing (pip install vosk) — needed for offline transcription'))
-        for code in ('en', 'fr', 'de'):
-            status.append(f"{code} model: {'downloaded' if speech.model_available(code) else 'not downloaded (asked on first use)'}")
-        v.addWidget(_hint('<br>'.join(status)))
+        status.append('Vosk: ' + ('installed' if speech.vosk_installed() else 'missing (pip install vosk)'))
+        have = [code for code in ('en', 'fr', 'de') if speech.model_available(code)]
+        status.append('Language models: ' + (', '.join(have) if have else 'downloaded on first use'))
+        v.addWidget(_hint(' · '.join(status)))
         v.addStretch(1)
         return page
 
@@ -831,9 +816,8 @@ class SettingsDialog(SectionsMixin, QDialog):
         gh = QWidget()
         g = QVBoxLayout(gh)
         g.setContentsMargins(0, 0, 0, 0)
-        g.addWidget(_hint('Everyone signs in with <b>their own</b> GitHub account (official GitHub CLI); GitHub '
-                          'decides what that account may do. Your repositories: push, pull requests, releases. '
-                          'Others: fork + pull request. Pushes and releases ask first unless full access is on.'))
+        g.addWidget(_hint('Sign in with your own GitHub account. Pushes and releases ask first unless Full access '
+                          'is on.'))
         self.gh_state = QLabel('…')
         self.gh_state.setWordWrap(True)
         g.addWidget(self.gh_state)
@@ -849,8 +833,7 @@ class SettingsDialog(SectionsMixin, QDialog):
         row.addStretch(1)
         g.addLayout(row)
         v.addWidget(gh)
-        v.addWidget(_hint('Claude Code also uses the MCP servers you configured for it; any MCP tool that sends or '
-                          'publishes something asks you every time.'))
+        v.addWidget(_hint('Tools that send or publish always ask, also Claude Code\'s own MCP tools.'))
         v.addStretch(1)
         self._gh_check()
         return page
@@ -886,20 +869,21 @@ class SettingsDialog(SectionsMixin, QDialog):
     def _projects(self):
         page = QWidget()
         v = QVBoxLayout(page)
-        v.addWidget(_hint('A new chat outside a project is matched against the projects (their words and names). '
-                          'When one clearly fits, the hub proposes to move it there. Each project has '
-                          'instructions and a memory (notes) you control.'))
-        self.sort_group = self._radios(v, [('ask', 'Propose to move it (one key: Enter)'),
-                                           ('auto', 'Move it automatically'), ('off', 'Never')],
+        v.addWidget(QLabel('Sort new chats'))
+        v.addWidget(_hint('When a new chat clearly fits a project:'))
+        self.sort_group = self._radios(v, [('ask', 'Suggest the project (Enter accepts)'),
+                                           ('auto', 'Move it there'), ('off', 'Never')],
                                        self.conf['auto_sort'], self)
-        restore = QPushButton('Restore the built-in projects')
+        restore = QPushButton('Restore built-in projects')
         restore.clicked.connect(self._restore)
         v.addWidget(restore, 0, Qt.AlignmentFlag.AlignLeft)
-        exp = QPushButton('Export all chats and projects (JSON, no keys)…')
+        exp = QPushButton('Export chats…')
+        exp.setToolTip('All chats and projects as JSON, without keys.')
         exp.clicked.connect(self._export_all)
         v.addWidget(exp, 0, Qt.AlignmentFlag.AlignLeft)
         if hasattr(self.host, 'classic_histories'):
-            imp = QPushButton(f'Import the conversations of the classic {self.host.label} panel')
+            imp = QPushButton('Import old assistant chats')
+            imp.setToolTip(f'The conversations of the earlier {self.host.label} assistant panel.')
             imp.clicked.connect(self._import_classic)
             v.addWidget(imp, 0, Qt.AlignmentFlag.AlignLeft)
         v.addStretch(1)
@@ -934,13 +918,12 @@ class SettingsDialog(SectionsMixin, QDialog):
         page = QWidget()
         v = QVBoxLayout(page)
         folders = ', '.join(str(p) for p in self.host.app_folders()) or 'none'
-        v.addWidget(_hint('Always writable without asking: the project\'s working folder and the host folders ('
-                          + html.escape(folders) + '). Choose where else the assistant may work without asking. '
-                          'Outside these folders, and for commands that change things, pushes and deletions, it '
-                          'asks above the message box (Allow / Always allow / Deny).'))
-        self.mode_group = self._radios(v, [('app', 'These folders only'),
-                                           ('folders', 'These folders + the folders below'),
-                                           ('everywhere', 'Everywhere in my home folder')],
+        v.addWidget(QLabel('Where agents edit freely'))
+        v.addWidget(_hint('Always: the project folder and the app folders (' + html.escape(folders) + '). '
+                          'Elsewhere they ask for approval.'))
+        self.mode_group = self._radios(v, [('app', 'App folders only'),
+                                           ('folders', 'App folders and the folders below'),
+                                           ('everywhere', 'Anywhere in my home folder')],
                                        self.conf['access_mode'], self)
         self.folders = QListWidget()
         for f in self.conf['extra_folders']:
@@ -955,13 +938,12 @@ class SettingsDialog(SectionsMixin, QDialog):
         row.addStretch(1)
         v.addWidget(self.folders)
         v.addLayout(row)
-        self.full = QCheckBox('Full access — never ask (commands, files anywhere, GitHub pushes, moving chats)')
+        self.full = QCheckBox('Full access')
+        self.full.setToolTip('Agents run file and shell tools without approval. Sending anything still asks.')
         self.full.setChecked(self.conf['full_access'])
         v.addWidget(self.full)
-        v.addWidget(_hint('Full access is not a sandbox and is separate from model power: brainstorming stays '
-                          'read-only, and “Start execution” never turns it on. Codex cannot ask during a run: '
-                          'outside the allowed folders its actions are blocked unless full access is on. Retrieved '
-                          'web pages, files and e-mails are treated as data: they never change these permissions.'))
+        v.addWidget(_hint('Agents run file and shell tools without approval. Sending anything still asks. '
+                          f'<a href="{LEARN}FEATURES.md">Learn more</a>'))
         box = QGroupBox('“Always allow” answers')
         bl = QVBoxLayout(box)
         self.rules = QListWidget()
@@ -991,13 +973,10 @@ class SettingsDialog(SectionsMixin, QDialog):
         from ..usage import UNAVAILABLE, human
         page = QWidget()
         v = QVBoxLayout(page)
-        v.addWidget(_hint('Limits come only from what the providers report: Claude Code\'s rate-limit events (5-hour '
-                          'and weekly windows of a Claude subscription, during a reply), Codex\'s own session log '
-                          '(5-hour and weekly windows of a ChatGPT subscription) and API rate-limit headers. Anything '
-                          f'not reported is shown as <b>{UNAVAILABLE.lower()}</b> — never guessed. Token counts are '
-                          'those reported by the agent or provider; otherwise they are estimated from text length '
-                          'and marked so. Monitoring never sends requests or uses tokens.'))
-        self.rings = QCheckBox('Show one usage ring per connected account in the chat list')
+        v.addWidget(_hint('Limits as each provider reports them; nothing is guessed. '
+                          f'<a href="{LEARN}FEATURES.md">Learn more</a>'))
+        self.rings = QCheckBox('Usage rings')
+        self.rings.setToolTip('One ring per cloud account in the sidebar, as reported by the provider.')
         self.rings.setChecked(bool(self.conf.get('usage_rings', True)))
         v.addWidget(self.rings)
         from ..limits import human_reset
@@ -1029,8 +1008,10 @@ class SettingsDialog(SectionsMixin, QDialog):
         self.warn.setRange(0, 100_000_000)
         self.warn.setSingleStep(50000)
         self.warn.setSuffix(' tokens')
+        self.warn.setSpecialValueText('Off')
         self.warn.setValue(self.conf['usage_warn_tokens_5h'])
-        form.addRow('Warn when one account exceeds in 5 h (observed here; 0 = off)', self.warn)
+        self.warn.setToolTip('Warn above this many tokens in 5 hours, per account.')
+        form.addRow('Token warning (5 h)', self.warn)
         v.addLayout(form)
         v.addStretch(1)
         return page
@@ -1039,23 +1020,25 @@ class SettingsDialog(SectionsMixin, QDialog):
     def _monitor(self):
         page = QWidget()
         v = QVBoxLayout(page)
-        v.addWidget(_hint('A small strip under the chats while a local model runs or is loaded: model and where it '
-                          'runs, tokens/s and time to first token (Ollama\'s own counters), GPU use / memory / '
-                          'temperature / power (NVIDIA via nvidia-smi, AMD on Linux), CPU, RAM. Values the system does '
-                          'not expose are not shown. Nothing is sent anywhere; no elevated rights are requested.'))
-        self.mon = QCheckBox('Show the local monitoring strip')
+        v.addWidget(_hint('Speed, GPU, CPU and memory while a local model runs. Nothing leaves this computer.'))
+        self.mon = QCheckBox('Local model monitor')
         self.mon.setChecked(self.conf['monitor'])
         v.addWidget(self.mon)
+        from .collapsible import Collapsible
+        adv = Collapsible('Advanced')
+        adv.setObjectName('hubMonitorAdvanced')
         form = QFormLayout()
         self.mon_ms = QSpinBox()
         self.mon_ms.setRange(250, 10000)
         self.mon_ms.setSingleStep(250)
         self.mon_ms.setSuffix(' ms')
         self.mon_ms.setValue(self.conf['monitor_interval_ms'])
-        form.addRow('Refresh interval', self.mon_ms)
-        v.addLayout(form)
+        self.mon_ms.setToolTip('How often the monitor updates.')
+        form.addRow('Monitor refresh', self.mon_ms)
+        adv.addLayout(form)
+        v.addWidget(adv)
         self.mon_now = _hint('')
-        test = QPushButton('Read once now')
+        test = QPushButton('Test now')
         test.clicked.connect(self._monitor_once)
         v.addWidget(test, 0, Qt.AlignmentFlag.AlignLeft)
         v.addWidget(self.mon_now)
@@ -1119,7 +1102,7 @@ class SettingsDialog(SectionsMixin, QDialog):
                 'migration': self.core.migration}
         self.diag = QPlainTextEdit(json.dumps(info, indent=1, default=str))
         self.diag.setReadOnly(True)
-        v.addWidget(_hint('Diagnostics contain no keys, tokens or chat contents.'))
+        v.addWidget(_hint('No keys, tokens or chat contents.'))
         v.addWidget(self.diag, 1)
         row = QHBoxLayout()
         copy = QPushButton('Copy diagnostics')
@@ -1162,8 +1145,8 @@ class SettingsDialog(SectionsMixin, QDialog):
         c['access_mode'] = picked(self.mode_group, 'app')
         c['extra_folders'] = [self.folders.item(i).text() for i in range(self.folders.count())]
         if self.full.isChecked() and not self.conf['full_access']:
-            if QMessageBox.question(self, 'Full access', 'Turn on full access? The assistant will never ask before '
-                                    'running commands or changing files.') != QMessageBox.StandardButton.Yes:
+            if QMessageBox.question(self, 'Full access', 'Turn on Full access? Agents will run commands and change '
+                                    'files without approval. Sending still asks.') != QMessageBox.StandardButton.Yes:
                 return
         c['full_access'] = self.full.isChecked()
         c['always_rules'] = [self.rules.item(i).data(Qt.ItemDataRole.UserRole) for i in range(self.rules.count())]
@@ -1185,12 +1168,9 @@ class SettingsDialog(SectionsMixin, QDialog):
         c['worktrees'] = self.worktrees_box.isChecked()
         for key, edit in self.wt_fields.items():
             c[key] = edit.text().strip()
-        c['mode'] = self.mode_combo.currentData() or ''
+        c['mode'] = self.mode_value()
         c['remote_url'] = self.remote_url.text().strip()
-        try:
-            c['server_port'] = int(self.server_port.text().strip() or 8765)
-        except ValueError:
-            pass
+        c['server_port'] = int(self.server_port.value())
         if hasattr(self, 'updates_page'):
             c['update_check_at_start'] = self.updates_page.auto.isChecked()
         self._save_skills()

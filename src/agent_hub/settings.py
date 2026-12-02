@@ -101,6 +101,13 @@ DEFAULTS = {
     'mcp_servers': [],                     # tool servers added from an approval card (disabled until enabled)
     # ---- 0.5
     'update_check_at_start': True,         # standalone app: look at the GitHub releases once at start
+    # ---- 0.7: meeting popups
+    'meeting_reminders': True,             # a compact popup before meetings (events with a video-call link)
+    'meeting_reminder_minutes': 5,         # minutes before (each event can override it)
+    'meeting_reminder_all_events': False,  # … also for timed events without a link
+    'meeting_reminder_sound': True,
+    'push_meeting': True,                  # web push: meeting popups (with a Join action)
+    'todo_panel_width': 360,               # the to-do detail panel, when open
 }
 PROFILES = ('eco', 'balanced', 'performance', 'local', 'manual')
 

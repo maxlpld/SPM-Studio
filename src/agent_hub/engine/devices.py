@@ -75,12 +75,25 @@ class Devices:
         return None
 
     # ---- pairing
+    def _pending(self) -> dict:
+        """Codes made by another process on this computer (the app's settings), hashed, until they expire."""
+        try:
+            found = json.loads((self.folder / 'pending-codes.json').read_text(encoding='utf8'))
+        except (OSError, ValueError):
+            return {}
+        now = time.time()
+        return {h: c for h, c in found.items() if isinstance(c, dict) and c.get('expires', 0) > now}
+
     def new_code(self, name: str = '') -> dict:
         code = ''.join(secrets.choice(ALPHABET) for _ in range(8))
         with self._lock:
             now = time.time()
             self._codes = {h: c for h, c in self._codes.items() if c['expires'] > now}
-            self._codes[_hash(code)] = {'expires': now + CODE_SECONDS, 'name': name[:60]}
+            entry = {'expires': now + CODE_SECONDS, 'name': name[:60]}
+            self._codes[_hash(code)] = entry
+            pending = self._pending()
+            pending[_hash(code)] = entry
+            atomic_json(self.folder / 'pending-codes.json', pending)
         return {'code': code, 'expires': now + CODE_SECONDS, 'seconds': CODE_SECONDS}
 
     def rate_limited(self, client: str) -> bool:
@@ -99,6 +112,11 @@ class Devices:
         code = ''.join(ch for ch in str(code).upper() if ch in ALPHABET)
         with self._lock:
             entry = self._codes.pop(_hash(code), None)
+            pending = self._pending()
+            from_file = pending.pop(_hash(code), None)
+            if from_file is not None:
+                atomic_json(self.folder / 'pending-codes.json', pending)     # used once, wherever it was made
+            entry = entry or from_file
         if entry is None or entry['expires'] < time.time():
             return None
         token = secrets.token_urlsafe(32)

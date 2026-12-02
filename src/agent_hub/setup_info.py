@@ -191,17 +191,17 @@ def context_text(backends: list[dict], conf: dict, active: dict | None, skills: 
     who = active.get('label', '') or kind
     via = {'pi': 'Pi (an agent that routes to the accounts signed in to Pi)', 'claude-code':
            'Claude Code (uses the Claude sign-in shown below)', 'codex': 'Codex (uses the ChatGPT / OpenAI sign-in '
-           'shown below)', 'ollama': 'a local model on this computer', 'api': 'a direct API connection'}.get(kind, who)
+           'shown below)', 'ollama': 'a local model on this computer', 'api': 'an API key account'}.get(kind, who)
     parts.append(f'You are answering through: {who}' + (f' — {via}' if via != who else '') + '.')
     if kind == 'pi':
         parts.append('In this chat the Claude subscription is used only if Pi itself is signed in to Anthropic and '
-                     'its router picks a Claude model; Claude Code is a separate backend.')
-    parts.append('Accounts and backends:')
+                     'its router picks a Claude model; Claude Code is a separate agent.')
+    parts.append('Accounts, agents and models:')
     parts += ['- ' + line for line in summary_lines(acc)]
     available = [b.get('label', b['key']) for b in backends]
     if available:
-        parts.append('Backends the user can pick in this chat: ' + ', '.join(available) + '.')
-    parts.append('The user can hand one message to another backend by starting it with @claude, @codex, @pi or '
+        parts.append('Agents and models the user can pick in this chat: ' + ', '.join(available) + '.')
+    parts.append('The user can hand one message to another agent or model by starting it with @claude, @codex, @pi or '
                  '@local (or "ask Claude …"); Agent Hub then sends it there and shows who answered.')
     profile = conf.get('routing_profile', 'balanced')
     parts.append(f'Routing profile: {PROFILE_TEXT.get(profile, profile)}. Permissions: ' +

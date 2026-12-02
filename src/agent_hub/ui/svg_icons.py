@@ -125,6 +125,10 @@ ICONS = {
     'cloud': '<path d="M7 18.5a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.5 1.5 3.8 3.8 0 0 1-.4 7.5z"/>',
     'qr': '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2.5v2.5H14zM18.5 18.5H20V20h-1.5zM14 18.5h2v1.5M18.5 14H20v2.5"/>',
     'resume': '<path d="M5.5 5v14"/><path d="M9.5 5.5v13l10-6.5z"/>',
+    'video': '<rect x="3.5" y="6.5" width="12" height="11" rx="2"/><path d="M15.5 10.5 20.5 7.5v9l-5-3"/>',
+    'away': '<path d="M13 4.5H6.5v15H13"/><path d="M10 12h10"/><path d="M17 8.5l3.5 3.5-3.5 3.5"/>',
+    'focus': '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12h.1"/>',
+    'users': '<circle cx="9" cy="8.5" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><path d="M15.5 6a3 3 0 0 1 0 5.5"/><path d="M17 14.2a5.5 5.5 0 0 1 3.5 4.8"/>',
     'keyboard': '<rect x="2.5" y="6" width="19" height="12" rx="1.5"/><path d="M6 9.5h.1M9.3 9.5h.1M12.6 9.5h.1M15.9 9.5h.1M18 9.5h.1M6 12.5h.1M18 12.5h.1M9 15h6"/>',
 }
 

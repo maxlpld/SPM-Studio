@@ -29,16 +29,26 @@ self.addEventListener('push', (event) => {
   let data = {};
   try { data = event.data ? event.data.json() : {}; } catch { data = { title: 'Agent Hub', body: event.data ? event.data.text() : '' }; }
   const chat = data.data && data.data.chat;
+  const meeting = data.kind === 'meeting';
+  const join = meeting && data.data && data.data.join;
   event.waitUntil(self.registration.showNotification(data.title || 'Agent Hub', {
-    body: data.body || '', tag: (data.kind || 'hub') + (chat ? ':' + chat : ''), renotify: data.kind === 'approval',
+    body: data.body || '', tag: (data.kind || 'hub') + (chat ? ':' + chat : '') + (meeting ? ':' + (data.data.event || '') : ''),
+    renotify: data.kind === 'approval' || meeting, requireInteraction: meeting,
     icon: '/img/icon-192.png', badge: '/img/icon-192.png',
-    data: { open: chat ? '#/chat/' + chat : data.kind === 'reminder' ? '#/calendar' : '#/' },
+    actions: join ? [{ action: 'join', title: 'Join' }, { action: 'open', title: 'Open event' }] : [],
+    data: { open: chat ? '#/chat/' + chat : (data.kind === 'reminder' || meeting) ? '#/calendar' : '#/', join: join || '' },
   }));
 });
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const target = (event.notification.data && event.notification.data.open) || '#/';
+  const info = event.notification.data || {};
+  // A meeting: "Join" (or a tap, where the system shows no action buttons, as on iPhone) opens the meeting link.
+  if (info.join && event.action !== 'open') {
+    event.waitUntil(self.clients.openWindow(info.join));
+    return;
+  }
+  const target = info.open || '#/';
   event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((wins) => {
     for (const w of wins) { w.postMessage({ open: target }); return w.focus(); }
     return self.clients.openWindow('/' + target);

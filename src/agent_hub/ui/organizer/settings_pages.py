@@ -28,9 +28,8 @@ def _hint(text: str) -> QLabel:
 
 
 def _keyring_note() -> str:
-    return ('Passwords and tokens are stored in the system keyring.' if secrets.secure() else
-            '<b>No secure keyring was found</b>: passwords and tokens are kept in memory for this session only '
-            '(nothing is written to a file). Install a Secret Service / KWallet keyring to keep them.')
+    return ('Passwords stay in the system keyring.' if secrets.secure() else
+            '<b>No keyring found</b>: passwords are kept for this session only.')
 
 
 class _Job:
@@ -42,16 +41,35 @@ class _Job:
 
 
 # ====================================================================== calendar
+GUIDE_URL = 'https://github.com/maxlpld/Agent-Hub/blob/main/docs/EMAIL_CALENDAR_OAUTH.md'
+
+
+def _section(lay, title: str) -> QLabel:
+    """A flat section title (no box), like the other settings pages."""
+    head = QLabel(title)
+    head.setObjectName('hubSectionTitle')
+    head.setTextFormat(Qt.TextFormat.PlainText)
+    lay.addWidget(head)
+    return head
+
+
+def _learn_more(url: str = GUIDE_URL, text: str = 'Learn more') -> QLabel:
+    return _hint(f'<a href="{html.escape(url)}">{html.escape(text)}</a>')
+
+
 class CalendarPage(QWidget):
     title = 'Calendar'
 
     def __init__(self, organizer, conf: dict, parent=None):
         super().__init__(parent)
+        from ..collapsible import Collapsible
         self.org = organizer
         self.jobs = []
         lay = QVBoxLayout(self)
-        box = QGroupBox('Display and reminders')
-        f = QFormLayout(box)
+        lay.setContentsMargins(0, 0, 0, 0)
+        _section(lay, 'Display')
+        f = QFormLayout()
+        f.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.FieldsStayAtSizeHint)
         self.week = QComboBox()
         self.week.addItem('Monday', 0)
         self.week.addItem('Sunday', 6)
@@ -66,63 +84,88 @@ class CalendarPage(QWidget):
         self.day_start.setRange(0, 12)
         self.day_start.setValue(int(conf.get('calendar_day_start', 8)))
         self.day_start.setSuffix(':00')
-        f.addRow('Day and week views scroll to', self.day_start)
+        self.day_start.setToolTip('The first hour shown in day and week views.')
+        f.addRow('Day view scrolls to', self.day_start)
         row = QHBoxLayout()
         self.work_start = QSpinBox()
         self.work_start.setRange(0, 23)
         self.work_start.setValue(int(conf.get('calendar_work_start', 9)))
+        self.work_start.setSuffix(':00')
         self.work_end = QSpinBox()
         self.work_end.setRange(1, 24)
         self.work_end.setValue(int(conf.get('calendar_work_end', 18)))
+        self.work_end.setSuffix(':00')
         row.addWidget(self.work_start)
         row.addWidget(QLabel('to'))
         row.addWidget(self.work_end)
         row.addStretch(1)
-        f.addRow('Working hours (free time, planning)', row)
+        f.addRow('Working hours', row)
+        lay.addLayout(f)
+        _section(lay, 'Reminders')
+        f = QFormLayout()
+        f.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.FieldsStayAtSizeHint)
         self.reminder = QComboBox()
-        for label, m in (('None', -1), ('At the start', 0), ('5 minutes before', 5), ('10 minutes before', 10),
-                         ('30 minutes before', 30), ('1 hour before', 60), ('1 day before', 1440)):
+        for label, m in (('None', -1), ('At the start', 0), ('5 min before', 5), ('10 min before', 10),
+                         ('30 min before', 30), ('1 h before', 60), ('1 day before', 1440)):
             self.reminder.addItem(label, m)
-        self.reminder.setCurrentIndex(max(0, self.reminder.findData(int(conf.get('calendar_default_reminder', 10)))))
-        f.addRow('Default notification for new events', self.reminder)
-        self.notify = QCheckBox('Desktop notifications for reminders while the app runs')
+        current = int(conf.get('calendar_default_reminder', 10))
+        if self.reminder.findData(current) < 0:                 # a value set elsewhere stays as it is
+            self.reminder.addItem(f'{current} min before', current)
+        self.reminder.setCurrentIndex(max(0, self.reminder.findData(current)))
+        self.reminder.setToolTip('Added to new events; each event can change it.')
+        f.addRow('Default notification', self.reminder)
+        lay.addLayout(f)
+        self.notify = QCheckBox('Desktop notifications')
+        self.notify.setToolTip('Show reminders while Agent Hub runs.')
         self.notify.setChecked(bool(conf.get('calendar_notifications', True)))
-        f.addRow(self.notify)
-        self.summary = QCheckBox('On start, show missed and upcoming reminders')
+        lay.addWidget(self.notify)
+        self.summary = QCheckBox('Summary at start')
+        self.summary.setToolTip('Missed and upcoming reminders when Agent Hub opens.')
         self.summary.setChecked(bool(conf.get('calendar_start_summary', True)))
-        f.addRow(self.summary)
-        lay.addWidget(box)
-        box = QGroupBox('Import, export and subscriptions')
-        v = QVBoxLayout(box)
+        lay.addWidget(self.summary)
+        self._meetings(lay, conf)
+        _section(lay, 'Assistant')
+        self.use = QCheckBox('Assistant uses calendar')
+        self.use.setToolTip('It reads your calendar and to-do list; changing your own items needs approval.')
+        self.use.setChecked(bool(conf.get('assistant_organizer', True)))
+        self.remind = QCheckBox('Assistant reminders')
+        self.remind.setToolTip('The assistant may add reminders you can dismiss.')
+        self.remind.setChecked(bool(conf.get('assistant_reminders', True)))
+        self.prep = QCheckBox('Prep and follow-up tasks')
+        self.prep.setToolTip('The assistant may add to-dos linked to an event.')
+        self.prep.setChecked(bool(conf.get('assistant_event_tasks', True)))
+        for w in (self.use, self.remind, self.prep):
+            lay.addWidget(w)
+        _section(lay, 'Import and subscribe')
         row = QHBoxLayout()
-        b = QPushButton('Import an .ics file…')
+        b = QPushButton('Import .ics…')
         set_icon(b, 'import')
         b.clicked.connect(self.import_ics)
         row.addWidget(b)
-        b = QPushButton('Export all as .ics…')
+        b = QPushButton('Export .ics…')
         set_icon(b, 'export')
         b.clicked.connect(self.export_ics)
         row.addWidget(b)
         row.addStretch(1)
-        v.addLayout(row)
+        lay.addLayout(row)
         row = QHBoxLayout()
         self.sub_url = QLineEdit()
-        self.sub_url.setPlaceholderText('https://… or webcal://… (read-only)')
+        self.sub_url.setPlaceholderText('Calendar link (https:// or webcal://)')
         self.sub_interval = QSpinBox()
         self.sub_interval.setRange(15, 10080)
         self.sub_interval.setValue(360)
         self.sub_interval.setSuffix(' min')
-        self.sub_interval.setToolTip('Refresh interval')
+        self.sub_interval.setToolTip('How often the subscription is refreshed')
         add = QPushButton('Subscribe')
         set_icon(add, 'link')
         add.clicked.connect(self.subscribe)
         row.addWidget(self.sub_url, 1)
         row.addWidget(self.sub_interval)
         row.addWidget(add)
-        v.addLayout(row)
+        lay.addLayout(row)
         self.subs = QListWidget()
         self.subs.setMaximumHeight(110)
-        v.addWidget(self.subs)
+        lay.addWidget(self.subs)
         row = QHBoxLayout()
         b = QPushButton('Refresh selected')
         b.clicked.connect(self.refresh_selected)
@@ -131,56 +174,56 @@ class CalendarPage(QWidget):
         row.addWidget(b)
         row.addWidget(r)
         row.addStretch(1)
-        v.addLayout(row)
-        lay.addWidget(box)
-        box = QGroupBox('Two-way sync (optional)')
-        v = QVBoxLayout(box)
-        v.addWidget(_hint('Google Calendar and Microsoft 365 / Outlook use <b>your own OAuth client id</b> (free; '
-                          f'step-by-step guide in <code>{DOCS}</code>). iCloud and other CalDAV servers use your user '
-                          'name and an <b>app-specific password</b>. ' + _keyring_note() +
-                          ' Sync never sends invitations.'))
+        lay.addLayout(row)
+        sync_box = Collapsible('Two-way sync: Google, Microsoft, iCloud')
+        sync_box.setObjectName('hubCalendarSync')
+        self.sync_box = sync_box
+        sync_box.addWidget(_hint('Changes go both ways; invitations are never sent. ' + _keyring_note()))
         f = QFormLayout()
         self.provider = QComboBox()
-        for label, key in (('iCloud (CalDAV)', 'icloud'), ('Other CalDAV server (Nextcloud, Fastmail, university…)',
-                                                           'caldav'),
-                           ('Google Calendar (OAuth)', 'google'), ('Microsoft 365 / Outlook (OAuth)', 'microsoft')):
+        for label, key in (('iCloud', 'icloud'), ('Other CalDAV server', 'caldav'),
+                           ('Google Calendar', 'google'), ('Microsoft 365 / Outlook', 'microsoft')):
             self.provider.addItem(label, key)
         f.addRow('Service', self.provider)
         self.url = QLineEdit('https://caldav.icloud.com/')
         f.addRow('Server address', self.url)
         self.user = QLineEdit()
-        self.user.setPlaceholderText('Apple ID / user name / e-mail')
+        self.user.setPlaceholderText('Apple ID, user name or e-mail')
         f.addRow('Account', self.user)
         self.password = QLineEdit()
         self.password.setEchoMode(QLineEdit.EchoMode.Password)
-        self.password.setPlaceholderText('app-specific password (kept in the keyring)')
+        self.password.setPlaceholderText('App password (kept in the keyring)')
         f.addRow('Password', self.password)
         self.client_id = QLineEdit()
-        self.client_id.setPlaceholderText('your OAuth client id')
+        self.client_id.setPlaceholderText('Your OAuth client id')
         f.addRow('OAuth client id', self.client_id)
         self.client_secret = QLineEdit()
         self.client_secret.setEchoMode(QLineEdit.EchoMode.Password)
-        self.client_secret.setPlaceholderText('Google desktop client only: its client secret (keyring)')
+        self.client_secret.setPlaceholderText('Google only (kept in the keyring)')
         f.addRow('OAuth client secret', self.client_secret)
         self.interval = QSpinBox()
         self.interval.setRange(5, 1440)
         self.interval.setValue(30)
         self.interval.setSuffix(' min')
         f.addRow('Sync every', self.interval)
-        v.addLayout(f)
+        holder = QWidget()
+        holder.setLayout(f)
+        sync_box.addWidget(holder)
         row = QHBoxLayout()
-        self.connect_b = QPushButton('Connect and add calendar…')
+        self.connect_b = QPushButton('Connect…')
         set_icon(self.connect_b, 'refresh')
+        self.connect_b.setToolTip('Sign in and add the calendar')
         self.connect_b.clicked.connect(self.connect_sync)
         self.sync_now = QPushButton('Sync now')
         self.sync_now.clicked.connect(self.sync_all)
         row.addWidget(self.connect_b)
         row.addWidget(self.sync_now)
         row.addStretch(1)
-        v.addLayout(row)
+        sync_box.addLayout(row)
         self.sync_status = _hint('')
-        v.addWidget(self.sync_status)
-        lay.addWidget(box)
+        sync_box.addWidget(self.sync_status)
+        sync_box.addWidget(_learn_more(GUIDE_URL, 'Learn more: setting up Google and Microsoft sync'))
+        lay.addWidget(sync_box)
         lay.addStretch(1)
         self.provider.currentIndexChanged.connect(self._provider)
         self._provider()
@@ -303,7 +346,7 @@ class CalendarPage(QWidget):
             return
         cid = self.client_id.text().strip()
         if not cid:
-            QMessageBox.warning(self, 'Sync', f'Enter your OAuth client id first (guide: {DOCS}).')
+            QMessageBox.warning(self, 'Sync', 'Enter your OAuth client id first (see Learn more).')
             return
         if key == 'google' and self.client_secret.text():
             secrets.put('oauth-secret:google', self.client_secret.text())
@@ -349,7 +392,52 @@ class CalendarPage(QWidget):
         self.jobs.append(_Job(self, work, lambda r, err: (self.sync_status.setText(err or f'Done: {r}'),
                                                           self.org.changed('calendar'), self.fill())))
 
+    def _meetings(self, lay, conf: dict):
+        from ...organizer.reminders import MEETING_CHOICES, meeting_settings
+        current = meeting_settings(conf)
+        _section(lay, 'Meeting reminders')
+        self.meet_on = QCheckBox('Remind me before meetings')
+        self.meet_on.setToolTip('A small window with Join appears on top before each meeting.')
+        self.meet_on.setChecked(current['on'])
+        lay.addWidget(self.meet_on)
+        row = QHBoxLayout()
+        self.meet_minutes = QComboBox()
+        for m in MEETING_CHOICES:
+            self.meet_minutes.addItem('At the start' if m == 0 else f'{m} min before', m)
+        self.meet_minutes.addItem('Custom', -2)
+        self.meet_minutes.setToolTip('Each event can set its own time in its editor.')
+        self.meet_custom = QSpinBox()
+        self.meet_custom.setRange(0, 1440)
+        self.meet_custom.setSuffix(' min before')
+        self.meet_custom.setValue(current['minutes'])
+        idx = self.meet_minutes.findData(current['minutes'])
+        self.meet_minutes.setCurrentIndex(idx if idx >= 0 else self.meet_minutes.count() - 1)
+        self.meet_minutes.currentIndexChanged.connect(
+            lambda _i: self.meet_custom.setVisible(self.meet_minutes.currentData() == -2))
+        self.meet_custom.setVisible(self.meet_minutes.currentData() == -2)
+        row.addWidget(QLabel('When'))
+        row.addWidget(self.meet_minutes)
+        row.addWidget(self.meet_custom)
+        row.addStretch(1)
+        lay.addLayout(row)
+        self.meet_all = QCheckBox('Also without a link')
+        self.meet_all.setToolTip('Timed events without a video call get the reminder too.')
+        self.meet_all.setChecked(current['all_events'])
+        lay.addWidget(self.meet_all)
+        self.meet_sound = QCheckBox('Play a sound')
+        self.meet_sound.setChecked(current['sound'])
+        lay.addWidget(self.meet_sound)
+
+    def meeting_minutes(self) -> int:
+        value = self.meet_minutes.currentData()
+        return self.meet_custom.value() if value == -2 else int(value)
+
     def save(self, conf: dict):
+        conf.update(assistant_organizer=self.use.isChecked(), assistant_reminders=self.remind.isChecked(),
+                    assistant_event_tasks=self.prep.isChecked())
+        conf.update(meeting_reminders=self.meet_on.isChecked(), meeting_reminder_minutes=self.meeting_minutes(),
+                    meeting_reminder_all_events=self.meet_all.isChecked(),
+                    meeting_reminder_sound=self.meet_sound.isChecked())
         conf.update(calendar_week_start=self.week.currentData(), calendar_default_view=self.view.currentData(),
                     calendar_day_start=self.day_start.value(), calendar_work_start=self.work_start.value(),
                     calendar_work_end=max(self.work_start.value() + 1, self.work_end.value()),
@@ -365,25 +453,28 @@ class TodoPage(QWidget):
         super().__init__(parent)
         self.org = organizer
         lay = QVBoxLayout(self)
-        box = QGroupBox('To-do list')
-        f = QFormLayout(box)
+        lay.setContentsMargins(0, 0, 0, 0)
+        _section(lay, 'Tasks')
+        f = QFormLayout()
         self.default = QComboBox()
         self.default.addItem('Inbox (default)', '')          # '' = the inbox, as stored (never changed by a Save)
         for l in organizer.todo.lists():
             self.default.addItem(icon(l.get('icon', 'list'), l['color']), l['name'], l['id'])
         self.default.setCurrentIndex(max(0, self.default.findData(conf.get('todo_default_list', ''))))
-        f.addRow('New tasks go to', self.default)
-        self.completed = QCheckBox('Show completed tasks in lists')
+        self.default.setToolTip('Where new tasks go when no list is chosen.')
+        f.addRow('Default list', self.default)
+        lay.addLayout(f)
+        self.completed = QCheckBox('Show completed tasks')
+        self.completed.setToolTip('Done tasks stay in their list, crossed out.')
         self.completed.setChecked(bool(conf.get('todo_show_completed', True)))
-        f.addRow(self.completed)
-        self.on_cal = QCheckBox('Tasks with a deadline appear in the calendar (linked both ways)')
+        lay.addWidget(self.completed)
+        self.on_cal = QCheckBox('Tasks on the calendar')
+        self.on_cal.setToolTip('A task with a deadline appears in the calendar, linked both ways.')
         self.on_cal.setChecked(bool(conf.get('todo_on_calendar', True)))
-        f.addRow(self.on_cal)
-        lay.addWidget(box)
-        lay.addWidget(_hint('Quick add understands dates and times (<i>friday 10am</i>, <i>tomorrow</i>, <i>dec 5</i>, '
-                            '<i>in 3 days</i>, <i>every monday</i>), <i>#tags</i>, <i>!high</i> / <i>!med</i> / '
-                            '<i>!low</i> and <i>@List</i>. Your first to-do list was copied into this one once; the '
-                            'original file is kept unchanged.'))
+        lay.addWidget(self.on_cal)
+        _section(lay, 'Quick add')
+        lay.addWidget(_hint('Type <i>call Bob friday 10am #admin !high @Work</i>: date, tag, priority and list are '
+                            'understood.'))
         lay.addStretch(1)
 
     def save(self, conf: dict):
@@ -594,18 +685,17 @@ class AccountDialog(QDialog):
 
 
 class MailPage(QWidget):
-    title = 'E-mail accounts'
+    title = 'Email'
 
     def __init__(self, organizer, conf: dict, parent=None):
         super().__init__(parent)
         self.org = organizer
         lay = QVBoxLayout(self)
-        lay.addWidget(_hint('Connect any mailbox: Gmail, Outlook, iCloud, Yahoo, your university or work server '
-                            '(IMAP / SMTP with an app password), or sign in with Google / Microsoft using your own '
-                            f'OAuth client id (guide: <code>{DOCS}</code>). The assistant reads, searches, summarises '
-                            'and drafts. <b>Sending, replying, forwarding and moving always show the full message '
-                            'with Edit / Send / Discard</b> — full access does not change that.'))
+        lay.setContentsMargins(0, 0, 0, 0)
+        _section(lay, 'Accounts')
+        lay.addWidget(_hint('Gmail, Outlook, iCloud or any IMAP server. ' + _keyring_note()))
         self.list = QListWidget()
+        self.list.setMaximumHeight(140)
         lay.addWidget(self.list)
         row = QHBoxLayout()
         for text, ic, fn in (('Add account…', 'plus', self.add), ('Edit…', 'edit', self.edit),
@@ -616,10 +706,21 @@ class MailPage(QWidget):
             row.addWidget(b)
         row.addStretch(1)
         lay.addLayout(row)
-        self.poll = QCheckBox('Check connected accounts in the background (nothing runs when none is connected)')
+        self.poll = QCheckBox('Check in background')
+        self.poll.setToolTip('Look for new mail while an account is connected.')
         self.poll.setChecked(bool(conf.get('mail_poll', True)))
         lay.addWidget(self.poll)
-        lay.addWidget(_hint(_keyring_note()))
+        _section(lay, 'Assistant')
+        self.mail = QCheckBox('Assistant drafts mail')
+        self.mail.setToolTip('Drafts wait in the outbox; nothing is sent without your click.')
+        self.mail.setChecked(bool(conf.get('assistant_mail', True)))
+        self.admin = QCheckBox('Spot admin e-mails')
+        self.admin.setToolTip('A form or deadline in an e-mail becomes a to-do with a form card.')
+        self.admin.setChecked(bool(conf.get('admin_mail_detection', True)))
+        lay.addWidget(self.mail)
+        lay.addWidget(self.admin)
+        lay.addWidget(_hint('Sending always needs your click, also with Full access.'))
+        lay.addWidget(_learn_more(GUIDE_URL, 'Learn more: Gmail and Microsoft sign-in'))
         lay.addStretch(1)
         self.fill()
 
@@ -664,10 +765,12 @@ class MailPage(QWidget):
 
     def save(self, conf: dict):
         conf['mail_poll'] = self.poll.isChecked()
+        conf.update(assistant_mail=self.mail.isChecked(), admin_mail_detection=self.admin.isChecked())
 
 
 # ====================================================================== assistant behaviour
 class AssistantOrganizerPage(QWidget):
+    """Before 0.7 a tab of its own; its options now sit on the Calendar and Email pages. Kept for older callers."""
     title = 'Assistant & Organizer'
 
     def __init__(self, organizer, conf: dict, parent=None):
@@ -702,22 +805,24 @@ class AssistantOrganizerPage(QWidget):
                     admin_mail_detection=self.admin.isChecked())
 
 
-PAGES = [CalendarPage, TodoPage, MailPage, AssistantOrganizerPage]
+PAGES = [CalendarPage, TodoPage, MailPage]          # one settings page each; the assistant options are on them
+PAGE_KEYS = {'calendar': CalendarPage, 'todo': TodoPage, 'email': MailPage}
 
 
 def open_organizer_settings(which: str, parent=None):
     """The Agent Hub settings on the right page; without an engine, a small window with that page only."""
-    title = {'calendar': 'Calendar', 'todo': 'To-do', 'mail': 'E-mail accounts'}.get(which, 'Calendar')
+    key = {'calendar': 'calendar', 'todo': 'todo', 'mail': 'email', 'email': 'email'}.get(which, 'calendar')
+    title = {'calendar': 'Calendar', 'todo': 'To-do', 'email': 'Email'}[key]
     hub = _find_hub(parent)
     if hub is not None:
-        hub.open_settings(title)
+        hub.open_settings(key)
         return
     from ... import settings as hubsettings
     from ...host import current
     from ...organizer import shared
     root = current().data_dir()
     conf = hubsettings.load(root)
-    page_cls = {'Calendar': CalendarPage, 'To-do': TodoPage, 'E-mail accounts': MailPage}[title]
+    page_cls = PAGE_KEYS[key]
     dialog = QDialog(parent)
     dialog.setWindowTitle(title + ' settings')
     dialog.resize(720, 640)

@@ -235,6 +235,16 @@ class TodoStore:
                 self.file.save()
         return t
 
+    def restore(self, snapshot: dict) -> dict:
+        """Put back a task exactly as it was (undo), tombstone removed."""
+        self.file.reload()
+        t = dict(snapshot)
+        t['updated'] = now_ts()
+        self.file.data['deleted'].pop(t['id'], None)
+        self.file.data['tasks'][t['id']] = t
+        self.file.save()
+        return t
+
     def reorder(self, ids: list[str]):
         """New manual order (drag and drop) for the given tasks."""
         for n, tid in enumerate(ids):

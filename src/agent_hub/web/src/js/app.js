@@ -3,7 +3,7 @@ import { api, ApiError } from './api.js';
 import { h, icon, button, clear, toast, menu, promptDialog, confirmDialog, dialog, put, plain, statusMark } from './ui.js';
 import { initBridge, bridge, call, applyHostTheme } from './bridge.js';
 import { ChatView } from './chat.js';
-import { CalendarView } from './calendar.js';
+import { CalendarView, meetingPopup } from './calendar.js';
 import { TodoView } from './todo.js';
 import { MailView } from './mail.js';
 import { SettingsView } from './settings.js';
@@ -365,7 +365,9 @@ function onEvent(e) {
   if (['usage.changed', 'limits.changed'].includes(e.type)) renderRings();
   if (['organizer.changed', 'calendar.changed', 'todo.changed', 'mail.changed', 'outbox.changed'].includes(e.type)) loadBadges();
   const shown = e.data && e.data.chat && e.data.chat === state.chatId && state.view === 'chat';
-  if (e.type === 'notify' && document.visibilityState === 'visible' && e.kind !== 'run_finished' && !shown) {
+  if (e.type === 'notify' && e.kind === 'meeting') {
+    if (!bridge()) meetingPopup(e, () => { location.hash = '#/calendar'; });       // inside the app window the native popup shows
+  } else if (e.type === 'notify' && document.visibilityState === 'visible' && e.kind !== 'run_finished' && !shown) {
     toast(e.title + (e.text ? ' — ' + e.text : ''));
   }
   if (e.type === 'notify' && bridge()) call('notify', e.title, e.text || '');

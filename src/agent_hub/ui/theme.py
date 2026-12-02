@@ -230,6 +230,8 @@ QLabel#hubHeading {{ font-size: 17px; font-weight: 600; color: {t['text']}; }}
 #hubSettings QListWidget#hubFileList, #hubSettings QListWidget#hubSearchResults {{ background: {t['surface']};
     color: {t['text']}; border: 1px solid {t['border']}; border-radius: 6px; selection-background-color:
     {t['selection']}; selection-color: {t['text']}; }}
+#hubSettings QListWidget {{ background: {t['surface']}; color: {t['text']}; border: 1px solid {t['border']};
+    border-radius: 6px; }}
 #hubSettings QLineEdit {{ padding: 4px 6px; }}
 #hubSettings QLineEdit:focus, #hubSettings QSpinBox:focus {{ border-color: {t['accent']}; }}
 #hubSettings QComboBox {{ background: {t['surface']}; color: {t['text']}; border: 1px solid {t['border']};

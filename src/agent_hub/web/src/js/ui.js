@@ -81,6 +81,18 @@ export function toast(text, kind = '') {
   box.append(t);
   setTimeout(() => t.classList.add('out'), 3800);
   setTimeout(() => t.remove(), 4400);
+  return t;
+}
+
+// A toast with one action (Undo): stays 10 s, the button removes it.
+export function actionToast(text, label, onclick, iconName = '') {
+  const box = document.getElementById('toasts');
+  const b = button(label, { kind: 'small', icon: iconName, onclick: () => { t.remove(); onclick(); } });
+  const t = h('div', { class: 'toast with-action', role: 'status' }, h('span', {}, text), b);
+  box.append(t);
+  setTimeout(() => t.classList.add('out'), 9400);
+  setTimeout(() => t.remove(), 10000);
+  return t;
 }
 
 export function dialog(title, body, actions = []) {

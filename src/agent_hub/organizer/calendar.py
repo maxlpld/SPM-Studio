@@ -8,6 +8,9 @@ Event fields::
     rrule, exdates, rdates, overrides     RFC 5545 rule; excluded / extra starts; {instance start: changed fields}
     location, description, color          colour '' = the calendar's colour
     reminders                             minutes before the start (several per event)
+    kind                                  event · meeting · task · ooo (out of office) · focus (focus time)
+    conference                            the video-call link ('' = none; see ``meetings.event_link``)
+    meeting_reminder                      minutes before for the meeting popup (None = the setting, -1 = off)
     created_by                            user · assistant · todo · import · sync
     links                                 {'todo': task id, 'email': message id, 'chat': chat id}
     created, updated
@@ -27,7 +30,10 @@ PALETTE = ['#4285F4', '#0B8043', '#D50000', '#F4511E', '#8E24AA', '#039BE5', '#E
            '#7986CB', '#616161', '#3F51B5']
 EVENT_FIELDS = ('title', 'start', 'end', 'all_day', 'tz', 'rrule', 'exdates', 'rdates', 'overrides', 'location',
                 'description', 'color', 'reminders', 'calendar', 'links', 'status', 'categories', 'url',
-                'created_by', 'remote')
+                'created_by', 'remote', 'kind', 'conference', 'meeting_reminder')
+KINDS = ('event', 'meeting', 'task', 'ooo', 'focus')
+KIND_LABELS = {'event': 'Event', 'meeting': 'Meeting', 'task': 'Task', 'ooo': 'Out of office', 'focus': 'Focus time'}
+KIND_ICONS = {'event': 'calendar', 'meeting': 'video', 'task': 'circle-check', 'ooo': 'away', 'focus': 'focus'}
 
 
 def parse_time(text: str):
@@ -162,11 +168,19 @@ class CalendarStore:
         ev = dict(base or {'uid': '', 'title': 'Event', 'start': '', 'end': '', 'all_day': False, 'tz': '',
                            'rrule': '', 'exdates': [], 'rdates': [], 'overrides': {}, 'location': '',
                            'description': '', 'color': '', 'reminders': [], 'calendar': '', 'links': {},
-                           'created_by': 'user', 'status': '', 'categories': [], 'url': ''})
+                           'created_by': 'user', 'status': '', 'categories': [], 'url': '', 'kind': 'event',
+                           'conference': '', 'meeting_reminder': None})
         for key in EVENT_FIELDS:
             if key in fields:
                 ev[key] = fields[key]
         ev['title'] = str(ev.get('title') or '(no title)')[:300]
+        ev['kind'] = ev.get('kind') if ev.get('kind') in KINDS else 'event'
+        ev['conference'] = str(ev.get('conference') or '').strip()[:2000]
+        mr = ev.get('meeting_reminder')
+        try:
+            ev['meeting_reminder'] = None if mr in (None, '') else max(-1, min(10080, int(mr)))
+        except (TypeError, ValueError):
+            ev['meeting_reminder'] = None
         ev['all_day'] = bool(ev.get('all_day'))
         start = parse_time(ev['start']) if ev.get('start') else None
         if start is None:
@@ -240,6 +254,16 @@ class CalendarStore:
                 self.file.save()
         return ev
 
+    def restore(self, snapshot: dict) -> dict:
+        """Put back an event exactly as it was (undo of a delete or of a change), tombstone removed."""
+        self.file.reload()
+        ev = dict(snapshot)
+        ev['updated'] = now_ts()
+        self.file.data['deleted'].pop(ev['uid'], None)
+        self.file.data['events'][ev['uid']] = ev
+        self.file.save()
+        return ev
+
     def move(self, uid: str, new_start, new_end=None) -> dict:
         """Drag in the grid: keeps the duration unless ``new_end`` is given."""
         ev = self.get(uid)
@@ -258,24 +282,32 @@ class CalendarStore:
         ev = self.get(uid)
         overrides = dict(ev.get('overrides') or {})
         changed = dict(overrides.get(instance) or {})
-        for key in ('title', 'start', 'end', 'location', 'description', 'color', 'all_day'):
+        for key in ('title', 'start', 'end', 'location', 'description', 'color', 'all_day', 'conference',
+                    'meeting_reminder'):
             if key in fields:
                 changed[key] = iso(parse_time(fields[key])) if key in ('start', 'end') else fields[key]
         overrides[instance] = changed
         return self.update(uid, overrides=overrides)
 
-    def split_series(self, uid: str, instance: str, **fields) -> dict:
-        """"This and following events": end the series before ``instance`` and start a new one there."""
+    def end_series_before(self, uid: str, instance: str) -> dict:
+        """Delete "this and following events": the series ends just before ``instance``."""
         ev = self.get(uid)
         rule = rrule.parse(ev['rrule'])
         first = parse_time(instance)
         rule['count'] = None
-        rule['until'] = (first - dt.timedelta(seconds=1)) if isinstance(first, dt.datetime) else \
-            first - dt.timedelta(days=1)
-        self.update(uid, rrule=rrule.to_text(rule))
+        rule['until'] = first - (dt.timedelta(seconds=1) if isinstance(first, dt.datetime) else dt.timedelta(days=1))
+        return self.update(uid, rrule=rrule.to_text(rule))
+
+    def split_series(self, uid: str, instance: str, **fields) -> dict:
+        """"This and following events": end the series before ``instance`` and start a new one there."""
+        ev = self.get(uid)
+        first = parse_time(instance)
         duration = parse_time(ev['end']) - parse_time(ev['start'])
         new = {k: ev[k] for k in EVENT_FIELDS if k in ev and k not in ('overrides', 'exdates')}
-        new.update(start=iso(first), end=iso(first + duration), **fields)
+        new.update(start=iso(first), end=iso(first + duration))
+        new.update(fields)                                   # the editor's own start / end win
+        self._clean(dict(new))                               # refuse a bad change before touching the series
+        self.end_series_before(uid, instance)
         new['links'] = {}
         return self.create(new, created_by=ev.get('created_by', 'user'))
 
@@ -338,7 +370,11 @@ class CalendarStore:
                         'color': o.get('color') or ev.get('color') or cal.get('color', PALETTE[0]),
                         'calendar': cal['id'], 'calendar_name': cal['name'], 'readonly': bool(cal.get('readonly')),
                         'reminders': list(ev.get('reminders', [])), 'created_by': ev.get('created_by', 'user'),
-                        'links': dict(ev.get('links') or {}), 'tz': tz})
+                        'links': dict(ev.get('links') or {}), 'tz': tz,
+                        'kind': 'task' if (ev.get('links') or {}).get('todo') else (ev.get('kind') or 'event'),
+                        'conference': o.get('conference', ev.get('conference', '')), 'url': ev.get('url', ''),
+                        'meeting_reminder': o.get('meeting_reminder', ev.get('meeting_reminder')),
+                        'status': ev.get('status', '')})
         return out
 
     def search(self, query: str, start=None, end=None, limit: int = 50) -> list[dict]:

@@ -101,6 +101,8 @@ class Api:
         r('POST', '/api/v1/calendar/events', self.calendar_create)
         r('PATCH', '/api/v1/calendar/events/{id}', self.calendar_update)
         r('DELETE', '/api/v1/calendar/events/{id}', self.calendar_delete)
+        r('POST', '/api/v1/calendar/restore', self.calendar_restore)
+        r('POST', '/api/v1/calendar/link', self.calendar_link)
         r('GET', '/api/v1/calendar/search', lambda q: {'events': self.org_call(
             lambda o: o.calendar.search(q.q('q')))})
         r('GET', '/api/v1/calendar/ics', self.calendar_ics)
@@ -650,12 +652,16 @@ class Api:
     def calendar_events(self, q):
         start = q.q('start') or dt.date.today().isoformat()
         end = q.q('end') or (dt.date.fromisoformat(start[:10]) + dt.timedelta(days=7)).isoformat()
-        return {'events': self.org_call(lambda o: o.calendar.occurrences(start, end))}
+        from ..organizer import meetings
+        found = self.org_call(lambda o: o.calendar.occurrences(start, end))
+        return {'events': [dict(o, link=meetings.event_link(o)) for o in found]}
 
     def calendar_create(self, q):
         fields = dict(q.body or {})
-        event = self.org_call(lambda o: o.create_event(fields, created_by='user'))
+        event = self.org_call(lambda o: o.create_entry(fields, created_by='user'))
         self.engine.events.publish('organizer.changed', kind='calendar')
+        if fields.get('kind') == 'task':
+            self.engine.events.publish('organizer.changed', kind='todo')
         return event
 
     def calendar_update(self, q):
@@ -678,12 +684,34 @@ class Api:
         uid, instance, scope = q.params['id'], q.q('instance'), q.q('scope', 'all')
 
         def go(o):
+            snap = o.snapshot(uid)
             if instance and scope == 'this':
-                return o.calendar.delete_occurrence(uid, instance)
-            return o.delete_event(uid)
-        self.org_call(go)
+                o.calendar.delete_occurrence(uid, instance)
+            elif instance and scope == 'following':
+                o.calendar.end_series_before(uid, instance)
+            else:
+                o.delete_event(uid)
+            return snap
+        snap = self.org_call(go)
         self.engine.events.publish('organizer.changed', kind='calendar')
-        return {'deleted': uid}
+        return {'deleted': uid, 'undo': snap}
+
+    def calendar_link(self, q):
+        """The meeting link the editor shows while typing: {conference, location, description} → detected link."""
+        from ..organizer import meetings
+        body = q.body or {}
+        return {'link': meetings.event_link({k: str(body.get(k, ''))[:4000] for k in
+                                              ('conference', 'location', 'description')})}
+
+    def calendar_restore(self, q):
+        """Undo a delete: the snapshot returned by DELETE /calendar/events/{id}."""
+        snap = (q.body or {}).get('undo') or {}
+        if not isinstance(snap.get('event'), dict) or not snap['event'].get('uid'):
+            raise ValueError('nothing to restore')
+        event = self.org_call(lambda o: o.restore(snap))
+        self.engine.events.publish('organizer.changed', kind='calendar')
+        self.engine.events.publish('organizer.changed', kind='todo')
+        return event
 
     def calendar_ics(self, q):
         text = self.org_call(lambda o: o.calendar.export_ics([q.q('calendar')] if q.q('calendar') else None))
@@ -836,7 +864,7 @@ class Api:
             conn = next((c for c in ss.load_ai().get('connections', []) if c['id'] == conf.get('voice_cloud_connection')),
                         None)
             if conn is None:
-                raise ValueError('choose the cloud transcription connection in Settings › Voice')
+                raise ValueError('choose the cloud account in Settings › Voice')
             text = speech.transcribe_cloud(pcm, conn.get('base') or ss.PROVIDERS[conn['provider']]['base'],
                                            ss.api_key(conn), lang)
         else:

@@ -18,16 +18,16 @@ export function runWizard(root, state) {
       async () => [h('h1', {}, 'Welcome to Agent Hub'),
         h('p', { class: 'muted' }, 'Choose how you want to use it. You can change this later in Settings › Mode & server.'),
         h('div', { class: 'modes' }, [
-          ['direct', 'Direct', 'Chat with a cloud API or a local model. Simple setup, no agent tools.', 'chat'],
-          ['local', 'Local agent', 'Pi, Claude Code and Codex on this computer: approvals, skills, worktrees.', 'laptop'],
-          ['remote', 'Remote agent', 'The same on your home server or VPS; this app is a window to it.', 'server']].map(([k, t, d, ic]) =>
+          ['direct', 'Cloud only (no agents)', 'Chat with cloud or local models. No agents, no file tools.', 'cloud'],
+          ['local', 'This computer', 'Agents run here in the background, also when the window is closed.', 'laptop'],
+          ['remote', 'My server', 'Agents run on your own server; this app is one of its devices.', 'server']].map(([k, t, d, ic]) =>
           h('button', { class: 'mode-card' + (mode === k ? ' active' : ''), type: 'button', 'aria-pressed': String(mode === k),
             onclick: () => { mode = k; render(); } }, icon(ic), h('h4', {}, t), h('p', {}, d)))),
         await diagram('modes')],
       async () => {
         if (mode === 'remote') {
           return [h('h1', {}, 'Connect to your server'), h('p', { class: 'muted' }, 'Set up the server first (Settings › Mode & server › Server guide ' +
-            'has every step). Then in Settings › Mode & server › Connect to an Agent Hub server, give its address and the pairing code.'),
+            'has every step). Then in Settings › Mode & server, choose My server, give its address, press Connect and type the pairing code.'),
           await diagram('overview')];
         }
         const b = (await api.get('/api/v1/backends')).backends;

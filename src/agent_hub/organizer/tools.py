@@ -206,9 +206,15 @@ def _task_line(t, store) -> str:
 
 def _event_fields(r: dict, organizer) -> dict:
     fields = {}
-    for key in ('title', 'location', 'description', 'color', 'rrule', 'tz'):
+    for key in ('title', 'location', 'description', 'color', 'rrule', 'tz', 'conference'):
         if key in r:
             fields[key] = r[key]
+    if r.get('kind') in ('event', 'meeting', 'ooo', 'focus', 'task'):
+        fields['kind'] = r['kind']
+    if r.get('video'):
+        fields['conference'] = r['video']
+    if 'meeting_reminder' in r:
+        fields['meeting_reminder'] = r['meeting_reminder']
     if 'all_day' in r:
         fields['all_day'] = bool(r['all_day'])
     for key in ('start', 'end'):
@@ -247,8 +253,11 @@ def cal_create(r, org):
     fields = _event_fields(r, org)
     if 'start' not in fields:
         raise ValueError('calendar.create needs a start')
-    ev = org.create_event(dict(fields, links={k: r[k] for k in ('todo', 'email', 'chat') if r.get(k)}),
+    ev = org.create_entry(dict(fields, links={k: r[k] for k in ('todo', 'email', 'chat') if r.get(k)}),
                           created_by='assistant')
+    if not ev.get('uid'):                                 # a Task became a to-do without a date entry
+        return {'text': f"Created the to-do “{ev['title']}”", 'card': {'kind': 'created_task', 'id': ev.get('todo', ''),
+                                                                      'title': ev['title']}}
     card = {'kind': 'created_event', 'uid': ev['uid'], 'title': ev['title'], 'start': ev['start'], 'end': ev['end'],
             'all_day': ev['all_day']}
     return {'text': f"Created “{ev['title']}” {ev['start']} → {ev['end']} (uid {ev['uid']})", 'card': card}
@@ -585,7 +594,9 @@ Use a tool by writing, on its own line, `<hub-tool>{{"tool": "…", …}}</hub-t
 Agent Hub runs them after your reply and sends you the results of reads; then continue. Times are local ISO
 (`2026-12-01T14:00`, a date alone for all-day). Use the uid / id values from the results.
 - calendar.list {{start, end, query?}} · calendar.search {{query}} · calendar.free_time {{start, end, minutes, day_start?, day_end?}}
-- calendar.create {{title, start, end?, all_day?, rrule?, location?, description?, reminders?: [minutes], calendar?}}
+- calendar.create {{title, start, end?, all_day?, kind?: event|meeting|task|ooo|focus, video?: meeting link, rrule?,
+  location?, description?, reminders?: [minutes], meeting_reminder?: minutes, calendar?}} — "add a meeting tomorrow at
+  10" → kind meeting, start tomorrow 10:00, end one hour later; a meeting link the user gives goes in video
 - calendar.plan {{title, minutes, start?, end?, block_minutes?, todo?}} — books free time ("plan 3 hours for the report this week")
 - calendar.update {{uid, instance?, …fields}} · calendar.delete {{uid, instance?}} — the user approves changes to events they made
 - calendar.remind {{uid, minutes_before, reason}} or {{title, at, reason}} — add a reminder on your own initiative when

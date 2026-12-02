@@ -107,10 +107,10 @@ def sign_in_script(folder: Path, sign_out: bool = False) -> Path:
 def agent_context(login: str) -> str:
     if not gh_path():
         return ('## GitHub\nThe GitHub CLI (gh) is not installed. If the user asks for GitHub work, tell them to '
-                'install it and sign in from Agent Hub › Settings › Connections › GitHub.')
+                'install it and sign in from Agent Hub › Settings › Agents › GitHub.')
     if not login:
         return ('## GitHub\nGitHub CLI installed but not signed in. For GitHub work ask the user to sign in '
-                '(Agent Hub › Settings › Connections › GitHub › Sign in).')
+                '(Agent Hub › Settings › Agents › GitHub › Sign in).')
     return f"""## GitHub (signed in as `{login}` through the GitHub CLI)
 - Use `git` and `gh` for GitHub work. Pushes, releases and pull requests are shown to the user for approval
   unless full access is on.

@@ -1,7 +1,12 @@
 """To-do window: smart views (Today, Upcoming, Overdue, Completed, All), lists with colour and icon, tags,
 search / sort / filter, drag-and-drop order, natural-language quick add (``call Bob friday 10am #admin !high``),
-a detail pane (notes, list, deadline with optional time, start date, priority, tags, repeat, subtasks, links),
-and the Notes page of the first to-do version. Tasks with a deadline appear in the calendar (linked both ways)."""
+a detail panel (notes, list, deadline with optional time, start date, priority, tags, repeat, subtasks, links),
+and the Notes page of the first to-do version. Tasks with a deadline appear in the calendar (linked both ways).
+
+The detail panel is hidden until it is asked for: double-click a task, press Enter or Ctrl+E on it, choose Edit
+in its menu, or add a task with details (Shift+Enter in the quick-add field). Esc, its close icon or a click on
+empty space hides it again and the list takes the full width; its width is remembered (``todo_panel_width``).
+An unset date reads "No date" (a placeholder), never a made-up date."""
 from __future__ import annotations
 
 from ..theme import scale_font
@@ -24,6 +29,7 @@ from ..widgets import icon_button
 from .common import bridge, t
 
 ROLE = Qt.ItemDataRole.UserRole
+DETAILS_MIN = 300                                  # the detail panel lays out within this width
 PRIORITY_COLORS = {3: '#E5534B', 2: '#E8A33D', 1: '#4C8DF6', 0: ''}
 SMART = [('today', 'Today', 'today'), ('upcoming', 'Upcoming', 'upcoming'), ('overdue', 'Overdue', 'overdue'),
          ('completed', 'Completed', 'circle-check'), ('all', 'All tasks', 'list'), ('notes', 'Notes', 'notes')]
@@ -143,6 +149,30 @@ class TaskDelegate(QStyledItemDelegate):
 
 class TaskList(QListWidget):
     reordered = Signal(list)
+    emptyClicked = Signal()
+    openRequested = Signal()
+
+    def mousePressEvent(self, event):
+        if self.itemAt(event.position().toPoint()) is None:
+            self.clearSelection()
+            self.setCurrentItem(None)
+            self.emptyClicked.emit()
+            return
+        super().mousePressEvent(event)
+
+    def mouseDoubleClickEvent(self, event):
+        item = self.itemAt(event.position().toPoint())
+        if item is not None:
+            self.setCurrentItem(item)
+            self.openRequested.emit()
+            return
+        super().mouseDoubleClickEvent(event)
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.currentItem() is not None:
+            self.openRequested.emit()
+            return
+        super().keyPressEvent(event)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -158,9 +188,144 @@ class TaskList(QListWidget):
         self.reordered.emit([self.item(i).data(ROLE)['id'] for i in range(self.count()) if self.item(i).data(ROLE)])
 
 
+DATE_FORMATS = ('%a %d %b %Y', '%d %b %Y', '%a %d %B %Y', '%d %B %Y', '%Y-%m-%d', '%d.%m.%Y', '%d/%m/%Y')
+
+
+def parse_date_text(text: str, today: dt.date | None = None) -> dt.date | None:
+    """A date typed in a date field ('Thu 3 Dec 2026', '3 Dec', '2026-12-03', 'today', 'tomorrow'); None if empty
+    or not a date."""
+    text = ' '.join(str(text or '').split())
+    if not text:
+        return None
+    today = today or dt.date.today()
+    low = text.lower()
+    if low in ('today', 'tomorrow', 'yesterday'):
+        return today + dt.timedelta(days={'today': 0, 'tomorrow': 1, 'yesterday': -1}[low])
+    for fmt in DATE_FORMATS:
+        try:
+            value = dt.datetime.strptime(text, fmt).date()
+        except ValueError:
+            continue
+        return value
+    for fmt in ('%d %b %Y', '%d %B %Y'):                  # "3 Dec": this year
+        try:
+            return dt.datetime.strptime(f'{text} {today.year}', fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def date_text(day: dt.date) -> str:
+    return f"{day:%a} {day.day} {day:%b %Y}"
+
+
+class OptionalDate(QLineEdit):
+    """A date that may be unset: empty reads "No date" (placeholder). A calendar icon opens a month to pick from;
+    the clear button removes the date. Typing works too."""
+    changed = Signal()
+
+    def __init__(self, placeholder: str = 'No date', parent=None):
+        super().__init__(parent)
+        self._value = None
+        self.setPlaceholderText(placeholder)
+        self.setClearButtonEnabled(True)
+        self.setMinimumWidth(80)
+        act = self.addAction(icon('calendar', t('muted')), QLineEdit.ActionPosition.TrailingPosition)
+        act.setToolTip('Pick a date')
+        act.triggered.connect(self.pick)
+        self.editingFinished.connect(self._typed)
+        self.textChanged.connect(lambda text: self._cleared() if not text else None)
+
+    def date(self) -> dt.date | None:
+        return self._value
+
+    def setDate(self, value):
+        if isinstance(value, QDate):
+            value = dt.date(value.year(), value.month(), value.day()) if value.isValid() else None
+        self._value = value
+        self.blockSignals(True)
+        self.setText(date_text(value) if value else '')
+        self.blockSignals(False)
+
+    def _typed(self):
+        found = parse_date_text(self.text())
+        if found is None and self.text().strip():
+            self.setDate(self._value)                       # not a date: back to what it was
+            return
+        if found != self._value:
+            self.setDate(found)
+            self.changed.emit()
+
+    def _cleared(self):
+        if self._value is not None:
+            self._value = None
+            self.changed.emit()
+
+    def pick(self):
+        from PySide6.QtWidgets import QCalendarWidget
+        menu = QMenu(self)
+        cal = QCalendarWidget(menu)
+        day = self._value or dt.date.today()
+        cal.setSelectedDate(QDate(day.year, day.month, day.day))
+        from PySide6.QtWidgets import QWidgetAction
+        holder = QWidgetAction(menu)
+        holder.setDefaultWidget(cal)
+        menu.addAction(holder)
+
+        def chosen(d):
+            menu.close()
+            self.setDate(d)
+            self.changed.emit()
+        cal.clicked.connect(chosen)
+        cal.activated.connect(chosen)
+        menu.exec(self.mapToGlobal(self.rect().bottomLeft()))
+
+
+class OptionalTime(QLineEdit):
+    """A time that may be unset: empty reads "No time". Accepts 9, 9:30, 09.30, 14h15."""
+    changed = Signal()
+
+    def __init__(self, placeholder: str = 'No time', parent=None):
+        super().__init__(parent)
+        from PySide6.QtCore import QRegularExpression
+        from PySide6.QtGui import QRegularExpressionValidator
+        self._value = None
+        self.setPlaceholderText(placeholder)
+        self.setClearButtonEnabled(True)
+        self.setMinimumWidth(70)
+        self.setValidator(QRegularExpressionValidator(QRegularExpression(r'^\s*([01]?\d|2[0-3])([:.h]([0-5]\d?)?)?\s*$')))
+        self.editingFinished.connect(self._typed)
+        self.textChanged.connect(lambda text: self._cleared() if not text else None)
+
+    def time(self) -> dt.time | None:
+        return self._value
+
+    def setTime(self, value):
+        self._value = value
+        self.blockSignals(True)
+        self.setText(value.strftime('%H:%M') if value else '')
+        self.blockSignals(False)
+
+    def _typed(self):
+        import re as _re
+        m = _re.match(r'^\s*(\d{1,2})(?:[:.h](\d{1,2})?)?\s*$', self.text())
+        value = dt.time(int(m.group(1)), int(m.group(2) or 0)) if m else None
+        if value != self._value:
+            self.setTime(value)
+            self.changed.emit()
+        else:
+            self.setTime(value)
+
+    def _cleared(self):
+        if self._value is not None:
+            self._value = None
+            self.changed.emit()
+
+
 class Details(QScrollArea):
     """Edit one task. Changes are saved as you type (short delay)."""
     changed = Signal()
+    closeRequested = Signal()
 
     def __init__(self, organizer, parent=None):
         super().__init__(parent)
@@ -175,36 +340,36 @@ class Details(QScrollArea):
         lay = QVBoxLayout(box)
         lay.setContentsMargins(14, 12, 14, 12)
         lay.setSpacing(8)
+        head = QHBoxLayout()
+        head.setSpacing(6)
         self.title = QLineEdit()
+        self.title.setPlaceholderText('Task name')
+        self.title.setAccessibleName('Task name')
         f = self.title.font()
         scale_font(f, 1.25)
         self.title.setFont(f)
-        lay.addWidget(self.title)
+        head.addWidget(self.title, 1)
+        self.close_button = icon_button('close', 'Close the details (Esc)')
+        self.close_button.setAccessibleName('Close the details')
+        self.close_button.clicked.connect(self.closeRequested.emit)
+        head.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignTop)
+        lay.addLayout(head)
         form = QFormLayout()
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+        self.form = form
         lay.addLayout(form)
         self.list = QComboBox()
         form.addRow('List', self.list)
-        due_row = QHBoxLayout()
-        self.has_due = QCheckBox()
-        self.due = QDateEdit()
-        self.due.setCalendarPopup(True)
-        self.due.setDisplayFormat('ddd d MMM yyyy')
-        self.has_time = QCheckBox('at')
-        self.time = QDateTimeEdit()
-        self.time.setDisplayFormat('HH:mm')
-        for w in (self.has_due, self.due, self.has_time, self.time):
-            due_row.addWidget(w)
-        due_row.addStretch(1)
-        form.addRow('Deadline', due_row)
-        start_row = QHBoxLayout()
-        self.has_start = QCheckBox()
-        self.start = QDateEdit()
-        self.start.setCalendarPopup(True)
-        self.start.setDisplayFormat('ddd d MMM yyyy')
-        start_row.addWidget(self.has_start)
-        start_row.addWidget(self.start)
-        start_row.addStretch(1)
-        form.addRow('Start', start_row)
+        self.due = OptionalDate('No date')
+        self.due.setAccessibleName('Deadline')
+        form.addRow('Deadline', self.due)
+        self.time = OptionalTime('No time')
+        self.time.setAccessibleName('Deadline time')
+        form.addRow('Time', self.time)
+        self.start = OptionalDate('No date')
+        self.start.setAccessibleName('Start date')
+        form.addRow('Start', self.start)
         self.priority = QComboBox()
         for k, v in PRIORITIES.items():
             self.priority.addItem(icon('flag', PRIORITY_COLORS[k]) if k else icon('flag', t('subtle')), v, k)
@@ -240,9 +405,12 @@ class Details(QScrollArea):
         add_file = QPushButton('Link a file…')
         set_icon(add_file, 'attach')
         add_file.clicked.connect(self._add_file)
-        delete = QPushButton('Delete task')
+        delete = QPushButton('Delete')
         set_icon(delete, 'trash')
+        delete.setToolTip('Delete this task')
         delete.clicked.connect(self._delete)
+        self.delete_button = delete
+        self.file_button = add_file
         row.addWidget(add_file)
         row.addStretch(1)
         row.addWidget(delete)
@@ -260,11 +428,8 @@ class Details(QScrollArea):
         self.notes.textChanged.connect(lambda: self._timer.start() if not self._loading else None)
         for w in (self.list, self.priority, self.repeat):
             w.activated.connect(lambda _i: self.save())
-        for w in (self.has_due, self.has_time, self.has_start):
-            w.toggled.connect(lambda _on: self.save())
-        for w in (self.due, self.start):
-            w.dateChanged.connect(lambda _d: self.save() if not self._loading else None)
-        self.time.timeChanged.connect(lambda _t: self.save() if not self._loading else None)
+        for w in (self.due, self.time, self.start):
+            w.changed.connect(lambda: self.save() if not self._loading else None)
         self.new_sub.returnPressed.connect(self._add_sub)
         self.subs.itemChanged.connect(self._sub_changed)
         self.setEnabled(False)
@@ -274,6 +439,16 @@ class Details(QScrollArea):
         self.task_id = tid if task else ''
         self.setEnabled(task is not None)
         if task is None:
+            self._loading = True
+            self.title.clear()
+            for w in (self.due, self.start):
+                w.setDate(None)
+            self.time.setTime(None)
+            self.notes.clear()
+            self.tags.clear()
+            self.subs.clear()
+            self.links.clear()
+            self._loading = False
             return
         self._loading = True
         self.title.setText(task['title'])
@@ -282,16 +457,11 @@ class Details(QScrollArea):
             self.list.addItem(icon(l.get('icon', 'list'), l['color']), l['name'], l['id'])
         self.list.setCurrentIndex(max(0, self.list.findData(task['list'])))
         due = parse_due(task.get('due'))
-        self.has_due.setChecked(due is not None)
-        day = (due.date() if isinstance(due, dt.datetime) else due) or dt.date.today()
-        self.due.setDate(QDate(day.year, day.month, day.day))
-        self.has_time.setChecked(isinstance(due, dt.datetime))
-        tm = due.time() if isinstance(due, dt.datetime) else dt.time(9)
-        self.time.setTime(QTime(tm.hour, tm.minute))
+        self.due.setDate(due.date() if isinstance(due, dt.datetime) else due)
+        self.time.setTime(due.time() if isinstance(due, dt.datetime) else None)
+        self.time.setEnabled(due is not None)
         start = parse_due(task.get('start'))
-        self.has_start.setChecked(start is not None)
-        sd = start or dt.date.today()
-        self.start.setDate(QDate(sd.year, sd.month, sd.day))
+        self.start.setDate(start.date() if isinstance(start, dt.datetime) else start)
         self.priority.setCurrentIndex(self.priority.findData(task['priority']))
         self.tags.setText(' '.join('#' + x for x in task['tags']))
         i = self.repeat.findData(task.get('rrule', ''))
@@ -346,22 +516,12 @@ class Details(QScrollArea):
         if self._loading or not self.task_id:
             return
         due = ''
-        if self.has_due.isChecked():
-            d = self.due.date()
-            day = dt.date(d.year(), d.month(), d.day())
-            if self.has_time.isChecked():
-                tm = self.time.time()
-                due = dt.datetime.combine(day, dt.time(tm.hour(), tm.minute())).strftime('%Y-%m-%dT%H:%M')
-            else:
-                due = day.isoformat()
-        start = ''
-        if self.has_start.isChecked():
-            d = self.start.date()
-            start = dt.date(d.year(), d.month(), d.day()).isoformat()
-        self.due.setEnabled(self.has_due.isChecked())
-        self.has_time.setEnabled(self.has_due.isChecked())
-        self.time.setEnabled(self.has_due.isChecked() and self.has_time.isChecked())
-        self.start.setEnabled(self.has_start.isChecked())
+        day = self.due.date()
+        if day is not None:
+            tm = self.time.time()
+            due = dt.datetime.combine(day, tm).strftime('%Y-%m-%dT%H:%M') if tm is not None else day.isoformat()
+        start = self.start.date().isoformat() if self.start.date() else ''
+        self.time.setEnabled(day is not None)
         try:
             self.org.update_task(self.task_id, title=self.title.text().strip() or 'Task', list=self.list.currentData(),
                                  due=due, start=start, priority=self.priority.currentData(),
@@ -435,12 +595,17 @@ class TodoWindow(QMainWindow):
         split.addWidget(self._center())
         self.details = Details(self.org)
         self.details.changed.connect(self._refresh_soon)
+        self.details.closeRequested.connect(self.close_details)
+        self.details.setMinimumWidth(DETAILS_MIN)
         split.addWidget(self.details)
-        split.setSizes([220, 540, 380])
         split.setStretchFactor(1, 1)
-        split.setChildrenCollapsible(True)
+        split.setChildrenCollapsible(False)
         split.setMinimumWidth(300)                 # explicit: the window may narrow into its compact form
+        split.splitterMoved.connect(self._panel_moved)
         self.split = split
+        self.panel_width = max(DETAILS_MIN, int(_conf().get('todo_panel_width', 360) or 360))
+        self.details.hide()                        # shown only when asked for (double-click, Enter, Edit …)
+        split.setSizes([220, 900, 0])
         lay.addWidget(split)
         self.compact_mode = False
         self._timer = QTimer(self)
@@ -448,6 +613,10 @@ class TodoWindow(QMainWindow):
         self._timer.setInterval(150)
         self._timer.timeout.connect(self.refresh)
         self.bridge.todoChanged.connect(self._refresh_soon)
+        self._save_width = QTimer(self)
+        self._save_width.setSingleShot(True)
+        self._save_width.setInterval(400)
+        self._save_width.timeout.connect(self._store_width)
         self._shortcuts()
         self.apply_theme()
         self.select_view('today')
@@ -489,15 +658,20 @@ class TodoWindow(QMainWindow):
         self.lists.itemClicked.connect(lambda i: self.select_list(i.data(ROLE)[1]))
         self.lists.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.lists.customContextMenuRequested.connect(self._list_menu)
-        lay.addWidget(self.lists, 1)
+        self.lists.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        lay.addWidget(self.lists)
         lab = QLabel('Tags')
         lab.setObjectName('todoSection')
         lay.addWidget(lab)
         self.tags = QListWidget()
         self.tags.setObjectName('todoNav')
-        self.tags.setMaximumHeight(140)
         self.tags.itemClicked.connect(lambda i: self.select_tag(i.data(ROLE)[1]))
         lay.addWidget(self.tags)
+        self.tags_hint = QLabel('Tags appear here when you add #tag to a task')
+        self.tags_hint.setObjectName('hubHint')
+        self.tags_hint.setWordWrap(True)
+        lay.addWidget(self.tags_hint)
+        lay.addStretch(1)
         return side
 
     def _center(self):
@@ -546,12 +720,20 @@ class TodoWindow(QMainWindow):
         self.more.setMenu(self._more_menu())
         row.addWidget(self.more)
         lay.addLayout(row)
-        self.quick = QLineEdit()
+        quick_row = QHBoxLayout()
+        quick_row.setSpacing(6)
+        self.quick = QuickAdd()
         self.quick.setObjectName('todoQuick')
         self.quick.setPlaceholderText('Add a task — e.g. “call Bob friday 10am #admin !high”  (Enter)')
         self.quick.returnPressed.connect(self.quick_add)
+        self.quick.withDetails.connect(lambda: self.quick_add(details=True))
         self.quick.textChanged.connect(self._preview)
-        lay.addWidget(self.quick)
+        quick_row.addWidget(self.quick, 1)
+        self.add_details = icon_button('edit', 'Add with details (Shift+Enter)')
+        self.add_details.setAccessibleName('Add with details')
+        self.add_details.clicked.connect(lambda: self.quick_add(details=True))
+        quick_row.addWidget(self.add_details)
+        lay.addLayout(quick_row)
         self.preview = QLabel('')
         self.preview.setObjectName('hubHint')
         lay.addWidget(self.preview)
@@ -563,9 +745,12 @@ class TodoWindow(QMainWindow):
         self.tasks.currentItemChanged.connect(lambda cur, _p: self.details.show_task(
             (cur.data(ROLE) or {}).get('id', '') if cur else ''))
         self.tasks.reordered.connect(self._reordered)
+        self.tasks.openRequested.connect(lambda: self.open_details())
+        self.tasks.emptyClicked.connect(self.close_details)
         self.tasks.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tasks.customContextMenuRequested.connect(self._task_menu)
-        self.empty = QLabel('')
+        self.empty = _ClickLabel('')
+        self.empty.clicked.connect(self.close_details)
         self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.empty.setObjectName('hubHint')
         self.notes = QPlainTextEdit()
@@ -582,6 +767,7 @@ class TodoWindow(QMainWindow):
         return box
 
     def apply_theme(self):
+        self.setPalette(theme.palette())          # plain controls follow light / dark too
         self.setStyleSheet(theme.stylesheet() + f"""
 #todoRoot, #todoSide, #todoCenter {{ background: {t('window')}; color: {t('text')}; }}
 #todoSide {{ border-right: 1px solid {t('border')}; }}
@@ -616,11 +802,74 @@ class TodoWindow(QMainWindow):
             self.lists.addItem(item)
             if self.list_id == l['id']:
                 item.setSelected(True)
+        self._fit(self.lists, 8)
         self.tags.clear()
+        open_tasks = self.org.todo.tasks(include_done=False)
         for tag in self.org.todo.tags():
-            item = QListWidgetItem(icon('tag', t('muted')), '#' + tag)
+            n = sum(1 for x in open_tasks if tag in (x.get('tags') or []))
+            item = QListWidgetItem(icon('tag', t('muted')), f'#{tag}' + (f'   {n}' if n else ''))
             item.setData(ROLE, ('tag', tag))
+            item.setToolTip(f'{n} open task(s) tagged #{tag}')
             self.tags.addItem(item)
+            if self.tag == tag:
+                item.setSelected(True)
+        self._fit(self.tags, 6)
+        self.tags.setVisible(self.tags.count() > 0)
+        self.tags_hint.setVisible(self.tags.count() == 0)
+
+    @staticmethod
+    def _fit(widget, max_rows: int):
+        rows = widget.count()
+        row_h = widget.sizeHintForRow(0) if rows else 0
+        widget.setFixedHeight(min(rows, max_rows) * (row_h + 2) + 2 * widget.frameWidth() + 4 if rows else 0)
+
+    # ---- the detail panel
+    def open_details(self, tid: str = '', focus_title: bool = False):
+        """Show the detail panel for a task (default: the selected one)."""
+        if not tid and self.tasks.currentItem() is not None:
+            tid = (self.tasks.currentItem().data(ROLE) or {}).get('id', '')
+        if not tid or self.org.todo.get(tid) is None:
+            return False
+        self.details.show_task(tid)
+        if not self.details.isVisible():
+            self.details.show()
+            if self.compact_mode:
+                self.split.widget(1).hide()
+            sizes = self.split.sizes()
+            total = sum(sizes)
+            width = min(self.panel_width, max(DETAILS_MIN, total - (sizes[0] if self.side.isVisible() else 0) - 260))
+            self.split.setSizes([sizes[0], max(0, total - sizes[0] - width), width])
+        if focus_title:
+            self.details.title.setFocus()
+            self.details.title.selectAll()
+        return True
+
+    def close_details(self):
+        if not self.details.isVisible():
+            return
+        self.details.save()
+        self.details.hide()
+        self.split.widget(1).show()
+        self.tasks.setFocus()
+
+    def _panel_moved(self, _pos, _index):
+        if not self.details.isVisible():
+            return
+        width = self.split.sizes()[2]
+        if width >= DETAILS_MIN and width != self.panel_width:
+            self.panel_width = width
+            self._save_width.start()
+
+    def _store_width(self):
+        try:
+            from ... import settings as hubsettings
+            from ...host import current
+            root = current().data_dir()
+            conf = hubsettings.load(root)
+            conf['todo_panel_width'] = int(self.panel_width)
+            hubsettings.save(root, conf)
+        except Exception:
+            pass
 
     def select_view(self, key: str):
         self.view, self.list_id, self.tag = key, '', ''
@@ -826,9 +1075,15 @@ class TodoWindow(QMainWindow):
             bits.append('in ' + q['list_name'])
         self.preview.setText(' · '.join(bits))
 
-    def quick_add(self):
+    def quick_add(self, details: bool = False):
         text = self.quick.text().strip()
         if not text:
+            if details:                                 # "+ with details" on an empty field: a blank new task
+                task = self.org.add_task({'title': 'New task', 'list': self.list_id or '',
+                                          'due': dt.date.today().isoformat() if self.view == 'today' else ''})
+                self.refresh()
+                self._select(task['id'])
+                self.open_details(task['id'], focus_title=True)
             return
         q = parse_quick(text)
         fields = {'title': q['title'], 'due': q['due'], 'tags': q['tags'], 'priority': q['priority'],
@@ -855,9 +1110,16 @@ class TodoWindow(QMainWindow):
         task = self.org.add_task(fields)
         self.quick.clear()
         self.refresh()
+        self._select(task['id'])
+        if details:
+            self.open_details(task['id'])
+
+    def _select(self, tid: str):
         for i in range(self.tasks.count()):
-            if (self.tasks.item(i).data(ROLE) or {}).get('id') == task['id']:
+            if (self.tasks.item(i).data(ROLE) or {}).get('id') == tid:
                 self.tasks.setCurrentRow(i)
+                return True
+        return False
 
     def toggle(self, tid: str):
         task = self.org.todo.get(tid)
@@ -917,6 +1179,8 @@ class TodoWindow(QMainWindow):
             return
         task = item.data(ROLE)
         menu = QMenu(self)
+        edit = menu.addAction(icon('edit'), 'Edit', lambda: self.open_details(task['id']))
+        edit.setShortcut(QKeySequence('Ctrl+E'))
         menu.addAction(icon('circle-check'), 'Mark not done' if task['done'] else 'Mark done',
                        lambda: self.toggle(task['id']))
         due = menu.addMenu(icon('calendar'), 'Deadline')
@@ -957,6 +1221,10 @@ class TodoWindow(QMainWindow):
         add('Ctrl+3', lambda: self.select_view('overdue'))
         add('Ctrl+4', lambda: self.select_view('completed'))
         add('Ctrl+W', self.close)
+        add('Ctrl+E', lambda: self.open_details())
+        esc = QShortcut(QKeySequence('Escape'), self)
+        esc.setContext(Qt.ShortcutContext.WindowShortcut)
+        esc.activated.connect(self.close_details)
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
@@ -964,7 +1232,8 @@ class TodoWindow(QMainWindow):
         if compact != self.compact_mode:
             self.compact_mode = compact
             self.side.setVisible(not compact)
-            self.details.setVisible(not compact)
+            if self.details.isVisible():             # small window: the panel takes the place of the list
+                self.split.widget(1).setVisible(not compact)
             self.nav_combo.setVisible(compact)
             self.heading.setVisible(not compact)
             self.sort.setVisible(not compact)
@@ -981,6 +1250,26 @@ class TodoWindow(QMainWindow):
                 self.refresh()
                 return
         super().keyPressEvent(e)
+
+
+class QuickAdd(QLineEdit):
+    """The quick-add field: Enter adds, Shift+Enter adds and opens the details."""
+    withDetails = Signal()
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and \
+                event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
+            self.withDetails.emit()
+            return
+        super().keyPressEvent(event)
+
+
+class _ClickLabel(QLabel):
+    clicked = Signal()
+
+    def mousePressEvent(self, event):
+        self.clicked.emit()
+        super().mousePressEvent(event)
 
 
 def _conf() -> dict:

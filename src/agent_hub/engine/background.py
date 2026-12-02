@@ -19,6 +19,13 @@ def reminder_text(r: dict) -> tuple[str, str]:
     return 'Calendar', f"{r['title']} — {start} ({when})" + (f" · {r['location']}" if r.get('location') else '')
 
 
+def meeting_text(r: dict, now: dt.datetime | None = None) -> tuple[str, str]:
+    from ..organizer.reminders import starts_in
+    link = r.get('link') or {}
+    when = f"{r['start']:%H:%M}–{r['end']:%H:%M}" if isinstance(r.get('end'), dt.datetime) else f"{r['start']:%H:%M}"
+    return r['title'], f"{when} · {starts_in(r, now)}" + (f" · {link['label']}" if link else '')
+
+
 class Ticker(Owner):
     INTERVAL_MS = 30_000
 
@@ -56,6 +63,11 @@ class Ticker(Owner):
                     self.engine.notify('reminder', title, text, item={'kind': r['kind'], 'id': r['id']})
                 if fire:
                     self.log.mark(fire, now)
+            meetings = reminders.pending_meetings(org, self.log, conf, now, kind='meeting-push')
+            for r in meetings:
+                self.push_meeting(r, now)
+            if meetings:
+                self.log.mark(meetings, now)
             self.log.set_last_run(now)
             if time.time() >= self._sync_next:
                 self._sync_next = time.time() + 300
@@ -66,6 +78,17 @@ class Ticker(Owner):
                 self._check_mail(accounts, dict(conf))
         finally:
             self.loop.call_later(self.INTERVAL_MS, self.tick, owner=self)
+
+    def push_meeting(self, r: dict, now: dt.datetime | None = None):
+        """The meeting popup for the phone (web push, with a Join action) and for open web pages."""
+        from ..organizer import meetings
+        title, text = meeting_text(r, now)
+        link = r.get('link') or {}
+        join = meetings.web_link(link['url']) if link.get('url') else ''
+        from ..organizer.reminders import to_json
+        self.engine.notify('meeting', title, text, item={'kind': 'event', 'id': r['id']}, join=join,
+                           event=r['id'], instance=r['instance'], provider=link.get('label', ''),
+                           start=r['start'].isoformat(timespec='minutes'), reminder=to_json(r))
 
     def _run(self, kind, fn):
         self._workers = [w for w in self._workers if w.running()]

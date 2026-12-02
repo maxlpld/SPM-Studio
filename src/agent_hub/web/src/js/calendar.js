@@ -1,7 +1,7 @@
 // Calendar: day, week, month and schedule views, calendars with colours and show / hide, create by click,
 // move by drag (week / day), edit with repeat rules and reminders, .ics import / export. Keys: d w m a t j k c.
 import { api } from './api.js';
-import { h, icon, button, clear, toast, dialog, confirmDialog, put } from './ui.js';
+import { h, icon, button, clear, toast, actionToast, dialog, confirmDialog, put } from './ui.js';
 
 const DAY = 86400000;
 const pad = (n) => String(n).padStart(2, '0');
@@ -234,62 +234,111 @@ export class CalendarView {
     this.body.append(box);
   }
 
-  async edit(o, start = null) {
+  async edit(o, start = null, kind0 = '') {
     const isNew = !o;
     const s0 = o ? parse(o.start) : start;
     const e0 = o ? parse(o.end) : new Date(+start + 3600000);
+    const linkedTask = !!(o && o.links && o.links.todo);
+    let kind = linkedTask ? 'task' : ((o && o.kind) || kind0 || 'event');
+    const KINDS = [['event', 'Event', 'calendar'], ['task', 'Task', 'circle-check'], ['meeting', 'Meeting', 'video'],
+      ['ooo', 'Out of office', 'away'], ['focus', 'Focus time', 'focus']];
     const allDay = h('input', { type: 'checkbox', checked: o ? o.all_day : false });
-    const title = h('input', { type: 'text', value: o ? o.title : '', placeholder: 'Title' });
+    const title = h('input', { type: 'text', value: o ? o.title : '', placeholder: 'Add title', 'aria-label': 'Title' });
     const st = h('input', { type: 'datetime-local', value: localIso(s0).slice(0, 16) });
     const en = h('input', { type: 'datetime-local', value: localIso(e0).slice(0, 16) });
     const loc = h('input', { type: 'text', value: o ? o.location : '' });
+    const conf = h('input', { type: 'url', value: o ? (o.conference || '') : '', placeholder: 'Paste a meeting link', 'aria-label': 'Video call' });
+    const confHint = h('div', { class: 'vc-hint muted small-text' });
     const desc = h('textarea', { rows: 3 }, o ? o.description : '');
-    const cal = h('select', {}, this.calendars.filter((c) => !c.readonly || (o && c.id === o.calendar)).map((c) =>
-      h('option', { value: c.id, selected: o ? c.id === o.calendar : c.kind !== 'tasks' && !c.readonly }, c.name)));
+    const cal = h('select', {}, this.calendars.filter((c) => (!c.readonly && c.kind !== 'tasks') || (o && c.id === o.calendar)).map((c) =>
+      h('option', { value: c.id, selected: o ? c.id === o.calendar : !c.readonly }, c.name)));
     const def = this.state.settings.calendar_default_reminder;
     const rem = h('input', { type: 'text', value: o ? (o.reminders || []).join(', ') : (def >= 0 ? String(def) : ''),
       placeholder: 'minutes before, e.g. 10, 60' });
+    const mDefault = this.state.settings.meeting_reminder_minutes ?? 5;
+    const mrem = h('select', { 'aria-label': 'Meeting popup' }, [['', `Default (${mDefault} min before)`], ['-1', 'Off for this event'],
+      ['0', 'At the start'], ['1', '1 min before'], ['5', '5 min before'], ['10', '10 min before'], ['15', '15 min before'], ['30', '30 min before']]
+      .map(([v, t]) => h('option', { value: v, selected: String(o && o.meeting_reminder != null ? o.meeting_reminder : '') === v }, t)));
     const repeat = h('select', {}, [['', 'Does not repeat'], ['FREQ=DAILY', 'Every day'], ['FREQ=WEEKLY', 'Every week'],
       ['FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR', 'Every weekday'], ['FREQ=MONTHLY', 'Every month'], ['FREQ=YEARLY', 'Every year']]
       .map(([v, t]) => h('option', { value: v }, t)));
     const scope = h('select', {}, [['this', 'This event'], ['following', 'This and following events'], ['all', 'All events']]
       .map(([v, t]) => h('option', { value: v }, t)));
     const ro = o && o.readonly;
-    const body = h('div', {}, h('label', { class: 'field' }, h('span', {}, 'Title'), title),
+    const f = (label, el) => h('label', { class: 'field' }, h('span', {}, label), el);
+    const rows = { conf: f('Video call', h('div', {}, conf, confHint)), loc: f('Location', loc), cal: f('Calendar', cal),
+      repeat: isNew ? f('Repeat', repeat) : null, mrem: f('Meeting popup', mrem), desc: h('label', { class: 'field' }, h('span', {}, 'Description'), desc) };
+    const seg = h('div', { class: 'kind-seg', role: 'group', 'aria-label': 'Type' });
+    const showKind = () => {
+      put(seg, KINDS.map(([k, label, ic]) => button(label, { icon: ic, kind: 'small', 'aria-pressed': String(k === kind),
+        disabled: !isNew && ((k === 'task') !== linkedTask),
+        onclick: () => { kind = k; if (k === 'ooo') allDay.checked = true; showKind(); } })));
+      seg.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-pressed', String(KINDS[i][0] === kind)));
+      const vis = { conf: ['event', 'meeting'].includes(kind), loc: !['task', 'ooo'].includes(kind), cal: kind !== 'task',
+        repeat: kind !== 'task', mrem: ['event', 'meeting', 'focus'].includes(kind) };
+      for (const [k, shown] of Object.entries(vis)) if (rows[k]) rows[k].style.display = shown ? '' : 'none';
+      rows.desc.firstChild.textContent = kind === 'task' ? 'Notes' : 'Description';
+    };
+    let timer = 0;
+    const detect = () => {
+      clearTimeout(timer);
+      timer = setTimeout(async () => {
+        let link = null;
+        try { link = (await api.post('/api/v1/calendar/link', { conference: conf.value, location: loc.value, description: desc.value })).link; } catch {}
+        const where = link ? { conference: '', url: ' (from the event address)', location: ' (found in the location)', description: ' (found in the description)' }[link.source] : '';
+        put(confHint, link ? [icon(link.icon || 'video'), link.label + where] : 'Zoom, Teams, Meet, Webex and other links are recognised');
+        this._link = link;
+      }, 200);
+    };
+    [conf, loc, desc].forEach((el) => el.addEventListener('input', detect));
+    detect();
+    const join = o && o.link ? button('Join', { icon: 'video', kind: 'primary small', title: o.link.url,
+      onclick: (e) => { e.preventDefault(); window.open(o.link.url, '_blank', 'noopener'); } }) : null;
+    const body = h('div', {}, seg, join ? h('div', { class: 'row', style: { marginBottom: '8px' } }, join, h('span', { class: 'muted small-text' }, o.link.label)) : null,
+      f('Title', title),
       h('label', { class: 'toggle' }, allDay, h('span', { class: 'switch' }), h('span', {}, 'All day')),
       h('div', { class: 'row' }, h('label', { class: 'field', style: { flex: 1 } }, h('span', {}, 'Starts'), st),
         h('label', { class: 'field', style: { flex: 1 } }, h('span', {}, 'Ends'), en)),
-      h('label', { class: 'field' }, h('span', {}, 'Calendar'), cal),
-      isNew ? h('label', { class: 'field' }, h('span', {}, 'Repeat'), repeat) : null,
-      o && o.recurring ? h('label', { class: 'field' }, h('span', {}, 'Apply changes to'), scope) : null,
-      h('label', { class: 'field' }, h('span', {}, 'Location'), loc),
-      h('label', { class: 'field' }, h('span', {}, 'Reminders'), rem),
-      h('label', { class: 'field' }, h('span', {}, 'Notes'), desc),
+      rows.conf, rows.cal, rows.repeat,
+      o && o.recurring ? f('Apply changes to', scope) : null,
+      rows.loc, f('Reminders', rem), rows.mrem, rows.desc,
       ro ? h('p', { class: 'muted' }, 'This calendar is read-only (a subscription).') : null);
+    showKind();
     const actions = [{ label: 'Cancel' }];
     if (o && !ro) actions.unshift({ label: 'Delete', kind: 'danger', value: () => 'delete' });
     if (!ro) actions.push({ label: 'Save', kind: 'primary', value: () => 'save' });
     const r = await dialog(isNew ? 'New event' : 'Event', body, actions);
     const fields = () => {
-      const f = { title: title.value || '(no title)', all_day: allDay.checked, calendar: cal.value, location: loc.value,
-        description: desc.value, reminders: rem.value.split(/[ ,;]+/).filter(Boolean).map(Number).filter((n) => n >= 0) };
-      f.start = allDay.checked ? st.value.slice(0, 10) : st.value + ':00';
-      f.end = allDay.checked ? ymd(new Date(+parse(en.value.slice(0, 10)) + DAY)) : en.value + ':00';
-      return f;
+      const x = { title: title.value || '(no title)', all_day: allDay.checked, calendar: cal.value, location: loc.value,
+        description: desc.value, reminders: rem.value.split(/[ ,;]+/).filter(Boolean).map(Number).filter((n) => n >= 0),
+        kind, conference: conf.value.trim(), meeting_reminder: mrem.value === '' ? null : Number(mrem.value) };
+      x.start = allDay.checked ? st.value.slice(0, 10) : st.value + ':00';
+      x.end = allDay.checked ? ymd(new Date(+parse(en.value.slice(0, 10)) + DAY)) : en.value + ':00';
+      return x;
     };
     try {
       if (r === 'save' && isNew) {
-        const f = fields();
-        if (repeat.value) f.rrule = repeat.value;
-        await api.post('/api/v1/calendar/events', f);
+        const x = fields();
+        if (repeat.value && kind !== 'task') x.rrule = repeat.value;
+        await api.post('/api/v1/calendar/events', x);
+        if (kind === 'task') toast('Added to the to-do list and the calendar');
       } else if (r === 'save') {
         await api.patch(`/api/v1/calendar/events/${o.uid}`, { ...fields(), instance: o.recurring ? o.instance : '', scope: o.recurring ? scope.value : 'all' });
       } else if (r === 'delete') {
-        if (!await confirmDialog('Delete event', `Delete “${o.title}”${o.recurring ? ' (this occurrence)' : ''}?`, 'Delete', 'danger solid')) return;
-        await api.del(`/api/v1/calendar/events/${o.uid}?instance=${encodeURIComponent(o.recurring ? o.instance : '')}&scope=this`);
+        const which = o.recurring ? scope.value : 'all';
+        if (!await confirmDialog('Delete event', `Delete “${o.title}”${o.recurring ? ' (' + scope.selectedOptions[0].textContent.toLowerCase() + ')' : ''}?`, 'Delete', 'danger solid')) return;
+        const res = await api.del(`/api/v1/calendar/events/${o.uid}?instance=${encodeURIComponent(o.recurring ? o.instance : '')}&scope=${which}`);
+        this.undoToast('Event deleted', res && res.undo);
       } else return;
       this.render();
     } catch (err) { toast(err.message, 'error'); }
+  }
+
+  undoToast(text, snap) {
+    if (!snap) { toast(text); return; }
+    actionToast(text, 'Undo', async () => {
+      try { await api.post('/api/v1/calendar/restore', { undo: snap }); this.render(); } catch (e) { toast(e.message, 'error'); }
+    }, 'undo');
   }
 
   more(anchor) {
@@ -327,6 +376,28 @@ export class CalendarView {
     try { await api.post('/api/v1/calendar/subscriptions', { url: url.value, name: name.value }); toast('Subscribed'); this.load(); }
     catch (e) { toast(e.message, 'error'); }
   }
+}
+
+// Meeting reminder inside the page (the browser tab or the phone app is open): Join · Snooze · Open event · Dismiss.
+export function meetingPopup(e, openEvent) {
+  const d = e.data || {};
+  let box = document.querySelector('.meet-stack');
+  if (!box) { box = h('div', { class: 'meet-stack', role: 'region', 'aria-label': 'Meeting reminders' }); document.body.append(box); }
+  const close = () => card.remove();
+  const snooze = (m) => { close(); setTimeout(() => meetingPopup(e, openEvent), m * 60000); };
+  const snoozeSel = h('select', { 'aria-label': 'Snooze', onchange: (ev) => { if (ev.target.value) snooze(+ev.target.value); } },
+    h('option', { value: '' }, 'Snooze'), [1, 5, 10].map((m) => h('option', { value: m }, `${m} min`)));
+  const card = h('div', { class: 'meet-popup', role: 'alertdialog', 'aria-label': 'Meeting reminder: ' + e.title },
+    h('div', { class: 'meet-head' }, icon(d.join ? 'video' : 'calendar'),
+      h('div', { class: 'grow' }, h('b', {}, e.title), h('div', { class: 'muted small-text' }, e.text || '')),
+      button('Dismiss', { icon: 'close', iconOnly: true, kind: 'ghost', onclick: close })),
+    h('div', { class: 'row' },
+      d.join ? button('Join', { icon: 'video', kind: 'primary small', onclick: () => { window.open(d.join, '_blank', 'noopener'); close(); } }) : null,
+      snoozeSel,
+      button('Open event', { kind: 'small', onclick: () => { close(); openEvent && openEvent(d.event); } }),
+      button('Dismiss', { kind: 'small', onclick: close })));
+  box.append(card);
+  return card;
 }
 
 export { icon };

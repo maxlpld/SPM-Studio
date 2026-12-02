@@ -417,6 +417,9 @@ class TimeGrid(QAbstractScrollArea):
                        line + (f" · {o['location']}" if o.get('location') else ''))
         if o.get('recurring') and inner.height() > 30:
             icon('repeat', fg.name()).paint(p, QRect(int(inner.right() - 12), int(inner.bottom() - 12), 12, 12))
+        from ...organizer import meetings
+        if inner.height() > 30 and inner.width() > 60 and meetings.event_link(o):
+            icon('video', fg.name()).paint(p, QRect(int(inner.right() - 12), int(inner.top()), 12, 12))
 
     def _paint_chip(self, p, rect: QRectF, o):
         color = o['color']
@@ -727,9 +730,13 @@ class MonthView(QWidget):
 
     def mouseDoubleClickEvent(self, e):
         for rect, o, _day in self.chip_rects():
-            if rect.contains(e.position()) and 'more' not in o:
-                self.editRequested.emit(o)
+            if rect.contains(e.position()):
+                if 'more' not in o:
+                    self.editRequested.emit(o)
                 return
+        day = self.day_at(e.position())
+        if day is not None:                                   # a day: a new all-day event on it
+            self.createRequested.emit(day, day + dt.timedelta(days=1), True)
 
 
 # ====================================================================== schedule
@@ -790,6 +797,7 @@ class EventPopup(QFrame):
     edit = Signal(dict)
     delete = Signal(dict)
     done = Signal(dict, bool)
+    joined = Signal(str)
 
     def __init__(self, organizer, o: dict, parent=None):
         super().__init__(parent, Qt.WindowType.Popup)
@@ -821,7 +829,15 @@ class EventPopup(QFrame):
             when = s.strftime('%A %d %B') + ('' if e == s else ' – ' + e.strftime('%A %d %B'))
         else:
             when = f"{o['start']:%A %d %B · %H:%M} – {o['end']:%H:%M}"
+        from ...organizer.calendar import KIND_ICONS, KIND_LABELS
+        from ...organizer import meetings
         rows = [('clock', when + (f" ({o['tz']})" if o.get('tz') else ''))]
+        kind = o.get('kind', 'event')
+        if kind != 'event':
+            rows.insert(0, (KIND_ICONS.get(kind, 'calendar'), KIND_LABELS.get(kind, 'Event')))
+        self.link = meetings.event_link(o)
+        if self.link:
+            rows.append((self.link['icon'], self.link['label']))
         if o.get('recurring'):
             from ...organizer import rrule
             rows.append(('repeat', rrule.describe(ev.get('rrule', ''))))
@@ -846,6 +862,16 @@ class EventPopup(QFrame):
             d.setWordWrap(True)
             d.setStyleSheet(f"color: {t('muted')}")
             lay.addWidget(d)
+        if self.link:
+            join = QPushButton('Join')
+            join.setObjectName('hubPrimary')
+            set_icon(join, 'video', 'accent_fg')
+            join.setToolTip(self.link['url'])
+            join.clicked.connect(lambda: (self.close(), self.joined.emit(self.link['url'])))
+            jr = QHBoxLayout()
+            jr.addWidget(join)
+            jr.addStretch(1)
+            lay.addLayout(jr)
         if (o.get('links') or {}).get('todo'):
             check = QCheckBox('Done (linked to-do)')
             check.setChecked(ev.get('status') == 'DONE')
@@ -937,6 +963,9 @@ class CalendarWindow(QMainWindow):
         split.setStretchFactor(1, 1)
         split.setSizes([250, 990])
         outer.addWidget(split, 1)
+        outer.addWidget(self._undo_bar())
+        self._editor = None
+        self._undo = None
         for v in (self.grid, self.month):
             v.createRequested.connect(self.create)
             v.moved.connect(self.move_occurrence)
@@ -1013,6 +1042,44 @@ class CalendarWindow(QMainWindow):
         row.addWidget(settings)
         return bar
 
+    def _undo_bar(self):
+        bar = QFrame()
+        bar.setObjectName('calUndo')
+        row = QHBoxLayout(bar)
+        row.setContentsMargins(14, 6, 10, 6)
+        self.undo_label = QLabel('')
+        row.addWidget(self.undo_label, 1)
+        self.undo_button = QPushButton('Undo')
+        set_icon(self.undo_button, 'undo')
+        self.undo_button.setToolTip('Undo (Ctrl+Z)')
+        self.undo_button.clicked.connect(self.undo)
+        row.addWidget(self.undo_button)
+        close = icon_button('close', 'Hide')
+        close.clicked.connect(lambda: bar.hide())
+        row.addWidget(close)
+        bar.hide()
+        self.undo_bar = bar
+        self._undo_timer = QTimer(self)
+        self._undo_timer.setSingleShot(True)
+        self._undo_timer.setInterval(12_000)
+        self._undo_timer.timeout.connect(bar.hide)
+        return bar
+
+    def show_undo(self, text: str, snap):
+        if not snap:
+            return
+        self._undo = snap
+        self.undo_label.setText(text)
+        self.undo_bar.show()
+        self._undo_timer.start()
+
+    def undo(self):
+        snap, self._undo = self._undo, None
+        self.undo_bar.hide()
+        if snap:
+            self.org.restore(snap)
+            self.reload()
+
     def _side(self):
         side = QWidget()
         side.setObjectName('calSide')
@@ -1052,6 +1119,7 @@ class CalendarWindow(QMainWindow):
         return side
 
     def apply_theme(self):
+        self.setPalette(theme.palette())          # plain controls follow light / dark too
         r = int(theme.tokens().get('hub_radius', 12))
         self.setStyleSheet(theme.stylesheet() + f"""
 #calRoot {{ background: {t('window')}; color: {t('text')}; }}
@@ -1067,6 +1135,11 @@ QPushButton#calSeg:checked {{ background: {t('selection')}; font-weight: 600; }}
 #calList, #calSchedule {{ background: transparent; border: none; outline: none; }}
 #calSchedule {{ background: {t('surface')}; }}
 #calSchedule::item {{ padding: 6px 8px; }}
+#calUndo {{ background: {t('surface')}; border-top: 1px solid {t('border')}; }}
+QToolButton#hubKind {{ border: 1px solid {t('border')}; border-radius: {r}px; padding: 4px 10px; background: {t('surface')};
+    color: {t('text')}; }}
+QToolButton#hubKind:checked {{ background: {t('selection')}; font-weight: 600; }}
+QToolButton#hubKind:disabled {{ color: {t('subtle')}; }}
 """)
 
     def fill_calendars(self):
@@ -1196,15 +1269,40 @@ QPushButton#calSeg:checked {{ background: {t('selection')}; font-weight: 600; }}
         self.mini.update()
 
     # ---- actions
-    def create(self, start=None, end=None, all_day=False):
+    def default_start(self) -> dt.datetime:
+        """Create without a slot: the next full hour today, 9:00 on another chosen day."""
+        now = dt.datetime.now()
+        if self.date == now.date():
+            return now.replace(minute=0, second=0, microsecond=0) + dt.timedelta(hours=1)
+        return dt.datetime.combine(self.date, dt.time(9))
+
+    def create(self, start=None, end=None, all_day=False, kind: str = ''):
+        """Open the editor for a new entry (it does not block: Save creates it). One editor at a time."""
         from .event_editor import EventEditor
-        dialog = EventEditor(self.org, None, start, end, all_day, self)
-        if dialog.exec() == QDialog.DialogCode.Accepted and dialog.result_fields:
-            try:
-                self.org.create_event(dialog.result_fields)
-            except (ValueError, PermissionError) as exc:
-                QMessageBox.warning(self, 'Event', str(exc))
-            self.reload()
+        try:
+            if self._editor is not None and self._editor.isVisible():
+                self._editor.raise_()
+                self._editor.activateWindow()
+                return self._editor
+        except RuntimeError:
+            pass
+        if start is None:
+            start = self.default_start()
+        dialog = EventEditor(self.org, None, start, end, all_day, self, kind=kind)
+        dialog.finished.connect(lambda result, d=dialog: self._created(d, result))
+        self._editor = dialog
+        dialog.open()
+        return dialog
+
+    def _created(self, dialog, result):
+        self._editor = None
+        if result != QDialog.DialogCode.Accepted or not dialog.result_fields:
+            return
+        try:
+            self.org.create_entry(dialog.result_fields)
+        except (ValueError, PermissionError) as exc:
+            QMessageBox.warning(self, 'Event', str(exc))
+        self.reload()
 
     def _ask_scope(self, verb: str) -> str:
         box = QMessageBox(self)
@@ -1221,28 +1319,43 @@ QPushButton#calSeg:checked {{ background: {t('selection')}; font-weight: 600; }}
         from .event_editor import EventEditor
         ev = self.org.calendar.get(o['uid'])
         if ev is None:
-            return
+            return None
         if o.get('readonly'):
             self.show_popup(o, self.cursor().pos())
-            return
+            return None
+        try:
+            if self._editor is not None and self._editor.isVisible():
+                self._editor.raise_()
+                return self._editor
+        except RuntimeError:
+            pass
         shown = dict(ev)
         if o.get('recurring'):
             shown.update(start=iso(o['start']), end=iso(o['end']), title=o['title'])
         dialog = EventEditor(self.org, shown, parent=self)
-        if dialog.exec() != QDialog.DialogCode.Accepted:
+        dialog.finished.connect(lambda result, d=dialog: self._edited(d, result, o, ev))
+        self._editor = dialog
+        dialog.open()
+        return dialog
+
+    def _edited(self, dialog, result, o: dict, ev: dict):
+        self._editor = None
+        if result != QDialog.DialogCode.Accepted:
             return
         try:
             if dialog.deleted:
                 self.delete(o)
                 return
             fields = dialog.result_fields
+            snap = self.org.snapshot(o['uid'])
             if o.get('recurring'):
                 scope = self._ask_scope('change')
                 if not scope:
                     return
                 if scope == 'one':
                     self.org.calendar.update_occurrence(o['uid'], o['instance'], **{k: fields[k] for k in (
-                        'title', 'start', 'end', 'location', 'description', 'color', 'all_day')})
+                        'title', 'start', 'end', 'location', 'description', 'color', 'all_day', 'conference',
+                        'meeting_reminder') if k in fields})
                     self.org.changed('calendar')
                 elif scope == 'following':
                     self.org.calendar.split_series(o['uid'], o['instance'], **fields)
@@ -1256,13 +1369,16 @@ QPushButton#calSeg:checked {{ background: {t('selection')}; font-weight: 600; }}
                     self.org.update_event(o['uid'], **fields)
             else:
                 self.org.update_event(o['uid'], **fields)
+            self.show_undo('Event changed', snap)
         except (ValueError, PermissionError, KeyError) as exc:
             QMessageBox.warning(self, 'Event', str(exc))
         self.reload()
 
     def delete(self, o: dict):
-        if o.get('readonly'):
+        if not o or o.get('readonly'):
             return
+        snap = self.org.snapshot(o['uid'])
+        text = 'Event deleted'
         if o.get('recurring'):
             scope = self._ask_scope('delete')
             if not scope:
@@ -1270,24 +1386,24 @@ QPushButton#calSeg:checked {{ background: {t('selection')}; font-weight: 600; }}
             if scope == 'one':
                 self.org.calendar.delete_occurrence(o['uid'], o['instance'])
                 self.org.changed('calendar')
+                text = 'Occurrence deleted'
             elif scope == 'following':
-                from ...organizer import rrule
-                ev = self.org.calendar.get(o['uid'])
-                rule = rrule.parse(ev['rrule'])
-                first = parse_time(o['instance'])
-                rule['count'] = None
-                rule['until'] = first - (dt.timedelta(seconds=1) if isinstance(first, dt.datetime) else dt.timedelta(days=1))
-                self.org.calendar.update(o['uid'], rrule=rrule.to_text(rule))
+                self.org.calendar.end_series_before(o['uid'], o['instance'])
                 self.org.changed('calendar')
+                text = 'This and following events deleted'
             else:
                 self.org.delete_event(o['uid'])
+                text = 'All events of the series deleted'
         else:
             self.org.delete_event(o['uid'])
+        self.grid.selected = self.month.selected = None
+        self.show_undo(text, snap)
         self.reload()
 
     def move_occurrence(self, o: dict, start, end):
         if o.get('readonly'):
             return
+        snap = self.org.snapshot(o['uid'])
         try:
             if o.get('recurring'):
                 scope = self._ask_scope('move')
@@ -1303,8 +1419,11 @@ QPushButton#calSeg:checked {{ background: {t('selection')}; font-weight: 600; }}
                     else:
                         self.org.calendar.split_series(o['uid'], o['instance'], start=iso(start), end=iso(end))
                         self.org.changed('calendar')
+                else:
+                    snap = None
             else:
                 self.org.move_event(o['uid'], start, end)
+            self.show_undo('Event moved', snap)
         except (ValueError, PermissionError) as exc:
             QMessageBox.warning(self, 'Event', str(exc))
         self.reload()
@@ -1314,6 +1433,7 @@ QPushButton#calSeg:checked {{ background: {t('selection')}; font-weight: 600; }}
         popup.edit.connect(self.edit)
         popup.delete.connect(self.delete)
         popup.done.connect(lambda occ, on: (self.org.set_event_done(occ['uid'], on), self.reload()))
+        popup.joined.connect(self.join)
         popup.adjustSize()
         screen = self.screen().availableGeometry()
         x = min(pos.x() + 12, screen.right() - popup.width() - 10)
@@ -1321,6 +1441,10 @@ QPushButton#calSeg:checked {{ background: {t('selection')}; font-weight: 600; }}
         popup.move(max(screen.left(), x), max(screen.top(), y))
         popup.show()
         self._popup = popup
+
+    def join(self, url: str):
+        from .meeting import join
+        return join(url)
 
     def do_search(self):
         q = self.search.text().strip()
@@ -1357,6 +1481,7 @@ QPushButton#calSeg:checked {{ background: {t('selection')}; font-weight: 600; }}
         add('Delete', lambda: self.delete(self.grid.selected) if self.view in ('day', 'week') and self.grid.selected
             else (self.delete(self.month.selected) if self.view == 'month' and self.month.selected else None))
         add('E', lambda: self.edit(self.grid.selected) if self.grid.selected else None)
+        add('Ctrl+Z', self.undo)
         add('Ctrl+W', self.close)
 
     # ---- settings actions

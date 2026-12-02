@@ -11,7 +11,7 @@ import datetime as dt
 import re
 import uuid
 
-from . import rrule
+from . import meetings, rrule
 
 PRODID = '-//Agent Hub//Calendar 1.0//EN'
 
@@ -167,6 +167,7 @@ def _event(raw: dict, default_tz: str) -> dict | None:
           'exdates': [], 'rdates': [], 'location': '', 'description': '', 'color': '', 'reminders': [],
           'categories': [], 'status': '', 'recurrence_id': '', 'sequence': 0, 'url': ''}
     duration = None
+    conference_props = {}
     for key, params, value in raw['_props']:
         if key == 'UID':
             ev['uid'] = value.strip()
@@ -216,8 +217,24 @@ def _event(raw: dict, default_tz: str) -> dict | None:
                 pass
         elif key == 'X-AGENT-HUB-CREATED-BY':
             ev['created_by'] = value.strip()
+        elif key == 'X-AGENT-HUB-KIND':
+            ev['kind'] = value.strip().lower()
+        elif key == 'X-AGENT-HUB-MEETING-REMINDER':
+            try:
+                ev['meeting_reminder'] = int(value)
+            except ValueError:
+                pass
+        elif key in meetings.ICS_CONFERENCE_PROPS:
+            conference_props.setdefault(key, unescape(value))
     if not ev['start']:
         return None
+    ev['conference'] = meetings.from_ics_props(conference_props)
+    if not ev['conference']:                     # a Teams / Zoom … link in URL, LOCATION or DESCRIPTION
+        found = meetings.event_link(ev)
+        if found:
+            ev['conference'] = found['url']
+    if ev['conference'] and not ev.get('kind'):
+        ev['kind'] = 'meeting'
     for alarm in raw.get('_alarms', []):
         trigger = alarm.get('TRIGGER')
         if trigger and trigger[0].get('VALUE', '').upper() != 'DATE-TIME':
@@ -337,6 +354,14 @@ def event_lines(ev: dict, stamp: str | None = None) -> list[str]:
         lines.append('X-AGENT-HUB-LINKS:' + escape(json.dumps(ev['links'], sort_keys=True)))
     if ev.get('created_by'):
         lines.append('X-AGENT-HUB-CREATED-BY:' + ev['created_by'])
+    if ev.get('kind') and ev['kind'] != 'event':
+        lines.append('X-AGENT-HUB-KIND:' + ev['kind'])
+    if ev.get('conference'):
+        lines.append('X-GOOGLE-CONFERENCE:' + ev['conference'])
+        if not ev.get('url'):
+            lines.append('URL:' + ev['conference'])
+    if ev.get('meeting_reminder') is not None:
+        lines.append(f"X-AGENT-HUB-MEETING-REMINDER:{int(ev['meeting_reminder'])}")
     for minutes in ev.get('reminders', []):
         lines += ['BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + escape(ev.get('title', 'Reminder')),
                   'TRIGGER:' + (_format_duration(int(minutes)) if minutes else 'PT0M'), 'END:VALARM']

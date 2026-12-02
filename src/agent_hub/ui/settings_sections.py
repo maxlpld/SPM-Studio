@@ -18,6 +18,41 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QFormLayout, QFrame, QGroup
 from .. import setup_info
 
 
+GUIDE_URL = 'https://github.com/maxlpld/Agent-Hub/blob/main/docs/SERVER_MODE.md'
+GUIDE_SUMMARY = (
+    'Your server runs the agents, so they keep working when your PC is off.',
+    'Your phone and PC reach it through Tailscale, a private network.',
+    'Nothing is open to the internet.',
+)
+
+
+def themed_svg(text: str) -> str:
+    """Qt's SVG renderer knows no CSS variables or media queries: the live theme colours are written in."""
+    import re
+    from . import theme
+    t = theme.tokens()
+    text = re.sub(r'@media[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}', '', text)
+    return re.sub(r'var\(--([a-z-]+),\s*(#[0-9A-Fa-f]{3,8})\)',
+                  lambda m: str(t.get(m.group(1).replace('-', '_')) or m.group(2)), text)
+
+
+def server_check(url: str, timeout: float = 6.0) -> list[dict]:
+    """Test connection: the address, then the engine answering at it ({name, ok, text} rows)."""
+    import urllib.error
+    import urllib.request
+    rows = [{'name': 'Address', 'ok': url.startswith('https://') or '127.0.0.1' in url or 'localhost' in url,
+             'text': url if url.startswith('https://') else url + ' (use the https address of Tailscale Serve)'}]
+    try:
+        with urllib.request.urlopen(url.rstrip('/') + '/api/v1/hello', timeout=timeout) as resp:
+            hello = json.loads(resp.read().decode('utf8', 'replace') or '{}')
+        rows.append({'name': 'Engine', 'ok': True, 'text': f"Agent Hub {hello.get('version', '?')} answers"})
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        reason = getattr(exc, 'reason', exc)
+        rows.append({'name': 'Engine', 'ok': False, 'text': f'No answer ({reason}). Is this computer on Tailscale, '
+                                                           'and the server on?'})
+    return rows
+
+
 def hint(text: str) -> QLabel:
     label = QLabel(text)
     label.setObjectName('hubHint')
@@ -83,14 +118,14 @@ class SectionsMixin:
         self.interface_combo.addItem('Web', 'web')
         self.interface_combo.setCurrentIndex(max(0, self.interface_combo.findData(self.conf.get('interface',
                                                                                                'native'))))
-        action_row(v, 'Interface', 'Native (Qt widgets) or the web interface; used the next time Agent Hub or the '
-                   'host app starts.', self.interface_combo)
+        action_row(v, 'Interface', 'Native window or web pages; applies the next time Agent Hub starts.',
+                   self.interface_combo)
         self.enter = QCheckBox('On')
         self.enter.setChecked(self.conf['send_with_enter'])
-        action_row(v, 'Enter sends the message', 'Shift+Enter makes a new line. Off: Ctrl+Enter sends.', self.enter)
-        keys = QPushButton('Show shortcuts (F1)')
+        action_row(v, 'Enter sends', 'Shift+Enter adds a line. When off, Ctrl+Enter sends.', self.enter)
+        keys = QPushButton('Show (F1)')
         keys.clicked.connect(self._show_shortcuts)
-        action_row(v, 'Keyboard shortcuts', 'Every action has a shortcut; F1 lists them.', keys)
+        action_row(v, 'Keyboard shortcuts', 'F1 lists every shortcut.', keys)
         v.addWidget(strip_stretch(self._appearance()))
         return page
 
@@ -106,17 +141,17 @@ class SectionsMixin:
         v = QVBoxLayout(page)
         v.setContentsMargins(0, 0, 0, 0)
         if self.host.name != 'standalone':
-            self.open_group = self._radios(v, [('panel', f'Open as a panel in the {self.host.label} window '
-                                                         '(default)'), ('window', 'Open in its own window')],
+            v.addWidget(QLabel('Open as'))
+            self.open_group = self._radios(v, [('panel', f'A panel in {self.host.label} (default)'),
+                                               ('window', 'A window of its own')],
                                            self.conf['open_mode'], self)
-            self.close_group = self._radios(v, [('hide', 'Closing the detached window hides it (chats keep '
-                                                         'running)'),
-                                                ('redock', 'Closing the detached window docks it back')],
+            v.addWidget(QLabel('Closing the window'))
+            self.close_group = self._radios(v, [('hide', 'Hides it; chats keep running'),
+                                                ('redock', 'Docks it back')],
                                             self.conf['detached_close'], self)
         self.keep_running = QCheckBox('On')
         self.keep_running.setChecked(bool(self.conf.get('keep_running')))
-        action_row(v, 'Keep the engine running in the background', 'Agents keep working after the window closes '
-                   '(web interface).', self.keep_running)
+        action_row(v, 'Run in background', 'Chats keep running after you close the window.', self.keep_running)
         from ..engine import service
         try:
             st = service.status()
@@ -124,16 +159,15 @@ class SectionsMixin:
             st = {}
         self.service_btn = QPushButton('Remove' if st.get('installed') else 'Install')
         self.service_btn.clicked.connect(self._toggle_service)
-        action_row(v, 'Start with the system', 'A background service starts the engine when you log in (systemd, '
-                   'launchd or a log-on task).' + (' Installed.' if st.get('installed') else ''), self.service_btn)
+        action_row(v, 'Start with the system', 'Starts the engine when you log in.' +
+                   (' Installed.' if st.get('installed') else ''), self.service_btn)
         if self.host.name == 'standalone':
-            launcher = QPushButton('Create')
+            launcher = QPushButton('Add')
             launcher.clicked.connect(self._launcher)
-            action_row(v, 'Applications menu entry', 'Adds Agent Hub to your applications menu and the agent-hub '
-                       'command.', launcher)
+            action_row(v, 'Add to applications menu', 'A launcher and the agent-hub command.', launcher)
         rerun = QPushButton('Run again')
         rerun.clicked.connect(self._rerun_setup)
-        action_row(v, 'First-run setup', 'Mode, accounts and models, step by step.', rerun)
+        action_row(v, 'First-run setup', 'Walk through mode, accounts and models again.', rerun)
         return page
 
     def _toggle_service(self):
@@ -158,15 +192,14 @@ class SectionsMixin:
         v = QVBoxLayout(page)
         v.setContentsMargins(0, 0, 0, 0)
         self.push_boxes = {}
-        for key, title, text in (('push_approval', 'Approvals waiting', 'When an agent waits for your answer.'),
-                                 ('push_run_finished', 'Finished replies', 'When a reply is ready.'),
-                                 ('push_reminder', 'Reminders and deadlines', 'Calendar reminders and to-do '
-                                                                              'deadlines.')):
+        from .. import settings_layout
+        for key in ('push_approval', 'push_run_finished', 'push_reminder', 'push_meeting'):
+            _page, _section, title, text = settings_layout.SETTINGS[key][:4]
             box = QCheckBox('On')
             box.setChecked(bool(self.conf.get(key, True)))
-            action_row(v, title, text + ' On paired phones and browsers (web push) and as desktop notifications.',
-                       box)
+            action_row(v, title, text, box)
             self.push_boxes[key] = box
+        v.addWidget(hint('Shown on paired devices and as desktop notifications.'))
         return page
 
     # ------------------------------------------------------------------ AI accounts
@@ -174,8 +207,7 @@ class SectionsMixin:
         page = QWidget()
         v = QVBoxLayout(page)
         v.setContentsMargins(0, 0, 0, 0)
-        v.addWidget(hint('A website subscription (claude.ai, chatgpt.com) is used through its official agent: Claude '
-                         'Code for Claude, Codex for ChatGPT. Signing in happens in that tool.'))
+        v.addWidget(hint('A claude.ai or chatgpt.com subscription works through its agent: Claude Code or Codex.'))
         acc = setup_info.cached() or setup_info.accounts(self.core.backends, self.core.ai_conf)
         self.sub_rows = {}
         for key, title, tool, login, logout in (
@@ -187,7 +219,7 @@ class SectionsMixin:
             h = QHBoxLayout(box)
             h.setContentsMargins(0, 0, 0, 0)
             h.setSpacing(6)
-            connect = QPushButton('Disconnect' if info.get('signed_in') else 'Connect')
+            connect = QPushButton('Sign out' if info.get('signed_in') else 'Sign in')
             connect.setEnabled(bool(info.get('installed')))
             connect.clicked.connect(lambda _=False, k=key, a=(logout if info.get('signed_in') else login):
                                     self._account_terminal(k, a))
@@ -202,8 +234,7 @@ class SectionsMixin:
         v.addWidget(self.accounts_status)
         refresh = QPushButton('Refresh')
         refresh.clicked.connect(self._refresh_accounts)
-        action_row(v, 'Refresh accounts and usage', 'Look again for agents, sign-ins and local models, and refresh '
-                   'the usage rings.', refresh)
+        action_row(v, 'Refresh accounts', 'Look again for agents and models, and refresh usage.', refresh)
         return page
 
     def _account_terminal(self, key: str, args: list[str]):
@@ -253,16 +284,13 @@ class SectionsMixin:
         v = QVBoxLayout(page)
         v.setContentsMargins(0, 0, 0, 0)
         local = [b for b in self.core.backends if b.get('group') == 'local']
-        v.addWidget(hint('Local models run on this computer, free and private, for chat (no file tools). Ollama is '
-                         'found automatically; LM Studio and llama.cpp servers are added with Add… under API keys '
-                         '(choose the local server).'))
+        v.addWidget(hint('Free and private, for chat only. Ollama is found by itself; add LM Studio or llama.cpp '
+                         'with Add account.'))
         v.addWidget(status_line(bool(local), 'Running now: ' + (', '.join(b['label'] for b in local) if local else
-                                                                'none (start Ollama, LM Studio or a llama.cpp '
-                                                                'server)') + '.'))
+                                                                'none') + '.'))
         local_btn = QPushButton('Suggest…')
         local_btn.clicked.connect(self._suggest_local)
-        action_row(v, 'Suggest a local model for this computer', 'From its memory and graphics card; downloaded '
-                   'with Ollama after you confirm.', local_btn)
+        action_row(v, 'Suggest a local model', "Picked for this computer's memory and graphics card.", local_btn)
         from PySide6.QtWidgets import QProgressBar
         self.local_bar = QProgressBar()
         self.local_bar.hide()
@@ -418,14 +446,11 @@ class SectionsMixin:
         v.setContentsMargins(0, 0, 0, 0)
         self.worktrees_box = QCheckBox('On')
         self.worktrees_box.setChecked(bool(self.conf.get('worktrees', True)))
-        action_row(v, 'One git worktree per chat', 'A chat that works in a repository gets its own branch and folder; '
-                   'merged after CI passes.', self.worktrees_box)
+        from .. import settings_layout
+        action_row(v, 'Worktree per chat', settings_layout.SETTINGS['worktrees'][3], self.worktrees_box)
         self.wt_fields = {}
-        for key, title, help_text in (('worktrees_root', 'Worktrees folder', 'Empty: ~/github/.worktrees.'),
-                                      ('repos_root', 'Repositories folder', 'Where a repository cloned from a GitHub '
-                                                                            'URL goes; empty: ~/github.'),
-                                      ('ci_command', 'CI command', 'Run before a merge; empty: ~/github/tools/'
-                                                                   'local-ci when present.')):
+        for key in ('worktrees_root', 'repos_root', 'ci_command'):
+            title, help_text = settings_layout.SETTINGS[key][2:4]
             edit = QLineEdit(str(self.conf.get(key, '')))
             edit.setPlaceholderText('default')
             action_row(v, title, help_text, edit)
@@ -435,7 +460,7 @@ class SectionsMixin:
     def _sec_worktrees_advanced(self):
         """Worktrees (used by every agent) in a collapsed Advanced section."""
         from .collapsible import Collapsible
-        adv = Collapsible('Advanced: worktrees for every agent')
+        adv = Collapsible('Advanced: worktrees')
         adv.setObjectName('hubWorktreesAdvanced')
         adv.addWidget(self._sec_worktrees())
         return adv
@@ -453,93 +478,233 @@ class SectionsMixin:
         row = QWidget()
         rl = QVBoxLayout(row)
         rl.setContentsMargins(0, 0, 0, 0)
-        action_row(rl, 'Refresh old usage values at start', 'When the saved values are older than 3 hours. For Claude '
-                   'this sends one tiny request, which uses a tiny amount of the subscription.', self.auto_refresh)
+        action_row(rl, 'Refresh at start', 'Update values older than 3 hours. For Claude this sends one tiny request.',
+                   self.auto_refresh)
         lay.insertWidget(2, row)
         return page
 
     # ------------------------------------------------------------------ Mode & server
+    MODE_CHOICES = (
+        ('direct', 'Cloud only (no agents)', 'Chat with cloud or local models. No agents, no file tools.'),
+        ('local', 'This computer', 'Agents run here in the background, also when the window is closed.'),
+        ('remote', 'My server', 'Agents run on your own server; this app is one of its devices.'),
+    )
+
     def _sec_mode(self):
+        """Where the AI runs (three plain choices), the server address with its test beside it, the port under
+        Advanced."""
+        from .collapsible import Collapsible
         page = QWidget()
         v = QVBoxLayout(page)
         v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(8)
         self.mode_combo = QComboBox()
-        for key, label in (('', 'Not chosen yet (Direct)'), ('direct', 'Direct: the engine runs in this app'),
-                           ('local', 'Local agent: a background engine on this computer'),
-                           ('remote', 'Remote agent: your own server')):
+        self.mode_combo.setObjectName('hubModeCombo')
+        for key, label, _text in self.MODE_CHOICES:
             self.mode_combo.addItem(label, key)
-        self.mode_combo.setCurrentIndex(max(0, self.mode_combo.findData(self.conf.get('mode', ''))))
-        action_row(v, 'Mode', 'Modes 2 and 3 are the same Agent Hub; only the place where the engine runs differs.',
-                   self.mode_combo)
+        self._mode_stored = self.conf.get('mode', '')
+        self.mode_combo.setCurrentIndex(max(0, self.mode_combo.findData(self._mode_stored or 'direct')))
+        self.mode_text = hint('')
+        row = action_row(v, 'Where the AI runs', '', self.mode_combo)
+        row.layout().itemAt(0).layout().addWidget(self.mode_text)
+        self.mode_combo.currentIndexChanged.connect(self._mode_changed)
+        self._mode_changed()
+        head = QLabel('Server address')
+        v.addWidget(head)
+        addr = QHBoxLayout()
+        addr.setSpacing(8)
         self.remote_url = QLineEdit(self.conf.get('remote_url', ''))
         self.remote_url.setPlaceholderText('https://your-server.tailnet.ts.net')
-        action_row(v, 'Server address', 'For the remote agent mode (through Tailscale; never exposed to the '
-                   'internet). Pairing and the connection test are in the web interface.', self.remote_url)
-        self.server_port = QLineEdit(str(self.conf.get('server_port', 8765)))
-        action_row(v, 'Engine port', 'Port of the background engine on 127.0.0.1.', self.server_port)
+        self.remote_url.setToolTip('The https address of your server on Tailscale.')
+        self.remote_url.setAccessibleName('Server address')
+        addr.addWidget(self.remote_url, 1)
+        self.test_button = QPushButton('Test connection')
+        self.test_button.setObjectName('hubTestConnection')
+        self.test_button.clicked.connect(self._test_server)
+        addr.addWidget(self.test_button)
+        v.addLayout(addr)
+        self.server_status = hint('')
+        self.server_status.hide()
+        v.addWidget(self.server_status)
+        adv = Collapsible('Advanced')
+        adv.setObjectName('hubModeAdvanced')
+        from PySide6.QtWidgets import QSpinBox
+        self.server_port = QSpinBox()
+        self.server_port.setRange(1, 65535)
+        self.server_port.setValue(int(self.conf.get('server_port', 8765) or 8765))
+        self.server_port.setAccessibleName('Port')
+        box = QWidget()
+        bl = QVBoxLayout(box)
+        bl.setContentsMargins(0, 0, 0, 0)
+        action_row(bl, 'Port', 'The engine listens on 127.0.0.1 at this port. Default 8765.', self.server_port)
+        names = ', '.join(self.conf.get('serve_hosts') or []) or 'none'
+        bl.addWidget(hint('Tailscale names: ' + html.escape(names) + '. Change them in the web interface.'))
+        adv.addWidget(box)
+        v.addWidget(adv)
         return page
 
+    def _mode_changed(self, *_):
+        key = self.mode_combo.currentData()
+        self.mode_text.setText(next(text for k, _l, text in self.MODE_CHOICES if k == key))
+
+    def mode_value(self) -> str:
+        """The stored mode: '' (first run not done) stays '' unless another choice was made."""
+        key = self.mode_combo.currentData() or 'direct'
+        return '' if key == 'direct' and self._mode_stored == '' else key
+
+    def _test_server(self):
+        url = self.remote_url.text().strip().rstrip('/')
+        self.server_status.show()
+        if not url.startswith(('https://', 'http://')):
+            self.server_status.setText('Give the full address, for example https://myserver.tail1234.ts.net')
+            return
+        self.server_status.setText('Testing…')
+
+        def work(log, progress):
+            return server_check(url)
+        self._job(work, lambda rows: self.server_status.setText(
+            html.escape(str(rows)) if isinstance(rows, Exception) else '<br>'.join(
+                f"<b>{html.escape(r['name'])}</b>: {html.escape(r['text'])}" for r in rows)))
+
     def _sec_guide(self):
+        """The diagram, three short sentences and a link to the full guide (no long text in the settings)."""
         page = QWidget()
         v = QVBoxLayout(page)
         v.setContentsMargins(0, 0, 0, 0)
         here = Path(__file__).resolve().parents[1] / 'web'
-        guide_file = next((p for p in (here / 'dist' / 'guide' / 'server-guide.json',
-                                       here / 'src' / 'guide' / 'server-guide.json') if p.exists()), None)
         svg = next((p for p in (here / 'dist' / 'img' / 'server-overview.svg',
                                 here / 'src' / 'img' / 'server-overview.svg') if p.exists()), None)
         if svg is not None:
             try:
-                import re
                 from PySide6.QtCore import QByteArray
                 from PySide6.QtSvgWidgets import QSvgWidget
-                from . import theme
-                t = theme.tokens()
-                text = svg.read_text(encoding='utf8')
-                # Qt's SVG renderer knows no CSS variables or media queries: the theme's colours are written in
-                text = re.sub(r'@media[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}', '', text)
-                text = re.sub(r'var\(--([a-z-]+),\s*(#[0-9A-Fa-f]{3,8})\)',
-                              lambda m: str(t.get(m.group(1).replace('-', '_')) or m.group(2)), text)
                 pic = QSvgWidget()
-                pic.load(QByteArray(text.encode('utf8')))
+                pic.load(QByteArray(themed_svg(svg.read_text(encoding='utf8')).encode('utf8')))
                 ratio = pic.renderer().defaultSize()
-                pic.setMinimumHeight(220)
-                pic.setMaximumHeight(int(560 * ratio.height() / max(1, ratio.width())) + 40)
+                pic.setMinimumHeight(200)
+                pic.setMaximumHeight(int(620 * ratio.height() / max(1, ratio.width())) + 30)
                 pic.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-                pic.setAccessibleName('How the server setup fits together')
+                pic.setAccessibleName('Your devices reach your server through Tailscale; the server runs the agents')
+                pic.setObjectName('hubServerDiagram')
                 v.addWidget(pic)
             except Exception:
                 pass
-        if guide_file is not None:
-            try:
-                guide = json.loads(guide_file.read_text(encoding='utf8'))
-                v.addWidget(QLabel('<b>' + html.escape(guide.get('title', '')) + '</b>'))
-                for line in guide.get('summary', []):
-                    v.addWidget(hint(html.escape(line)))
-            except (OSError, ValueError):
-                pass
-        v.addWidget(hint('The full guide, pairing a phone and the paired devices are in the web interface '
-                         '(Settings › Mode & server), and in docs/SERVER_MODE.md.'))
+        for line in GUIDE_SUMMARY:
+            v.addWidget(hint(html.escape(line)))
+        v.addWidget(hint(f'<a href="{GUIDE_URL}">Read the full guide</a>'))
         return page
 
     def _sec_devices(self):
+        """Pair a device right here (code and QR code) and revoke paired ones; the web interface does the same."""
         page = QWidget()
         v = QVBoxLayout(page)
         v.setContentsMargins(0, 0, 0, 0)
+        row = QHBoxLayout()
+        pair = QPushButton('Pair a device')
+        pair.setObjectName('hubPairDevice')
+        pair.setProperty('primary', True)
+        pair.clicked.connect(self._pair_device)
+        row.addWidget(pair)
+        row.addStretch(1)
+        v.addLayout(row)
+        self.device_box = QVBoxLayout()
+        self.device_box.setSpacing(4)
+        v.addLayout(self.device_box)
+        self._fill_devices()
+        v.addWidget(hint('A code works once, for five minutes. You can also pair from the web interface.'))
+        return page
+
+    def _devices_store(self):
+        from ..engine.devices import Devices
+        return Devices(Path(self.core.root) / 'engine')
+
+    def _fill_devices(self):
+        while self.device_box.count():
+            item = self.device_box.takeAt(0)
+            if item.widget() is not None:
+                item.widget().deleteLater()
         try:
-            from ..engine.devices import Devices
-            found = Devices(Path(self.core.root) / 'engine').list()
+            found = self._devices_store().list()
         except Exception:
             found = []
-        lst = QListWidget()
-        for d in found:
-            lst.addItem(f"{d.get('name', 'device')} — paired {d.get('created_text', '') or ''}".strip(' —'))
+        found = [d for d in found if d.get('kind') != 'local']
+        self.device_rows = {}
         if not found:
-            lst.addItem('No paired device yet.')
-        lst.setMaximumHeight(110)
-        v.addWidget(lst)
-        v.addWidget(hint('Pair or revoke devices in the web interface (a code or a QR code, valid five minutes).'))
-        return page
+            empty = hint('No paired device yet.')
+            self.device_box.addWidget(empty)
+            return
+        import datetime as _dt
+        for d in found:
+            row = QWidget()
+            row.setObjectName('hubDeviceRow')
+            h = QHBoxLayout(row)
+            h.setContentsMargins(0, 0, 0, 0)
+            when = _dt.datetime.fromtimestamp(d.get('created') or 0).strftime('%d %b %Y') if d.get('created') else ''
+            name = QLabel(html.escape(d.get('name', 'Device')) + (f' · paired {when}' if when else ''))
+            h.addWidget(name, 1)
+            revoke = QPushButton('Revoke')
+            revoke.setToolTip('This device can no longer reach the engine')
+            revoke.clicked.connect(lambda _=False, i=d['id'], n=d.get('name', 'Device'): self._revoke_device(i, n))
+            h.addWidget(revoke)
+            self.device_box.addWidget(row)
+            self.device_rows[d['id']] = row
+
+    def _revoke_device(self, device_id: str, name: str = ''):
+        if getattr(self, '_confirm_revoke', True) and QMessageBox.question(
+                self, 'Revoke device', f'Revoke {name}? It can no longer reach this engine.') != \
+                QMessageBox.StandardButton.Yes:
+            return
+        self._devices_store().revoke(device_id)
+        self._fill_devices()
+
+    def _pair_device(self):
+        from PySide6.QtWidgets import QDialog, QDialogButtonBox
+        store = self._devices_store()
+        code = store.new_code('')
+        hosts = self.conf.get('serve_hosts') or []
+        base = ('https://' + hosts[0]) if hosts else f"http://127.0.0.1:{int(self.conf.get('server_port', 8765))}"
+        link = f"{base}/#pair={code['code']}"
+        dialog = QDialog(self)
+        dialog.setWindowTitle('Pair a device')
+        dialog.setObjectName('hubPairDialog')
+        lay = QVBoxLayout(dialog)
+        lay.addWidget(hint('On the phone or PC, open the address and type the code, or scan the QR code.'))
+        big = QLabel(code['code'][:4] + ' ' + code['code'][4:])
+        big.setObjectName('hubPairCode')
+        big.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        f = big.font()
+        f.setPointSizeF(f.pointSizeF() * 2.2)
+        f.setBold(True)
+        f.setLetterSpacing(f.SpacingType.AbsoluteSpacing, 3)
+        big.setFont(f)
+        big.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(big)
+        from ..engine.devices import qr_svg
+        svg = qr_svg(link)
+        if svg:
+            from PySide6.QtCore import QByteArray
+            from PySide6.QtSvgWidgets import QSvgWidget
+            qr = QSvgWidget()
+            qr.load(QByteArray(svg.encode('utf8')))
+            qr.setFixedSize(220, 220)
+            qr.setObjectName('hubPairQr')
+            qr.setAccessibleName('QR code with the pairing link')
+            lay.addWidget(qr, 0, Qt.AlignmentFlag.AlignCenter)
+        addr = QLabel(html.escape(link))
+        addr.setObjectName('hubHint')
+        addr.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        addr.setWordWrap(True)
+        addr.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(addr)
+        lay.addWidget(hint('Valid once, for five minutes.'))
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        buttons.rejected.connect(dialog.reject)
+        lay.addWidget(buttons)
+        dialog.finished.connect(lambda _r: self._fill_devices())
+        self.pair_dialog = dialog
+        self.pair_code = code['code']
+        dialog.open()
+        return dialog
 
     # ------------------------------------------------------------------ Skills
     def _sec_skills(self):
@@ -556,10 +721,9 @@ class SectionsMixin:
         title = QLabel('Tool servers (MCP)')
         title.setObjectName('hubSectionTitle')
         v.addWidget(title)
-        v.addWidget(hint('<br>'.join(f"{html.escape(m.get('name', ''))} — "
-                                     f"{'enabled' if m.get('enabled') else 'disabled'}" for m in mcp) or
-                         'None added. A tool server is added from a preview card and stays disabled until you '
-                         'enable it.'))
+        v.addWidget(hint('<br>'.join(f"{html.escape(m.get('name', ''))}: "
+                                     f"{'on' if m.get('enabled') else 'off'}" for m in mcp) or
+                         'None yet. Tool servers come from a preview card and stay off until you turn them on.'))
         return page
 
     def _save_skills(self):
@@ -584,17 +748,11 @@ class SectionsMixin:
             atomic_json(path, index)
 
     # ------------------------------------------------------------------ Calendar, To-do, Email
-    def _sec_organizer(self):
-        from .organizer.settings_pages import PAGES as ORGANIZER_PAGES
-        tabs = QTabWidget()
-        tabs.setObjectName('hubOrganizerTabs')
-        tabs.setDocumentMode(True)
-        self.organizer_tabs = tabs
-        for cls in ORGANIZER_PAGES:
-            page = self._extra(cls.title, lambda parent, c=cls: c(self.core.organizer, self.conf, parent))
-            tabs.addTab(page, {'E-mail accounts': 'Email', 'Assistant & Organizer': 'Assistant'}.get(cls.title,
-                                                                                                    cls.title))
-        return tabs
+    def _sec_organizer_page(self, key: str):
+        """The Calendar, To-do or Email page (0.7: one page each; the assistant's options are on them)."""
+        from .organizer.settings_pages import PAGE_KEYS
+        cls = PAGE_KEYS[key]
+        return self._extra(cls.title, lambda parent, c=cls: c(self.core.organizer, self.conf, parent))
 
     # ------------------------------------------------------------------ Updates
     def _sec_updates(self):
@@ -609,10 +767,10 @@ class SectionsMixin:
         v = QVBoxLayout(page)
         v.setContentsMargins(0, 0, 0, 0)
         v.addWidget(QLabel(f'<b>Agent Hub {html.escape(__version__)}</b>'))
-        v.addWidget(hint('One assistant for your AI accounts and agents, in its own window, in a host app and on your '
-                         'phone. MIT licence. <a href="https://github.com/maxlpld/Agent-Hub">Project page</a>.'))
-        v.addWidget(hint('Data folder: <code>' + html.escape(str(self.core.root)) + '</code> (chats, projects, '
-                         'settings, usage). Keys stay in the system keyring.'))
+        v.addWidget(hint('One assistant for your AI accounts and agents. MIT licence. '
+                         '<a href="https://github.com/maxlpld/Agent-Hub">Project page</a>'))
+        v.addWidget(hint('Data folder: <code>' + html.escape(str(self.core.root)) + '</code>. Keys stay in the system '
+                         'keyring.'))
         return page
 
     # ------------------------------------------------------------------ host page

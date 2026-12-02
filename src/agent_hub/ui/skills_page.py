@@ -215,9 +215,8 @@ class SkillsPage(QWidget):
         v.setSpacing(10)
         title = _label('Add a skill', 'hubSectionTitle')
         v.addWidget(title)
-        v.addWidget(_label('Paste what the skills website gives you: a GitHub address, owner/repo, an install '
-                           'command such as "npx skills add …" (read, never run), or the text of a SKILL.md. You see '
-                           'what it contains before anything is installed.', 'hubHint'))
+        v.addWidget(_label('A GitHub link, owner/repo, an install command (read, never run) or a SKILL.md. You see it '
+                           'before it installs.', 'hubHint'))
         self.input = QPlainTextEdit()
         self.input.setObjectName('hubSkillInput')
         self.input.setPlaceholderText('https://github.com/owner/repo  ·  owner/repo  ·  npx skills add owner/repo '

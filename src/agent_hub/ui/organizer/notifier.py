@@ -2,6 +2,8 @@
 
 * reminders: desktop notifications at the right time (checked every 30 s, nothing fires twice), and on start
   a “missed / upcoming” summary;
+* meeting popups: a compact window on top before each meeting (Join · Snooze · Open event · Dismiss); one
+  missed while the app was closed is shown once at the next start;
 * calendar subscriptions and two-way syncs, at their intervals;
 * e-mail: checked only when an account is connected (IMAP IDLE when the server supports it, otherwise every
   ``poll_minutes``), and administrative e-mails become a to-do + a form card. With no account connected nothing
@@ -30,9 +32,13 @@ class _Worker(QThread):
             self.result.emit(self.kind, None, redact(str(exc))[:300])
 
 
+ACTIVE: list = []                          # running notifiers of this process (the web shell then shows no popups)
+
+
 class Notifier(QObject):
     summaryReady = Signal(dict)            # start summary (missed, upcoming, overdue)
     reminder = Signal(dict)                # one reminder fired
+    meeting = Signal(dict)                 # one meeting popup shown
     adminFound = Signal(dict)              # an administrative e-mail: card data for AdminFormCard
 
     def __init__(self, organizer, conf_fn, notify=None, parent=None):
@@ -52,6 +58,17 @@ class Notifier(QObject):
 
     def start(self):
         from ...organizer import reminders
+        ACTIVE.append(self)
+        try:
+            missed = reminders.missed_meetings(self.org, self.log, self.conf())
+        except Exception:
+            missed = []
+        now = dt.datetime.now()
+        for r in missed[-3:]:
+            if r['end'] > now:                         # still on: the popup can join it
+                self.show_meeting(r)
+        if missed:
+            self.log.mark(missed)
         if self.conf().get('calendar_start_summary', True):
             summary = reminders.start_summary(self.org, self.log)
             if summary['missed'] or summary['upcoming'] or summary['overdue']:
@@ -63,6 +80,8 @@ class Notifier(QObject):
         QTimer.singleShot(4000, self.tick)
 
     def stop(self):
+        if self in ACTIVE:
+            ACTIVE.remove(self)
         self.timer.stop()
         for w in list(self.workers):
             w.wait(3000)
@@ -72,10 +91,21 @@ class Notifier(QObject):
         from ...organizer import reminders
         conf = self.conf()
         now = dt.datetime.now()
+        shown = set()
+        try:
+            popups = reminders.pending_meetings(self.org, self.log, conf, now)
+        except Exception:
+            popups = []
+        for r in popups:
+            self.show_meeting(r)
+            shown.add((r['id'], r['instance'], r['minutes']))
+        if popups:
+            self.log.mark(popups, now)
         if conf.get('calendar_notifications', True):
             fire = reminders.pending(self.org, self.log, now)
             for r in fire:
-                self._show(r)
+                if (r['id'], r['instance'], r['minutes']) not in shown:   # the popup already says it
+                    self._show(r)
                 self.reminder.emit(r)
             if fire:
                 self.log.mark(fire, now)
@@ -87,6 +117,20 @@ class Notifier(QObject):
         if accounts and time.time() >= self._mail_next:
             self._mail_next = time.time() + 60 * min(int(a.get('poll_minutes') or 5) for a in accounts)
             self._check_mail(accounts, conf)
+
+    def show_meeting(self, r: dict):
+        from ...organizer.reminders import meeting_settings
+        from .meeting import show_popup
+        sound = meeting_settings(self.conf())['sound']
+        show_popup(r, sound, on_snooze=lambda rem, m: self.log.snooze(rem, m), on_open=self._open_event)
+        self.meeting.emit(r)
+
+    def _open_event(self, r: dict):
+        try:
+            from .windows import open_window
+            open_window('calendar', r.get('id', ''), organizer=self.org)
+        except Exception:
+            pass
 
     def _show(self, r: dict):
         if r['kind'] == 'task':
