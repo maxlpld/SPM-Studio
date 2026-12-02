@@ -50,8 +50,7 @@ class LiteraturePage(QWidget):
     """``LiteraturePage(window, changed=callable, embedded=False)``; ``stop()`` ends a pending sign-in and background
     checks."""
     title = 'Literature'
-    INTRO = ('Let the assistant look things up in the published literature and in your own reference library. It '
-             'only reads; it can never change your library.')
+    INTRO = 'Look things up in published papers and your reference library.'
 
     def __init__(self, window=None, changed=None, parent=None, embedded=False):
         super().__init__(parent)
@@ -109,20 +108,16 @@ class LiteraturePage(QWidget):
             layout = QVBoxLayout(page)
             layout.setContentsMargins(0, 0, 0, 0)
             layout.setSpacing(10)
-            layout.addWidget(_hint('Connect a source once here and it works with every assistant, in ordinary '
-                                   'chat too.'))
+            layout.addWidget(_hint('Read only: your library is never changed. Works in every chat.'))
         else:
-            page, layout = self._page('Literature', self.INTRO + ' Connect a source once here and it works with '
-                                                                 'every assistant, in ordinary chat too.')
+            page, layout = self._page('Literature', self.INTRO)
 
         # ---- Consensus (a flat section: its title, then its content)
         layout.addSpacing(6)
         layout.addWidget(_section('Consensus'))
         v = layout
-        v.addWidget(_hint(
-            'consensus.app searches peer-reviewed papers. Sign in with your own Consensus account — your '
-            'university e-mail uses your institution’s licence — and, if you linked Zotero inside Consensus, '
-            'Consensus uses it too. The sign-in page opens in your browser; SPM Studio never sees your password.'))
+        v.addWidget(_hint('Searches peer-reviewed papers. Your university e-mail uses its licence; the sign-in opens '
+                          'in your browser.'))
         self.consensus_state = QLabel('')
         self.consensus_state.setObjectName('ConsensusStateV007')
         self.consensus_state.setWordWrap(True)
@@ -154,15 +149,16 @@ class LiteraturePage(QWidget):
         self.consensus_status = _Status('')
         self.consensus_status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         v.addWidget(self.consensus_status)
-        self.consensus_enabled = QCheckBox('Let the assistant use Consensus')
+        self.consensus_enabled = QCheckBox('Use Consensus')
+        self.consensus_enabled.setToolTip('The assistant may search Consensus for papers.')
         self.consensus_enabled.setObjectName('ConsensusEnabledV005')
         self.consensus_enabled.setChecked(bool(conf.get('consensus_enabled')))
         self.consensus_enabled.clicked.connect(lambda _=False: self._literature_apply())
         v.addWidget(self.consensus_enabled)
-        self.consensus_advanced = Collapsible('Advanced: use an API key instead')
+        self.consensus_advanced = Collapsible('Advanced: API key')
         adv = self.consensus_advanced
-        self.consensus_key_help = _hint('Only if your organisation gave you a Consensus API key (consensus.app › profile › '
-                                        'API & MCP Dashboard › Keys). Otherwise use “Sign in to Consensus”.')
+        self.consensus_key_help = _hint('Only if your organisation gave you a key (consensus.app › profile › API & MCP '
+                                        'Dashboard › Keys).')
         adv.addWidget(self.consensus_key_help)
         key_row = QHBoxLayout()
         self.consensus_key = QLineEdit()
@@ -181,8 +177,7 @@ class LiteraturePage(QWidget):
         # ---- Zotero
         layout.addSpacing(10)
         layout.addWidget(_section('Zotero'))
-        v.addWidget(_hint('Your own references: the assistant can search your library and read abstracts, notes and '
-                          'the text of indexed PDFs. Works with or without Consensus, and nothing leaves this computer.'))
+        v.addWidget(_hint('Search your own library: abstracts, notes and indexed PDFs. Nothing leaves this computer.'))
         self.zotero_state = QLabel('')
         self.zotero_state.setObjectName('ZoteroStateV007')
         self.zotero_state.setWordWrap(True)
@@ -204,7 +199,7 @@ class LiteraturePage(QWidget):
         self.zotero_status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         v.addWidget(self.zotero_status)
 
-        self.zotero_advanced = Collapsible('Advanced: choose how Zotero is read',
+        self.zotero_advanced = Collapsible('Advanced: how Zotero is read',
                                            opened=conf.get('zotero_mode') in ('local', 'database', 'web'))
         adv = self.zotero_advanced
         self.zotero_advanced_body = QWidget()
@@ -214,9 +209,9 @@ class LiteraturePage(QWidget):
         self.zotero_mode.setObjectName('ZoteroModeV005')
         self.zotero_mode.addItem('Not connected', 'off')
         self.zotero_mode.addItem('Automatic (recommended)', 'auto')
-        self.zotero_mode.addItem('Zotero database file — any version, Zotero may be closed', 'database')
-        self.zotero_mode.addItem('Zotero app — version 7 or later, must be running', 'local')
-        self.zotero_mode.addItem('zotero.org account — library on the web', 'web')
+        self.zotero_mode.addItem('Database file (Zotero may be closed)', 'database')
+        self.zotero_mode.addItem('Zotero app (version 7 or later, running)', 'local')
+        self.zotero_mode.addItem('zotero.org (web library)', 'web')
         self.zotero_mode.setCurrentIndex(max(0, self.zotero_mode.findData(conf.get('zotero_mode', 'off'))))
         form.addRow('Read from', self.zotero_mode)
         self.zotero_mode_help = _Status('')
@@ -225,7 +220,7 @@ class LiteraturePage(QWidget):
         fr = QHBoxLayout(folder_row)
         fr.setContentsMargins(0, 0, 0, 0)
         self.zotero_folder = QLineEdit(str(conf.get('zotero_data_dir', '')))
-        self.zotero_folder.setPlaceholderText('Found automatically — fill in only if your Zotero data is elsewhere')
+        self.zotero_folder.setPlaceholderText('Found automatically')
         browse = QPushButton('Browse…')
         browse.clicked.connect(self._zotero_browse)
         fr.addWidget(self.zotero_folder, 1)
@@ -237,7 +232,7 @@ class LiteraturePage(QWidget):
         self.zotero_type.addItem('Group library', 'group')
         self.zotero_type.setCurrentIndex(max(0, self.zotero_type.findData(conf.get('zotero_library_type', 'user'))))
         self.zotero_id = QLineEdit(str(conf.get('zotero_library_id', '')))
-        self.zotero_id.setPlaceholderText('Numeric user ID (zotero.org › Settings › Security) or group ID')
+        self.zotero_id.setPlaceholderText('User or group ID (zotero.org › Settings › Security)')
         self.zotero_key = QLineEdit()
         self.zotero_key.setEchoMode(QLineEdit.EchoMode.Password)
         self.zotero_key.setPlaceholderText('Stored — leave empty to keep it' if literature.zotero_api_key()
@@ -251,7 +246,8 @@ class LiteraturePage(QWidget):
         self.zotero_save = QPushButton('Save and test')
         self.zotero_save.setObjectName('LiteratureApplyV005')
         self.zotero_save.clicked.connect(lambda: (self._literature_apply(), self._zotero_test()))
-        keys = QPushButton('Open zotero.org key page')
+        keys = QPushButton('Get a key')
+        keys.setToolTip('Opens the zotero.org key page')
         keys.clicked.connect(lambda: QDesktopServices.openUrl(QUrl('https://www.zotero.org/settings/security')))
         self.zotero_keys_button = keys
         row.addWidget(self.zotero_save)
@@ -289,14 +285,11 @@ class LiteraturePage(QWidget):
         mode = self.zotero_mode.currentData()
         self.zotero_mode_help.setText({
             'off': 'The assistant does not use Zotero.',
-            'auto': 'Asks the Zotero app when it is running and allows it, otherwise reads the database file. '
-                    'Nothing to set up.',
-            'database': 'Reads zotero.sqlite in your Zotero data folder, read-only. Works with every Zotero version, '
-                        'whether Zotero is open or not, and needs no setting in Zotero.',
-            'local': 'Zotero 7 or later must be running, with Settings › Advanced › “Allow other applications on this '
-                     'computer to communicate with Zotero” ticked. Also searches inside indexed PDFs.',
-            'web': 'Reads your library on zotero.org. Create a private key with read-only library access at '
-                   'zotero.org › Settings › Security; it is kept on this computer only.'}.get(mode, ''))
+            'auto': 'Uses the Zotero app when it runs, otherwise the database file. Nothing to set up.',
+            'database': 'Reads zotero.sqlite, read-only. Any Zotero version, open or closed.',
+            'local': 'Zotero 7 or later, running, with “Allow other applications … to communicate with Zotero” on.',
+            'web': 'Reads your zotero.org library with a private read-only key (zotero.org › Settings › Security).'}.get(
+                mode, ''))
         for label_widget, widget in self.zotero_web_rows:
             widget.setVisible(mode == 'web')
             if label_widget is not None:
