@@ -783,6 +783,15 @@ class TodoWindow(QMainWindow):
 #todoQuick {{ border: 1px solid {t('border')}; border-radius: 10px; padding: 8px 12px; background: {t('surface')}; }}
 #todoNotes {{ background: {t('surface')}; border: 1px solid {t('border')}; border-radius: 10px; padding: 8px; }}
 """)
+        QTimer.singleShot(0, self, self._even_header)
+
+    def _even_header(self):
+        """The search field as high as the sort and filter lists beside it, whatever the host's style adds."""
+        try:
+            height = max(self.sort.sizeHint().height(), self.pri_filter.sizeHint().height())
+            self.search.setFixedHeight(height)
+        except RuntimeError:
+            pass
 
     # ---- navigation
     def fill_side(self):
@@ -1222,9 +1231,8 @@ class TodoWindow(QMainWindow):
         add('Ctrl+4', lambda: self.select_view('completed'))
         add('Ctrl+W', self.close)
         add('Ctrl+E', lambda: self.open_details())
-        esc = QShortcut(QKeySequence('Escape'), self)
-        esc.setContext(Qt.ShortcutContext.WindowShortcut)
-        esc.activated.connect(self.close_details)
+        # Esc is handled in keyPressEvent, not as a shortcut: a window shortcut would also catch Esc meant for
+        # another window of the app whenever this one is still the active window
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
@@ -1240,6 +1248,9 @@ class TodoWindow(QMainWindow):
             self.pri_filter.setVisible(not compact)
 
     def keyPressEvent(self, e):
+        if e.key() == Qt.Key.Key_Escape and self.details.isVisible():
+            self.close_details()
+            return
         if self.tasks.hasFocus() and self.tasks.currentItem() is not None:
             task = self.tasks.currentItem().data(ROLE)
             if e.key() == Qt.Key.Key_Space:
