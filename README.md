@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version 0.0.24" src="https://img.shields.io/badge/version-0.0.24-57758B">
+  <img alt="Version 0.0.25" src="https://img.shields.io/badge/version-0.0.25-57758B">
   <img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-3776AB">
   <img alt="Linux, Windows, macOS" src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS-555555">
   <img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-2E7D32">
@@ -370,5 +370,8 @@ First upload of this repository: [`GITHUB_FIRST_UPLOAD.md`](GITHUB_FIRST_UPLOAD.
 
 ## Licence
 
-[MIT](LICENSE). The bundled Inter fonts are under the SIL Open Font Licence
-([`src/spm_studio/resources/fonts/OFL.txt`](src/spm_studio/resources/fonts/OFL.txt)).
+[MIT](LICENSE). The bundled fonts are under the SIL Open Font Licence: Inter
+([`OFL.txt`](src/spm_studio/resources/fonts/OFL.txt)), and the theme heading fonts Orbitron, Saira Stencil One and
+PT Serif ([`OFL-Orbitron.txt`](src/spm_studio/resources/fonts/OFL-Orbitron.txt),
+[`OFL-SairaStencilOne.txt`](src/spm_studio/resources/fonts/OFL-SairaStencilOne.txt),
+[`OFL-PTSerif.txt`](src/spm_studio/resources/fonts/OFL-PTSerif.txt)).
