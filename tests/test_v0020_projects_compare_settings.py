@@ -147,7 +147,7 @@ def test_settings_open_fast_with_lazy_pages_and_no_duplicates(window, app):
     assert not hasattr(dialog, 'theme_combo')                     # the theme is on Appearance only
     assert dialog.reopen_last.isChecked() and dialog.autosave.value() == 15
     dialog.show_page('appearance')
-    assert 'appearance' in dialog._built and dialog.theme_combo.findData('light_studio') >= 0
+    assert 'appearance' in dialog._built and dialog.theme_combo.findData('apricot') >= 0
     assert dialog.findChild(QPushButton, 'OpenThemeStudio') is not None
     assert dialog.outline_enabled is not None and dialog.full_help is not None
     dialog.show_page('library')

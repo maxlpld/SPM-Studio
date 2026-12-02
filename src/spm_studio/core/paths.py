@@ -942,6 +942,45 @@ def migrate_themes_v080():
     return notes
 
 
+def migrate_themes_v0025():
+    """v0.0.25: the themes were renamed (Graphite → The Grid, Studio Dark → Ember, Studio Light → Apricot,
+    Unibasel → Unibasel Light / Dark) and the private beta themes became public (Clean Dark → Monolith, Clean Light →
+    Clean Slate; Beta Studio Dark / Light were copies of Ember / Apricot).
+
+    Old files are moved to ``.factory_backups_v0025`` only when they are exactly a version SPM Studio shipped, or a
+    file the beta extension wrote (``beta_*``); a theme you changed yourself stays in the list. The saved theme choice
+    follows through ``design_system.resolve_name``."""
+    import hashlib, shutil
+    factory = {
+        'graphite.json': {'53261e981c2ddbf354a99f67df05a65dfc798634403a05b84c84d477586a64a4'},
+        'dark_studio.json': {'ffb13e714fc7caa806603a02935a206871c1e64c805b6f2877dbc90d927afdf1'},
+        'light_studio.json': {'4e360234ad8ce75a0f644c6e8ba74573f25cc929b50bf87a2c254536d2cb8e27'},
+        'unibasel.json': {'465ad46b9138fcad30e70294d7ad335606bc513b250d0b9cc9e62f079c64dca0',
+                          'abcd1e9ba78b5de0f6da0dc20b06e9357ffcbe4b3cc9171ebd9f35f6d5b7e0e9'},
+    }
+    beta = ('beta_clean_dark.json', 'beta_clean_light.json', 'beta_studio_dark.json', 'beta_studio_light.json')
+    directory = customization_dir() / 'themes'
+    if not directory.is_dir():
+        return []
+    notes = []
+    for name in list(factory) + list(beta):
+        path = directory / name
+        if not path.is_file():
+            continue
+        if name in factory and hashlib.sha256(path.read_bytes()).hexdigest() not in factory[name]:
+            continue                                    # changed by you: kept as your own theme
+        backup = directory / '.factory_backups_v0025' / name
+        backup.parent.mkdir(parents=True, exist_ok=True)
+        if not backup.exists():
+            shutil.copy2(path, backup)
+        path.unlink()
+        from spm_studio.shared.design_system import BUILTIN, RENAMED
+        new = RENAMED.get(path.stem, '')
+        notes.append(f'{name}: now the theme “{BUILTIN[new][0]}” (backup kept)' if new in BUILTIN else
+                     f'{name}: retired (backup kept)')
+    return notes
+
+
 # ----------------------------------------------------------------------------- v0.0.5
 GITHUB_URL = 'https://github.com/maxlpld/SPM-Studio'
 AUTHOR_NAME = 'maxlpld'

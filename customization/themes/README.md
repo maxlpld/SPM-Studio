@@ -35,6 +35,18 @@ derived from them.
 | `font_family` | A font installed on the computer (Inter is bundled). Optional. |
 | `font_size` | 7–20, in points. Optional. |
 | `radius` | 0–16, corner radius in pixels. Optional. |
+| `name` | The name shown in the theme list. Optional (the file name otherwise). |
+| `heading_family`, `heading_weight` | A display font for titles and headings only (the body keeps `font_family`), and its weight (100–900). Optional. |
+| `border_width` | 1–2, width of borders in pixels. Optional. |
+| `ring`, `tooltip`, `tooltip_fg`, `link`, `danger_fg` | Focus ring, tooltip background / text, link colour, text on a red button. Optional (derived). |
+
+## Built-in themes (SPM Studio 0.0.25)
+
+The Grid, Porcelain, Ember, Apricot, Monolith, Clean Slate, Imperial, Rebel, Unibasel Light and Unibasel Dark.
+Every theme uses the same structure (sizes, spacing, one control height, no logo in the header); only colours,
+fonts and corners change. Earlier names keep working: Graphite → The Grid, Studio Dark → Ember, Studio Light →
+Apricot, Unibasel → Unibasel Dark, and the beta themes Clean Dark / Light → Monolith / Clean Slate. Screenshots of
+every theme: `docs/themes/` in the repository.
 
 Optional colours, to override what is derived: `raised`, `sidebar`, `input`, `subtle`, `border`,
 `border_strong`, `hover`, `pressed`, `accent_hover`, `accent_fg`, `accent_soft`, `selection`,

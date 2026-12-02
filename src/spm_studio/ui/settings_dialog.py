@@ -577,11 +577,15 @@ class SettingsDialog(QDialog):
         if not hasattr(self, 'theme_combo'):
             return                           # Appearance page not built yet
         w = self.window_
-        current = str(w.settings.value('theme', 'graphite'))
+        current = str(w.settings.value('theme', 'the_grid'))
         self.theme_combo.blockSignals(True)
         self.theme_combo.clear()
+        from spm_studio.shared import design_system
+        current = design_system.resolve_name(current, paths.customization_dir() / 'themes')
         for theme_path in w._theme_files():
-            self.theme_combo.addItem(ui_label(theme_path.stem), theme_path.stem)
+            data = w._theme_data(theme_path)
+            self.theme_combo.addItem(design_system.swatch_icon(data), design_system.label(theme_path.stem, data),
+                                     theme_path.stem)
         index = self.theme_combo.findData(current)
         if index >= 0:
             self.theme_combo.setCurrentIndex(index)

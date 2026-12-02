@@ -1,6 +1,7 @@
 {
   "schema_version": 1,
-  "name": "Studio Dark",
+  "name": "Ember",
+  "note": "Warm near-black with an ember-orange accent (formerly Studio Dark).",
   "design": "studio",
   "background": "#161615",
   "surface": "#222220",
@@ -9,7 +10,7 @@
   "input": "#1A1A19",
   "foreground": "#F3F1EA",
   "muted": "#B9B6AB",
-  "subtle": "#86847B",
+  "subtle": "#A3A096",
   "border": "#363531",
   "border_strong": "#4A4944",
   "hover": "#30302D",
@@ -25,7 +26,7 @@
   "tint_a": "#2D3B34",
   "tint_b": "#3A372D",
   "tint_text": "#F3F1EA",
+  "radius": 10,
   "font_family": "Inter",
-  "font_size": 10.5,
-  "radius": 10
+  "font_size": 10.5
 }

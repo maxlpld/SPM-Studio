@@ -176,6 +176,7 @@ def test_user_visible_strings_are_english():
 
 # ---------------------------------------------------------------- theme hooks (used by extension themes)
 def test_theme_hooks_change_nothing_by_default(qt_home):
+    # v0.0.25: the logo and compact header rules changed on purpose (no logo in any theme); the hooks still work
     tmp_path, app = qt_home
     from spm_studio.shared import appearance
     from spm_studio.ui.main_window import MainWindow
@@ -198,21 +199,24 @@ def test_theme_hooks_change_nothing_by_default(qt_home):
     try:
         assert appearance.theme_overlay('porcelain', {}) == '/* demo overlay */ QLabel { }'
         assert appearance.theme_overlay('graphite', {}) == ''
-        win._apply_theme('graphite')
-        assert seen == ['graphite'] and win.brand_visible() and win.brand_mark.isVisible()
+        win._apply_theme('the_grid')
+        # v0.0.25: no theme shows the logo, and every theme fits the header (icons only when space runs out)
+        assert seen == ['the_grid'] and not win.brand_visible() and not win.brand_mark.isVisible()
         assert '/* demo overlay */' not in app.styleSheet()
+        assert HeaderBar.quiet is True and Ribbon.compact == 'auto'
+        win.set_header_compact('off')
         labels = [b.text() for b in win._header_secondary()]
-        assert all(labels) and HeaderBar.quiet is False and Ribbon.compact == 'off'
+        assert all(labels)
         win._apply_theme('porcelain')
-        assert seen == ['graphite', 'porcelain'] and '/* demo overlay */' in app.styleSheet()
+        assert seen == ['the_grid', 'porcelain'] and '/* demo overlay */' in app.styleSheet()
     finally:
         appearance.unregister_theme_overlay(provider)
         appearance.unregister_theme_overlay(broken)
     assert appearance.theme_overlay('porcelain', {}) == ''
     win.set_brand_visible(False)
     assert not win.brand_mark.isVisible() and not win.brand_copy.isVisible()
-    win.set_brand_visible(True)
-    assert win.brand_mark.isVisible()
+    win.set_brand_visible(True)                       # v0.0.25: ignored, the logo stays out of every theme
+    assert not win.brand_mark.isVisible()
     # compact header: icons only, names kept as tooltips / accessible names, back to labels when switched off
     win.set_header_compact('on')
     for b in win._header_secondary():

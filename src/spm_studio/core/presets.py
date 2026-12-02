@@ -25,7 +25,9 @@ HEX = set('0123456789abcdefABCDEF')
 
 
 def validate_theme(d):
-    """Theme JSON: schema_version 1, hex colours, optional font_family / font_size / radius."""
+    """Theme JSON: schema_version 1, hex colours, optional font_family / font_size / radius, and (v0.0.25) the
+    design system's optional tokens: ring, tooltip, tooltip_fg, danger_fg, link (colours), heading_family /
+    heading_weight (a display font for titles) and border_width (1–2 px)."""
     if not isinstance(d, dict) or d.get('schema_version') != 1:
         raise ValueError('Theme requires schema_version: 1')
     tokens = dict(THEMES['graphite'])
@@ -42,6 +44,22 @@ def validate_theme(d):
             if type(val) not in (int, float) or not 7 <= val <= 20:
                 raise ValueError('font_size must be 7–20 (points)')
             tokens[key] = float(val)
+        elif key in ('ring', 'tooltip', 'tooltip_fg', 'danger_fg', 'link'):       # v0.0.25 design system
+            if not isinstance(val, str) or len(val) != 7 or val[0] != '#' or any(c not in HEX for c in val[1:]):
+                raise ValueError(f'Invalid hexadecimal color for {key}')
+            tokens[key] = val
+        elif key == 'heading_family':
+            if not isinstance(val, str) or len(val) > 80:
+                raise ValueError('heading_family must be a font name')
+            tokens[key] = val.strip()
+        elif key == 'heading_weight':
+            if type(val) is not int or not 100 <= val <= 900:
+                raise ValueError('heading_weight must be 100–900')
+            tokens[key] = val
+        elif key == 'border_width':
+            if type(val) not in (int, float) or not 1 <= val <= 2:
+                raise ValueError('border_width must be 1–2 (pixels)')
+            tokens[key] = int(val)
         elif key in ('tint_a', 'tint_b', 'tint_text'):          # v0.0.19 Studio design card tints
             if not isinstance(val, str) or len(val) != 7 or val[0] != '#' or any(c not in HEX for c in val[1:]):
                 raise ValueError(f'Invalid hexadecimal color for {key}')

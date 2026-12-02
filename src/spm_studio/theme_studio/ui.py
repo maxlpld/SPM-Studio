@@ -16,7 +16,9 @@ from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QFileDialog, 
 from . import model, svgskin
 from .runtime import Picker, render_check, theme_name
 
-SHIPPED = {'graphite', 'porcelain', 'light_studio', 'dark_studio'}
+from spm_studio.shared.design_system import BUILTIN as _BUILTIN, label as _theme_label
+
+SHIPPED = set(_BUILTIN)                       # v0.0.25: every built-in theme (renamed, plus the new ones)
 BASE_FIELDS = (('accent', 'Accent'), ('background', 'Window background'), ('surface', 'Panels'),
                ('raised', 'Buttons'), ('input', 'Inputs'), ('foreground', 'Text'), ('muted', 'Secondary text'),
                ('border', 'Borders'), ('danger', 'Danger / delete'), ('success', 'Success'), ('warning', 'Warning'))
@@ -248,7 +250,7 @@ class ThemeStudioWindow(QMainWindow):
             self.load_profile(slug, profiles[slug])
         else:
             from spm_studio.shared.appearance import colors
-            name = self.runtime.current_theme() or 'graphite'
+            name = self.runtime.current_theme() or 'the_grid'
             self.load_profile('', model.new_profile(f'{name} (custom)', colors(), name))
 
     def load_profile(self, slug, profile):
@@ -336,7 +338,7 @@ class ThemeStudioWindow(QMainWindow):
             if path.stem.startswith('studio_'):
                 continue
             from spm_studio.shared.ui_strings import ui_label
-            item = QListWidgetItem(f"{ui_label(path.stem)}  —  {'shipped' if path.stem in SHIPPED else 'theme file'}")
+            item = QListWidgetItem(f"{_theme_label(path.stem)}  —  {'built in' if path.stem in SHIPPED else 'theme file'}")
             item.setData(Qt.ItemDataRole.UserRole, ('theme', path.stem))
             if path.stem == current:
                 item.setText(item.text() + '  ✓ active')
@@ -381,7 +383,7 @@ class ThemeStudioWindow(QMainWindow):
             from spm_studio.core import paths
             from spm_studio.shared.appearance import complete_tokens
             data = json.loads((paths.customization_dir() / 'themes' / f'{key}.json').read_text(encoding='utf8'))
-            self.load_profile('', model.new_profile(f'{key} (custom)', complete_tokens(data), key))
+            self.load_profile('', model.new_profile(f'{_theme_label(key, data)} (custom)', complete_tokens(data), key))
         self.tabs.setCurrentIndex(1)
 
     def _reserved(self):
@@ -446,7 +448,7 @@ class ThemeStudioWindow(QMainWindow):
                 QMessageBox.StandardButton.Yes:
             return
         if self.runtime.active_slug() == key:
-            self.runtime.activate_theme('graphite')
+            self.runtime.activate_theme('the_grid')
         self.store.delete(key)
         self.runtime.remove_theme_file(key)
         if self.slug == key:

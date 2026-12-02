@@ -61,8 +61,8 @@ class Runtime(QObject):
         tmp.replace(self.prefs_file)
 
     # ------------------------------------------------------------------ stylesheet overlay
-    def _apply_theme_wrapper(self, theme, app=None):
-        result = self._orig_apply(theme, app)
+    def _apply_theme_wrapper(self, theme, app=None, extra=None):
+        result = self._orig_apply(theme, app, extra=extra)
         try:
             QTimer.singleShot(0, self.reapply)   # after the caller stored the theme name
         except RuntimeError:                     # the window owning this runtime is gone
@@ -96,7 +96,7 @@ class Runtime(QObject):
 
     def current_theme(self) -> str:
         try:
-            return str(self.window.settings.value('theme', 'graphite'))
+            return str(self.window.settings.value('theme', 'the_grid'))
         except Exception:
             return ''
 
@@ -175,7 +175,7 @@ class Runtime(QObject):
         if self.preview_profile is None:
             return
         self.preview_profile = None
-        before = self._preview_before or 'graphite'
+        before = self._preview_before or 'the_grid'
         try:
             self.window._apply_theme(before)
         except Exception:

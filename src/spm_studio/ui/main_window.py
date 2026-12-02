@@ -222,6 +222,7 @@ class MainWindow(QMainWindow):
         self._module_upgrade_messages += paths.upgrade_factory_customization()
         self._module_upgrade_messages += paths.upgrade_factory_customization_v051()
         self._module_upgrade_messages += paths.migrate_themes_v080()
+        self._module_upgrade_messages += paths.migrate_themes_v0025()
         # v0.0.5: one KPFM profile, and a README.md guide in every scripts / customization folder
         # (read by people and by the assistant before a script or profile is created).
         self._module_upgrade_messages += paths.cleanup_kpfm_profiles_v005()
@@ -257,7 +258,7 @@ class MainWindow(QMainWindow):
         ensure_bundled_styles(paths.customization_dir()/'plot_styles')
         self.viewer.plot_profile=self._plot_profile_for_run()
         self._initializing_appearance=True
-        self._apply_theme(str(self.settings.value('theme','graphite')))
+        self._apply_theme(str(self.settings.value('theme','the_grid')))
         self._initializing_appearance=False
         geometry=self.settings.value('geometry')
         if geometry:self.restoreGeometry(geometry)
@@ -1414,19 +1415,35 @@ class MainWindow(QMainWindow):
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
 
     def _theme_files(self):
+        """Theme files: the built-in themes first (in their order), then the others by name."""
+        from spm_studio.shared import design_system
         folder=paths.customization_dir()/'themes'
         folder.mkdir(parents=True,exist_ok=True)
-        return sorted(folder.glob('*.json'))
+        order=list(design_system.BUILTIN)
+        return sorted((p for p in folder.glob('*.json') if p.stem not in design_system.RETIRED),key=lambda p:(order.index(p.stem) if p.stem in order else len(order),
+                                                          design_system.label(p.stem).lower()))
+
+    @staticmethod
+    def _theme_data(path):
+        try:
+            import json
+            data=json.loads(Path(path).read_text(encoding='utf8'))
+            return data if isinstance(data,dict) else {}
+        except (OSError,ValueError):
+            return {}
 
     def _populate_theme_menu(self):
         menu=getattr(self,'_theme_menu',None)
         if menu is None:return
         menu.clear()
-        current=str(self.settings.value('theme','graphite'))
+        current=str(self.settings.value('theme','the_grid'))
         from PySide6.QtGui import QActionGroup
         group=QActionGroup(menu);group.setExclusive(True)
+        from spm_studio.shared import design_system
+        current=design_system.resolve_name(current,paths.customization_dir()/'themes')
         for theme_path in self._theme_files():
-            action=menu.addAction(ui_label(theme_path.stem))
+            data=self._theme_data(theme_path)
+            action=menu.addAction(design_system.swatch_icon(data),design_system.label(theme_path.stem,data))
             action.setCheckable(True);action.setChecked(theme_path.stem==current)
             group.addAction(action)
             action.triggered.connect(lambda checked=False,name=theme_path.stem:self._apply_theme(name))
@@ -1436,8 +1453,9 @@ class MainWindow(QMainWindow):
 
     def set_brand_visible(self, visible: bool = True):
         """v0.0.24 hook for extension themes: show or hide the logo and name at the left of the header (the app name
-        stays in the window title). Visible by default; the public themes never call it."""
-        visible = bool(visible)
+        stays in the window title). v0.0.25: no theme shows the logo any more, so the header stays without it (an
+        older extension asking for it again is ignored)."""
+        visible = False
         for widget in (getattr(self, 'brand_mark', None), getattr(self, 'brand_copy', None)):
             if widget is not None:
                 widget.setVisible(visible)
@@ -1447,6 +1465,18 @@ class MainWindow(QMainWindow):
             self.topbar.invalidate()
         self._brand_visible = visible
 
+    def _design_layout(self):
+        """v0.0.25, every theme: no logo in the header, secondary header buttons as icons only while the header
+        does not fit, and the editors' header and ribbon fitted the same way."""
+        self.set_brand_visible(False)
+        self.set_header_compact('auto')
+        try:
+            from spm_studio.documents.ui.common import HeaderBar, Ribbon
+            HeaderBar.set_quiet(True)
+            Ribbon.set_compact('auto')
+        except Exception:
+            pass
+
     def brand_visible(self) -> bool:
         return bool(getattr(self, '_brand_visible', True))
 
@@ -1454,10 +1484,9 @@ class MainWindow(QMainWindow):
         """v0.8: every theme file goes through the one design system (shared.appearance)."""
         from ..core.presets import validate_theme
         from spm_studio.shared.appearance import apply_theme, is_dark, complete_tokens
+        from spm_studio.shared import design_system
         custom=paths.customization_dir()/'themes'
-        legacy={'dark':'graphite','light':'porcelain','default_dark':'graphite','default_light':'porcelain'}
-        if not (custom/f'{name}.json').is_file() and name in legacy:
-            name=legacy[name]
+        name=design_system.resolve_name(name,custom)       # v0.0.25: renamed themes keep the saved choice
         try:
             theme=read_json(custom/f'{name}.json',validate_theme)
         except Exception as exc:
@@ -1465,17 +1494,16 @@ class MainWindow(QMainWindow):
             if (custom/f'{name}.json').exists():
                 self._log(f'Theme {name} could not be read, using the default: {exc}',important=True)
         tokens=complete_tokens(theme)
+        design=design_system.overlay(tokens)              # v0.0.25: one structure for every theme
         if os.environ.get('RS_EMBEDDED_QT')!='1':
-            apply_theme(tokens)
-            self.setStyleSheet('')
             from spm_studio.shared.appearance import theme_overlay
             extra=theme_overlay(name,tokens)      # v0.0.24 hook: a theme an extension ships adds its rules
-            if extra:
-                app=QApplication.instance()
-                app.setStyleSheet(app.styleSheet()+'\n'+extra)
+            apply_theme(tokens,extra=design+('\n'+extra if extra else ''))
+            self.setStyleSheet('')
         else:
             from spm_studio.shared.appearance import stylesheet
-            self.setStyleSheet(stylesheet(tokens))
+            self.setStyleSheet(stylesheet(tokens)+'\n'+design)
+        self._design_layout()
         mark='spm-studio-mark-dark.png' if is_dark(tokens) else 'spm-studio-mark-light.png'
         icon_path=Path(__file__).resolve().parents[1]/'resources'/mark
         self.brand_mark.setPixmap(QPixmap(str(icon_path)))

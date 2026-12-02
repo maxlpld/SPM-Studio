@@ -1,12 +1,16 @@
 {
   "schema_version": 1,
   "name": "Porcelain",
+  "note": "Light, paper-like neutral with a teal accent.",
   "background": "#F2F3F5",
   "surface": "#FFFFFF",
   "foreground": "#16181D",
   "accent": "#0F7C6F",
   "muted": "#5E6672",
+  "subtle": "#636B77",
+  "success": "#1A7347",
+  "warning": "#8A5A0B",
+  "radius": 6,
   "font_family": "Inter",
-  "font_size": 10,
-  "radius": 6
+  "font_size": 10
 }

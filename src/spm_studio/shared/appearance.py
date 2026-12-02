@@ -19,11 +19,14 @@ DEFAULT_THEME = 'graphite'
 
 BUILTIN_THEMES = {
     # Dark, neutral graphite with a calm teal accent (default).
+    # v0.0.25: the same tokens as customization/themes/the_grid.json ("The Grid") and porcelain.json
     'graphite': dict(background='#121417', surface='#1A1D22', foreground='#E6E8EC',
-                     accent='#3FB8A6', muted='#99A1AE'),
+                     accent='#3FB8A6', muted='#99A1AE', subtle='#8A919D', font_family='Inter', font_size=10,
+                     radius=6),
     # Light, paper-like neutral with the same accent family.
     'porcelain': dict(background='#F2F3F5', surface='#FFFFFF', foreground='#16181D',
-                      accent='#0F7C6F', muted='#5E6672'),
+                      accent='#0F7C6F', muted='#5E6672', subtle='#636B77', success='#1A7347', warning='#8A5A0B',
+                      font_family='Inter', font_size=10, radius=6),
 }
 
 COLOR_TOKENS = ('background', 'surface', 'raised', 'sidebar', 'input', 'foreground', 'muted', 'subtle',
@@ -94,6 +97,7 @@ def complete_tokens(theme):
     t.setdefault('danger', '#F07070' if dark else '#C23A33')
     t.setdefault('success', '#4CC38A' if dark else '#1E8A55')
     t.setdefault('warning', '#E8B54D' if dark else '#B7791F')
+    t.setdefault('link', accent)
     t.setdefault('font_family', '')
     try:
         t['font_size'] = max(7., min(20., float(t.get('font_size') or 10)))
@@ -671,8 +675,10 @@ def theme_overlay(name, tokens) -> str:
     return '\n'.join(p for p in parts if p.strip())
 
 
-def apply_theme(theme, app=None):
-    """Apply ``theme`` (dict of tokens, partial allowed) to the whole application."""
+def apply_theme(theme, app=None, extra: str | None = None):
+    """Apply ``theme`` (dict of tokens, partial allowed) to the whole application, with the design system's rules
+    (v0.0.25, every theme). ``extra`` replaces those rules (the main window passes them with an extension's overlay)
+    so that the stylesheet changes once."""
     from PySide6.QtWidgets import QApplication
     from PySide6.QtGui import QColor, QPalette, QFont
     app = app or QApplication.instance()
@@ -696,7 +702,7 @@ def apply_theme(theme, app=None):
              ('AlternateBase', 'surface'), ('Text', 'foreground'), ('Button', 'raised'),
              ('ButtonText', 'foreground'), ('Highlight', 'accent'), ('HighlightedText', 'accent_fg'),
              ('ToolTipBase', 'raised'), ('ToolTipText', 'foreground'), ('PlaceholderText', 'subtle'),
-             ('Link', 'accent'), ('LinkVisited', 'accent'), ('BrightText', 'danger'),
+             ('Link', 'link'), ('LinkVisited', 'link'), ('BrightText', 'danger'),
              ('Dark', 'border_strong'), ('Mid', 'border'), ('Midlight', 'hover'), ('Light', 'raised'),
              ('Shadow', 'background')]
     for role, key in roles:
@@ -715,7 +721,12 @@ def apply_theme(theme, app=None):
     app.setFont(font)
     app.setProperty('researchAppearance', 'dark' if is_dark(t) else 'light')
     assets = _write_assets(t)
-    app.setStyleSheet(stylesheet(t, assets))
+    if extra is None:
+        from .design_system import overlay
+        extra = overlay(t)
+    sheet = stylesheet(t, assets) + ('\n' + extra if extra else '')
+    if app.styleSheet() != sheet:                # re-setting the same sheet re-polishes every widget (slow)
+        app.setStyleSheet(sheet)
     TONES.set_enabled(is_studio(t), app)
     _refresh_icons()
     # Custom painted canvases re-read colours; scientific/export colours never depend on the UI theme.

@@ -31,8 +31,8 @@ def run(win) -> int:
     def themes():
         from spm_studio.core import paths
         names = [p.stem for p in sorted((paths.customization_dir() / 'themes').glob('*.json'))]
-        assert 'graphite' in names and 'porcelain' in names, names
-        for name in names + ['graphite']:
+        assert 'the_grid' in names and 'porcelain' in names, names
+        for name in names + ['the_grid']:
             win._apply_theme(name)
             app.processEvents()
 

@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_studio_theme_files_are_valid_and_studio():
     from spm_studio.core.presets import validate_theme
-    for name, label in (('light_studio', 'Studio Light'), ('dark_studio', 'Studio Dark')):
+    for name, label in (('apricot', 'Apricot'), ('ember', 'Ember')):          # v0.0.25 names
         data = json.loads((ROOT / 'customization' / 'themes' / f'{name}.json').read_text(encoding='utf8'))
         tokens = validate_theme(data)
         assert tokens['design'] == 'studio' and data['name'] == label
@@ -25,7 +25,7 @@ def test_studio_theme_files_are_valid_and_studio():
 
 def test_studio_overlay_checked_buttons_stay_readable():
     from spm_studio.shared.studio_design import overlay, is_studio
-    data = json.loads((ROOT / 'customization' / 'themes' / 'light_studio.json').read_text(encoding='utf8'))
+    data = json.loads((ROOT / 'customization' / 'themes' / 'apricot.json').read_text(encoding='utf8'))
     assert is_studio(data) and not is_studio({'background': '#000000'})
     qss = overlay({**data, 'font_size': 10.5})
     for line in qss.splitlines():
@@ -44,7 +44,7 @@ def test_dark_studio_has_contrast():
     def ratio(a, b):
         hi, lo = sorted((lum(a), lum(b)), reverse=True)
         return (hi + .05) / (lo + .05)
-    d = json.loads((ROOT / 'customization' / 'themes' / 'dark_studio.json').read_text(encoding='utf8'))
+    d = json.loads((ROOT / 'customization' / 'themes' / 'ember.json').read_text(encoding='utf8'))
     for surface in ('background', 'surface', 'tint_a', 'tint_b'):
         assert ratio(d['foreground'], d[surface]) >= 7, surface
     assert ratio(d['muted'], d['surface']) >= 4.5
@@ -92,7 +92,7 @@ def window(app):
 def _studio_theme_applies_overlay_and_tones(window, app):
     from PySide6.QtWidgets import QGroupBox, QVBoxLayout, QWidget
     from spm_studio.shared.studio_design import TONES
-    window._apply_theme('light_studio')
+    window._apply_theme('apricot')
     app.processEvents()
     assert 'Studio design' in app.styleSheet() and TONES.enabled
     holder = QWidget()
