@@ -1465,6 +1465,21 @@ class MainWindow(QMainWindow):
             self.topbar.invalidate()
         self._brand_visible = visible
 
+    def _restyle_agent_hub(self):
+        """v0.0.25: Agent Hub's own windows (calendar, to-do, e-mail, its main window) follow the new theme at once
+        through the host bridge: their icons and styles are rebuilt from the live colours."""
+        try:
+            from agent_hub.ui import svg_icons
+            svg_icons.refresh()
+        except Exception:
+            return
+        for widget in QApplication.topLevelWidgets():
+            if type(widget).__module__.startswith('agent_hub.') and callable(getattr(widget, 'apply_theme', None)):
+                try:
+                    widget.apply_theme()
+                except Exception:
+                    pass
+
     def _design_layout(self):
         """v0.0.25, every theme: no logo in the header, secondary header buttons as icons only while the header
         does not fit, and the editors' header and ribbon fitted the same way."""
@@ -1504,6 +1519,7 @@ class MainWindow(QMainWindow):
             from spm_studio.shared.appearance import stylesheet
             self.setStyleSheet(stylesheet(tokens)+'\n'+design)
         self._design_layout()
+        self._restyle_agent_hub()
         mark='spm-studio-mark-dark.png' if is_dark(tokens) else 'spm-studio-mark-light.png'
         icon_path=Path(__file__).resolve().parents[1]/'resources'/mark
         self.brand_mark.setPixmap(QPixmap(str(icon_path)))

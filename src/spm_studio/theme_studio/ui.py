@@ -116,12 +116,10 @@ def preview_gallery() -> QWidget:
     off = QPushButton('Disabled')
     off.setEnabled(False)
     row.addWidget(off)
-    tool = QToolButton()
-    tool.setText('Tool ▾')
+    tool = QPushButton('Menu')                 # v0.0.25: a menu button of the same height, no font glyph
     tool.setMenu(QMenu(tool))
     tool.menu().addAction('Menu item')
     tool.menu().addAction('Another item')
-    tool.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
     row.addWidget(tool)
     v.addLayout(row)
     form = QFormLayout()

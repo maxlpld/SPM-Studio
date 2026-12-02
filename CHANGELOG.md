@@ -7,6 +7,38 @@ so write it for users. Add new versions **at the top**.
 The internal builds that preceded the GitHub project (0.7.0 – 0.8.3) are documented in
 [`docs/DEVELOPMENT_HISTORY.md`](docs/DEVELOPMENT_HISTORY.md).
 
+## 0.0.25 — 2026-12-02
+
+### Themes: all public, renamed, one tidy design, and three new ones
+
+- **Every theme is in SPM Studio for everyone**, including the two that were only in the private beta. Names are
+  short now: **The Grid** (was Graphite), **Porcelain**, **Ember** (was Studio Dark), **Apricot** (was Studio Light),
+  **Monolith** and **Clean Slate** (the beta's Clean Dark / Light). Your saved theme follows the new name; a theme you
+  changed yourself stays in the list as it is.
+- **One design for every theme**: the same sizes, spacing, one height for buttons and fields, a visible focus ring
+  and thin dividers, so text fits and rows line up in every theme. Only colours, fonts and corners change.
+- **No logo in the header**, in every theme (the name stays in the window title). When the header is too narrow,
+  Compare, LaTeX, Slides, Calendar, To-do, Logs and Assistant show as icons, with their names as tooltips.
+- **Imperial**: near-black and cold greys, white text, one crimson accent, square corners and thin borders, with
+  Orbitron headings. **Rebel**: warm sand, rust and olive, worn off-white text and slightly rounded corners, with
+  Saira Stencil One headings. Body text stays in Inter. The fonts come with their open licences.
+- **Unibasel Light and Unibasel Dark**, from the University of Basel's online colours: mint and anthracite areas,
+  Unibas Red only for links, the main button and selection marks, PT Serif headings and Inter text, as in the
+  university's online design manual. No logo.
+- Every text colour of every theme passes the WCAG AA contrast check.
+- A small colour swatch beside each name in the theme menu and in Settings › Appearance. Theme Studio lists every
+  built-in theme and can edit a copy of one.
+
+### Agent Hub 0.7
+
+- **The calendar creates events again** (the editor did not open), with event types (Event, Task, Meeting, Out of
+  office, Focus time), a Video call field that recognises Zoom, Teams, Meet, Webex and other links, and a meeting
+  reminder window with Join a few minutes before each meeting (also on the phone). Undo after deleting.
+- **To-do:** the detail panel opens only when you ask for it (double-click, Enter, Ctrl+E, Edit), empty dates read
+  "No date", and nothing is cut off any more.
+- **Clearer settings** with short names and one-line descriptions; Calendar, To-do and Email have a page each; Mode &
+  server pairs devices right there. The Literature page got the same short texts.
+
 ## 0.0.24 — 2026-12-01
 
 ### Agent Hub 0.6: clearer settings, easy skill installs, updates on its own
