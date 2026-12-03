@@ -78,7 +78,7 @@ def select_snapshot_arrays(scan, selected_channel, snapshot_channels='selected',
 
 
 def emit(kind, **fields):
-    sys.stdout.write('SPM_EVENT ' + json.dumps({'type':kind,**fields}, ensure_ascii=False, default=str) + '\n')
+    sys.stdout.write('SPM_EVENT ' + json.dumps({'type':kind,**fields}, ensure_ascii=True, default=str) + '\n')
     sys.stdout.flush()
 
 

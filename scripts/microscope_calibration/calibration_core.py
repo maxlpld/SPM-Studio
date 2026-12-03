@@ -50,9 +50,11 @@ MATERIALS = {
     'NaCl(001) — Cl–Cl square cell': {'a': 0.3988, 'b': 0.3988, 'gamma': 90.0, 'diagonal': 0.5640,
                                       'note': 'rock salt a0 = 5.640 Å',
                                       'step': 0.2820, 'step_note': 'monatomic step = a0/2 = 2.820 Å'},
-    'KCl(001) — Cl–Cl square cell': {'a': 0.4449, 'b': 0.4449, 'gamma': 90.0, 'diagonal': 0.6293,
-                                     'note': 'rock salt a0 = 6.293 Å',
-                                     'step': 0.31465, 'step_note': 'monatomic step = a0/2 = 3.147 Å'},
+    'KCl(001) — Cl–Cl square cell': {'a': 0.6292 / math.sqrt(2), 'b': 0.6292 / math.sqrt(2),
+                                     'gamma': 90.0, 'diagonal': 0.6292,
+                                     'note': 'Rock salt B1, nominal room-temperature a0 = 6.292 Å; same-ion (001) repeat a0/√2; unlike-ion spacing a0/2.',
+                                     'source': 'MaTeck KCl datasheet: https://www.mateck.com/material/compounds/potassium-chloride ; XRD corroboration: https://doi.org/10.3390/min12121561 ; background: https://doi.org/10.1093/acprof:oso/9780198729945.005.0014 and https://doi.org/10.3390/separations12050131',
+                                     'step': 0.3146, 'step_note': 'monatomic step = a0/2 = 3.146 Å'},
     'HOPG / graphene (hexagonal)': {'a': 0.2461, 'b': 0.2461, 'gamma': 120.0, 'diagonal': None,
                                     'note': 'in-plane a = 2.461 Å',
                                     'step': 0.3354, 'step_note': 'single graphene-layer step = c/2 = 3.354 Å'},
@@ -194,6 +196,8 @@ def reference_from_parameters(p: dict) -> Reference:
     notes = []
     if preset:
         a, b, gamma, diag = preset['a'], preset['b'], preset['gamma'] or 0, preset['diagonal'] or 0
+        if material.startswith('KCl') and preset.get('note'):
+            notes.append(preset['note'])
         if preset.get('source'):
             notes.append('Source: ' + preset['source'])
     else:

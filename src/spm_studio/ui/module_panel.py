@@ -2,7 +2,7 @@
 from __future__ import annotations
 from PySide6.QtWidgets import (QWidget,QFormLayout,QVBoxLayout,QHBoxLayout,QLabel,QLineEdit,QComboBox,
  QCheckBox,QSpinBox,QDoubleSpinBox,QPushButton,QFileDialog,QScrollArea,
- QGroupBox,QListWidget,QColorDialog,QGridLayout,QPlainTextEdit,QSlider,QFrame,QProgressBar)
+ QGroupBox,QListWidget,QColorDialog,QGridLayout,QPlainTextEdit,QSlider,QFrame,QProgressBar,QDialog,QDialogButtonBox,QListWidgetItem)
 from PySide6.QtCore import Signal,Qt,QRectF
 import json
 from pathlib import Path
@@ -413,7 +413,21 @@ class ModulePanel(QWidget):
             return
         self.heading.setText(f'{mod.name}  ·  v{mod.version}')
         self.description.setText(mod.description)
+        row_rules=[]
+        advanced_toggle=None
+        last_group=None
         for name,desc in mod.parameters.items():
+            if desc.get('advanced') and advanced_toggle is None:
+                advanced_toggle=QPushButton('Advanced settings ▸')
+                advanced_toggle.setCheckable(True)
+                self.form.addRow(advanced_toggle)
+            row_start=self.form.rowCount()
+            group=desc.get('group')
+            if group and group!=last_group:
+                heading=QLabel(str(group))
+                heading.setObjectName('heading')
+                self.form.addRow(heading)
+                last_group=group
             if mod.id=='molecule_placement' and name=='molecule_image':
                 # Bind the visible dedicated file picker to the exact manifest
                 # parameter consumed by both the preview worker and run_module.
@@ -474,6 +488,15 @@ class ModulePanel(QWidget):
                         for label,key in all_colormap_choices():
                             if key not in have:widget.addItem(ui_label(label),key)
                     set_combo_key(widget,str(default))
+            elif t=='string' and desc.get('project_scan_picker'):
+                container=QWidget()
+                h=QHBoxLayout(container);h.setContentsMargins(0,0,0,0)
+                widget=QLineEdit(str(default))
+                widget.setPlaceholderText('No scans selected')
+                browse=QPushButton('Choose scans…')
+                browse.clicked.connect(lambda _,field=widget:self._pick_project_scans(field))
+                h.addWidget(widget,1);h.addWidget(browse)
+                self.form.addRow(ui_label(desc.get('label',name)),container)
             elif t in ('file','folder','color'):
                 container=QWidget()
                 h=QHBoxLayout(container)
@@ -508,10 +531,29 @@ class ModulePanel(QWidget):
             elif isinstance(widget,QCheckBox):widget.toggled.connect(self.changed)
             elif isinstance(widget,(QSpinBox,QDoubleSpinBox)):widget.valueChanged.connect(self.changed)
             elif isinstance(widget,QLineEdit):widget.textChanged.connect(self.changed)
-            if t not in ('file','folder','color') and not (mod.id=='channel_overlay' and name.startswith('opacity_')):
+            if t not in ('file','folder','color') and not desc.get('project_scan_picker') and not (mod.id=='channel_overlay' and name.startswith('opacity_')):
                 self.form.addRow(ui_label(desc.get('label',name)),widget)
             if desc.get('description'):
                 widget.setToolTip(str(desc['description']))
+            row_rules.append((tuple(range(row_start,self.form.rowCount())),desc))
+        if advanced_toggle is not None or any(desc.get('visible_when') for _,desc in row_rules):
+            def refresh_rows(*_):
+                values=self.values()
+                for rows,desc in row_rules:
+                    visible=(not desc.get('advanced') or (advanced_toggle is not None and advanced_toggle.isChecked()))
+                    visible=visible and all(values.get(k)==v for k,v in desc.get('visible_when',{}).items())
+                    for row in rows:
+                        self.form.setRowVisible(row,visible)
+                if advanced_toggle is not None:
+                    advanced_toggle.setText('Advanced settings ▾' if advanced_toggle.isChecked() else 'Advanced settings ▸')
+                if 'calibration_mode' in values:
+                    self.run_button.setText('Check calibration' if values['calibration_mode']=='Check calibration' else 'Run calibration')
+            if advanced_toggle is not None:advanced_toggle.toggled.connect(refresh_rows)
+            for widget in self.widgets.values():
+                if isinstance(widget,QComboBox):widget.currentTextChanged.connect(refresh_rows)
+            refresh_rows()
+        else:
+            self.run_button.setText('Run analysis')
         missing=mod.missing_dependencies()
         disabled=mod.status not in ('operational','experimental')
         if disabled:
@@ -521,6 +563,35 @@ class ModulePanel(QWidget):
         else:
             self.status.setText('Experimental · validation required' if mod.status=='experimental' else 'Ready')
         self.run_button.setEnabled(not missing and not disabled)
+
+    def _pick_project_scans(self,field):
+        provider=getattr(self,'project_paths_provider',None)
+        if not provider:
+            return
+        paths=list(dict.fromkeys(map(str,provider())))
+        dlg=QDialog(self);dlg.setWindowTitle('Select project scans');dlg.resize(580,440)
+        layout=QVBoxLayout(dlg)
+        search=QLineEdit();search.setPlaceholderText('Filter scans…');layout.addWidget(search)
+        listing=QListWidget();layout.addWidget(listing)
+        try:selected=set(json.loads(field.text()))
+        except (ValueError,TypeError):selected=set()
+        for path in paths:
+            item=QListWidgetItem(Path(path).name)
+            item.setToolTip(path);item.setData(Qt.ItemDataRole.UserRole,path)
+            item.setFlags(item.flags()|Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Checked if path in selected else Qt.CheckState.Unchecked)
+            listing.addItem(item)
+        search.textChanged.connect(lambda text:[listing.item(i).setHidden(text.casefold() not in listing.item(i).toolTip().casefold()) for i in range(listing.count())])
+        row=QHBoxLayout()
+        for label,state in [('Select all',Qt.CheckState.Checked),('Clear',Qt.CheckState.Unchecked)]:
+            b=QPushButton(label)
+            b.clicked.connect(lambda _,s=state:[listing.item(i).setCheckState(s) for i in range(listing.count()) if not listing.item(i).isHidden()])
+            row.addWidget(b)
+        layout.addLayout(row)
+        buttons=QDialogButtonBox(QDialogButtonBox.StandardButton.Ok|QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(dlg.accept);buttons.rejected.connect(dlg.reject);layout.addWidget(buttons)
+        if dlg.exec()==QDialog.DialogCode.Accepted:
+            field.setText(json.dumps([listing.item(i).data(Qt.ItemDataRole.UserRole) for i in range(listing.count()) if listing.item(i).checkState()==Qt.CheckState.Checked],ensure_ascii=False))
 
     def show_runs(self,runs,selected=None,text=None):
         self.run_selection.blockSignals(True)

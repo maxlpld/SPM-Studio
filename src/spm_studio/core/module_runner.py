@@ -6,6 +6,12 @@ from .module_api import from_snapshot, emit
 
 
 def main():
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, 'reconfigure'):
+            try:
+                stream.reconfigure(encoding='utf-8', errors='backslashreplace')
+            except (OSError, ValueError):
+                pass
     parser = argparse.ArgumentParser()
     parser.add_argument('--entry-file', required=True)
     parser.add_argument('--function', default='run')

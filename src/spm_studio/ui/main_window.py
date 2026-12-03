@@ -2,7 +2,7 @@
 from __future__ import annotations
 from dataclasses import asdict, replace
 from pathlib import Path
-import json, os, shutil, sys, time, uuid, subprocess
+import codecs, json, os, shutil, sys, time, uuid, subprocess
 from datetime import datetime
 import numpy as np
 from PySide6.QtCore import (Qt, QEvent, QTimer, QThreadPool, QThread, QProcess, QProcessEnvironment,
@@ -1957,38 +1957,35 @@ class MainWindow(QMainWindow):
             if proposal==source:proposal=source.parent/(source.name+'_copy')
             remembered=str(self.settings.value('recap_location',''))
             if remembered and Path(remembered).is_dir():proposal=Path(remembered)/proposal.name
-            dialog=RecapFolderDialog(proposal,len(files),self)
+            dialog=RecapFolderDialog(proposal,len(files),self,current_folder=source)
             try:
                 if dialog.exec()!=dialog.DialogCode.Accepted:return
                 recap=dialog.folder()
+                collision=dialog.collision_policy()
             finally:
                 dialog.deleteLater()
             if recap is None:return
             self.settings.setValue('recap_location',str(recap.parent))
+            self.settings.setValue('recap_last_destination',str(recap))
         else:
             recap=Path(destination)
-        try:same=recap.resolve()==source.resolve()
-        except OSError:same=recap==source
-        if same:
-            self._log(f'Already working in {recap}; nothing to copy',important=True)
-            return
+            collision='skip'
+        from ..core.scan_recap import copy_selection
+        if collision=='replace':
+            answer=QMessageBox.warning(self,'Replace conflicting scans?',
+                'Files with the same name but different content may be overwritten. Continue?',
+                QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No)
+            if answer!=QMessageBox.StandardButton.Yes:return
         try:
-            recap.mkdir(parents=True,exist_ok=True)
-            copied=[]
-            for file in files:
-                target=recap/file.name
-                if file.resolve()==target.resolve():continue
-                shutil.copy2(file,target)
-                copied.append(target)
-            manifest={'format':'spm-studio-scan-recap-v1','source_folder':str(source),
-                      'exported':datetime.now().isoformat(timespec='seconds'),
-                      'scans':[f.name for f in files]}
-            (recap/'scan_recap.json').write_text(json.dumps(manifest,indent=2)+'\n',encoding='utf-8')
-        except OSError as exc:
-            self._log(f'Could not copy the scans to {recap}: {exc}',important=True)
-            QMessageBox.warning(self,'Copy failed',f'Could not copy the scans to\n{recap}\n\n{exc}')
+            report=copy_selection(files,recap,source,collision)
+        except (OSError,ValueError) as exc:
+            self._log(f'Could not copy scans to {recap}: {exc}',important=True)
+            QMessageBox.warning(self,'Copy failed',str(exc))
             return
-        self._log(f'Exported {len(copied)} selected scan(s) to {recap}; the session now works in that folder',important=True)
+        self._log(f"Exported {report['copied']} selected scan(s) to {recap}; "
+                  f"{report['skipped']} skipped, {report['renamed']} renamed, "
+                  f"{len(report['failed'])} failed; the session now works in that folder",important=True)
+        for error in report['failed']:self._log(error,important=True)
         self._remember_scan_view()
         if hasattr(self,'projects'):
             # v0.0.20: the copy is a project of its own (a new tab); the original project stays open.
@@ -1997,7 +1994,7 @@ class MainWindow(QMainWindow):
             self._clear_active_scan()
             self.browser.files.clear()
             self._source_paths=[]
-        self._open_dataset_folder(recap)
+        self._open_dataset_folder(recap,keep_removed=True)
 
     def _remember_scan_view(self):
         """Snapshot navigation/UI state belonging to the currently active scan.
@@ -3243,6 +3240,10 @@ class MainWindow(QMainWindow):
                 return
             process=QProcess(self)
             process.setWorkingDirectory(str(active.path))
+            env=QProcessEnvironment.systemEnvironment()
+            env.insert('PYTHONUTF8','1')
+            env.insert('PYTHONIOENCODING','utf-8')
+            process.setProcessEnvironment(env)
             process.setProcessChannelMode(QProcess.ProcessChannelMode.SeparateChannels)
             process.readyReadStandardOutput.connect(self._preview_worker_output)
             process.started.connect(self._flush_molecule_preview_request)
@@ -4385,18 +4386,18 @@ class MainWindow(QMainWindow):
         for note in getattr(self,'_module_upgrade_messages',[]):self._log('Factory module migration: '+note)
 
     def import_module(self):
-        path,_=QFileDialog.getOpenFileName(self,'Select script or module.json','','Python / manifest (*.py *.json)')
+        path,_=QFileDialog.getOpenFileName(self,'Select analysis module','','Analysis module (*.zip *.py *.json)')
         if not path:return
         path=Path(path)
         folder=paths.scripts_dir()
-        source=path.parent if path.name=='module.json' else path
-        destination=folder/source.name
-        if destination.exists():
-            self._log(f'Already installed: {destination} (remove or rename before importing)',important=True)
-            return
+        from ..core.module_import import import_analysis_module
+        def approve(destination):
+            return QMessageBox.question(self,'Update installed module?',
+                f'Update {destination.name}? The installed files will be backed up; existing analysis results are preserved.',
+                QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No)==QMessageBox.StandardButton.Yes
         try:
-            if source.is_dir():shutil.copytree(source,destination)
-            else:shutil.copy2(source,destination)
+            destination=import_analysis_module(path,folder,approve)
+            if destination is None:return
             self.refresh_modules()
             self._log(f'Imported {destination}; no script executed during import')
         except Exception as exc:self._log(f'Import failed: {exc}',important=True)
@@ -4425,6 +4426,7 @@ class MainWindow(QMainWindow):
                 QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No)
             if approve==QMessageBox.StandardButton.Yes:
                 self.settings.setValue('trusted_module_'+module.id,'yes')
+        self.module_panel.project_paths_provider=lambda:list(self._source_paths)
         self.module_panel.set_module(module,list(self.scan.channels) if self.scan else [],
                                      selected_channel=self._selection_key()[1] if self.scan else '')
         if self.scan:self.module_panel.set_channel_title(self.channel_title(self._selection_key()[1]))
@@ -4700,7 +4702,9 @@ class MainWindow(QMainWindow):
             self._log(f'Module parameter error: {exc}',important=True)
             return
         key=self._selection_key()
-        scan_record=self.research_store.scan_by_path(self.scan.path)
+        # Multi-scan runs cannot be identified by the active file hash alone.
+        multi_scan=params.get('scan_scope') not in (None,'Current scan only')
+        scan_record=None if multi_scan else self.research_store.scan_by_path(self.scan.path)
         roi=self.viewer.roi or (self.viewer.extra_rois[-1] if self.viewer.extra_rois else None)
         try:
             if scan_record and self.scan.path.stat().st_size==scan_record['bytes'] and self.scan.path.stat().st_mtime_ns==scan_record['mtime_ns']:
@@ -4760,6 +4764,8 @@ class MainWindow(QMainWindow):
         p.setProcessChannelMode(QProcess.ProcessChannelMode.SeparateChannels)
         env=QProcessEnvironment.systemEnvironment()
         env.insert('PYTHONUNBUFFERED','1')
+        env.insert('PYTHONUTF8','1')
+        env.insert('PYTHONIOENCODING','utf-8')
         env.insert('SPM_CONTEXT_JSON',str(context))
         env.insert('SPM_OUTPUT_DIR',str(context.parent))
         p.setProcessEnvironment(env)
@@ -4772,6 +4778,8 @@ class MainWindow(QMainWindow):
                   '--function',function,'--context',str(context)]
         self.job=p
         self._stdout_buffer=self._stderr_buffer=''
+        self._stdout_decoder=codecs.getincrementaldecoder('utf-8')(errors='replace')
+        self._stderr_decoder=codecs.getincrementaldecoder('utf-8')(errors='replace')
         self._run_log=(context.parent/'run.log').open('w',encoding='utf8')
         p.readyReadStandardOutput.connect(self._read_stdout)
         p.readyReadStandardError.connect(self._read_stderr)
@@ -4786,14 +4794,14 @@ class MainWindow(QMainWindow):
 
     def _read_stdout(self):
         if self.job is None:return
-        self._stdout_buffer+=bytes(self.job.readAllStandardOutput()).decode('utf8',errors='replace')
+        self._stdout_buffer+=self._stdout_decoder.decode(bytes(self.job.readAllStandardOutput()))
         while '\n' in self._stdout_buffer:
             line,self._stdout_buffer=self._stdout_buffer.split('\n',1)
             self._consume_line(line,False)
 
     def _read_stderr(self):
         if self.job is None:return
-        self._stderr_buffer+=bytes(self.job.readAllStandardError()).decode('utf8',errors='replace')
+        self._stderr_buffer+=self._stderr_decoder.decode(bytes(self.job.readAllStandardError()))
         while '\n' in self._stderr_buffer:
             line,self._stderr_buffer=self._stderr_buffer.split('\n',1)
             self._consume_line(line,True)
@@ -4834,6 +4842,8 @@ class MainWindow(QMainWindow):
     def _run_finished(self,exit_code,status):
         self._read_stdout()
         self._read_stderr()
+        self._stdout_buffer+=self._stdout_decoder.decode(b'',final=True)
+        self._stderr_buffer+=self._stderr_decoder.decode(b'',final=True)
         for remaining,stderr in [(self._stdout_buffer,False),(self._stderr_buffer,True)]:
             if remaining:self._consume_line(remaining,stderr)
         if self._run_log:

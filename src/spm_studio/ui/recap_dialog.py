@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QFormLayout, QLabel, QLineEdit,
-                               QPushButton, QFileDialog, QDialogButtonBox)
+                               QPushButton, QFileDialog, QDialogButtonBox, QComboBox)
 
 INVALID = '<>:"/\\|?*'
 
@@ -18,9 +18,10 @@ def clean_folder_name(name: str) -> str:
 class RecapFolderDialog(QDialog):
     """Location + folder name, with the resulting path shown before anything is copied."""
 
-    def __init__(self, default_folder, count: int, parent=None):
+    def __init__(self, default_folder, count: int, parent=None, current_folder=None):
         super().__init__(parent)
         default_folder = Path(default_folder)
+        self.current_folder=Path(current_folder) if current_folder else default_folder.parent
         self.setWindowTitle('Copy listed scans to a folder')
         self.setMinimumWidth(620)
         layout = QVBoxLayout(self)
@@ -29,10 +30,18 @@ class RecapFolderDialog(QDialog):
         intro.setWordWrap(True)
         layout.addWidget(intro)
         form = QFormLayout()
+        self.mode=QComboBox()
+        self.mode.addItems(['Create new folder','Use current project folder','Use existing folder'])
+        form.addRow('Destination',self.mode)
+        self.policy=QComboBox()
+        self.policy.addItem('Skip conflicting files','skip')
+        self.policy.addItem('Keep both (unique name)','rename')
+        self.policy.addItem('Replace (confirm)','replace')
+        form.addRow('Filename conflicts',self.policy)
         row = QHBoxLayout()
         self.location = QLineEdit(str(default_folder.parent))
         self.location.setObjectName('RecapLocationV005')
-        browse = QPushButton('Browse…')
+        browse = self.browse = QPushButton('Browse…')
         browse.clicked.connect(self._browse)
         row.addWidget(self.location, 1)
         row.addWidget(browse)
@@ -55,17 +64,30 @@ class RecapFolderDialog(QDialog):
         layout.addWidget(self.buttons)
         self.location.textChanged.connect(self._update)
         self.name.textChanged.connect(self._update)
+        self.mode.currentIndexChanged.connect(self._mode_changed)
         self._update()
+
+    def _mode_changed(self,index):
+        self.name.setEnabled(index==0)
+        self.location.setEnabled(index!=1)
+        self.browse.setEnabled(index!=1)
+        if index==2:self.location.setText(str(self.current_folder))
+        self._update()
+
+    def collision_policy(self):
+        return self.policy.currentData()
 
     def _browse(self):
         start = self.location.text().strip() or str(Path.home())
-        chosen = QFileDialog.getExistingDirectory(self, 'Choose where the folder is created', start)
+        chosen = QFileDialog.getExistingDirectory(self, 'Choose destination folder', start)
         if chosen:
             self.location.setText(chosen)
 
     def folder(self):
         """The chosen folder, or ``None`` while the entry is not usable."""
         location = self.location.text().strip()
+        if self.mode.currentIndex()==1:return self.current_folder
+        if self.mode.currentIndex()==2:return Path(location).expanduser() if location else None
         name = clean_folder_name(self.name.text())
         if not location or not name:
             return None
@@ -77,11 +99,15 @@ class RecapFolderDialog(QDialog):
             self.preview.setText('Enter a location and a folder name.')
             self.ok.setEnabled(False)
             return
+        if self.mode.currentIndex()!=0 and not target.is_dir():
+            self.preview.setText(f'Choose an existing folder: {target}')
+            self.ok.setEnabled(False)
+            return
         if not target.parent.is_dir():
             self.preview.setText(f'The location does not exist: {target.parent}')
             self.ok.setEnabled(False)
             return
-        note = 'This folder exists: the scans are added to it (files with the same name are replaced).' \
+        note = 'This folder exists: scans are added without deleting existing contents. Conflicts follow the selected policy.' \
             if target.exists() else 'This folder will be created.'
         self.preview.setText(f'{target}\n{note}')
         self.ok.setEnabled(True)

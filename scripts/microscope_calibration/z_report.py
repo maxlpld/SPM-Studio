@@ -58,12 +58,8 @@ def _all_rois(ctx):
 
 
 def _scan_entries(ctx):
-    paths = [Path(ctx.scan_path)]
-    for p in ctx.source_paths or []:
-        p = Path(p)
-        if p.suffix.lower() in ('.sxm', '.gwy') and p.resolve() not in {q.resolve() for q in paths}:
-            paths.append(p)
-    return paths
+    from axis_calibration import selected_paths
+    return selected_paths(ctx)
 
 
 def _traces(ctx, available):
@@ -103,7 +99,7 @@ def collect_steps(ctx, z_channel, h0, log):
     zscans, skipped = [], []
     for n, path in enumerate(entries):
         ctx.progress(5 + 55 * n / max(1, len(entries)), f'Steps of {path.name}')
-        current = n == 0
+        current = path.resolve() == Path(ctx.scan_path).resolve()
         try:
             arrays = {}
             if current:

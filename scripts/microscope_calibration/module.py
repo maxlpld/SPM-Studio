@@ -24,6 +24,14 @@ if str(HERE) not in sys.path:
 
 import calibration_core as cc  # noqa: E402
 
+# v0.0.25 Windows compatibility: reconfigure before any module event containing Unicode.
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, 'reconfigure'):
+        try:
+            _stream.reconfigure(encoding='utf-8', errors='backslashreplace')
+        except (OSError, ValueError):
+            pass
+
 
 # --------------------------------------------------------------------------- lattice engine
 def _lattice_solver():
@@ -101,13 +109,8 @@ def _lattice_rectangle(ctx):
 
 
 def _scan_entries(ctx):
-    """[(path, is_current)] for every open file (the active scan first)."""
-    paths = [Path(ctx.scan_path)]
-    for p in ctx.source_paths or []:
-        p = Path(p)
-        if p.suffix.lower() in ('.sxm', '.gwy') and p.resolve() not in {q.resolve() for q in paths}:
-            paths.append(p)
-    return paths
+    from axis_calibration import selected_paths
+    return selected_paths(ctx)
 
 
 def _traces(ctx, available):
@@ -134,7 +137,7 @@ def collect(ctx, ref, log):
     from spm_studio.core.io import read_scan
     for n, path in enumerate(entries):
         ctx.progress(5 + 55 * n / max(1, len(entries)), f'Lattice of {path.name}')
-        current = n == 0
+        current = path.resolve() == Path(ctx.scan_path).resolve()
         try:
             if current:
                 metadata = ctx.metadata or {}
@@ -171,6 +174,10 @@ def collect(ctx, ref, log):
             cx, cy = 1.0, 1.0
         slow = str(geometry.scan_direction or '').strip().lower()
         angle = float(geometry.angle_deg or 0.0)
+        axis_mode=(str(ctx.parameters.get('xy_method','')).startswith('Axis-oriented') or ctx.parameters.get('calibration_mode')=='Check calibration')
+        if axis_mode and ctx.direction not in arrays and not str(ctx.parameters.get('traces','')).startswith('Forward and backward'):
+            skipped.append((path.name,f'no {ctx.direction} trace for {ctx.channel}'))
+            continue
         for trace in _traces(ctx, arrays):
             label = f'{path.stem} · {trace}'
             try:
@@ -206,7 +213,7 @@ def collect(ctx, ref, log):
             gradient = cc.time_gradient(trace, slow, (width_nm, height_nm), data.shape, acquisition['line_time'])
             scans.append(cc.ScanLattice(label, basis, angle, cx, cy, (width_nm, height_nm), data.shape,
                                         slow, trace, current and trace == ctx.direction,
-                                        {'path': str(path), 'relative': relative,
+                                        {'path': str(path), 'relative': relative, 'actual_angle': geometry.angle_deg,
                                          'line_time': acquisition['line_time'],
                                          'header_drift': acquisition['drift'],
                                          'drift_status': acquisition['drift_status'],
@@ -491,7 +498,7 @@ def publication_figure(ctx, scan, fit, ref, fallback, log):
     v_total = np.asarray(scan.drift_known, float) + np.asarray(fit.drift, float)
     if np.any(v_total):
         cal_rows.append(('drift', '', _fmt_drift(v_total), _mix(ccal, '#ffffff', .55), '#f2f2f2'))
-    corners = (str(p.get('lattice_legend_corner', 'top_left')), str(p.get('calibration_legend_corner', 'top_right')))
+    corners = (str(p.get('lattice_legend_corner', 'bottom_left')), str(p.get('calibration_legend_corner', 'top_left')))
     if corners[0] == corners[1]:
         corners = (corners[0], 'top_right' if corners[0] != 'top_right' else 'top_left')
     decorate = make_decorator(np.asarray(scan.basis_image_nm) * n_cells, new_basis * n_cells, new_size, rows, cal_rows,
@@ -617,6 +624,8 @@ def _xy_method(p):
     text = str(p.get('xy_method', XY_METHODS[0]) or XY_METHODS[0]).lower()
     if text.startswith('off'):
         return 'off'
+    if text.startswith('axis-oriented'):
+        return 'axis'
     if text.startswith('atomic'):
         return 'lattice'
     if 'herringbone' in text and not text.startswith('auto'):
@@ -706,7 +715,7 @@ def collect_herringbone(ctx, period_nm, log):
     from spm_studio.core.io import read_scan
     for n, path in enumerate(entries):
         ctx.progress(5 + 55 * n / max(1, len(entries)), f'Herringbones of {path.name}')
-        current = n == 0
+        current = path.resolve() == Path(ctx.scan_path).resolve()
         try:
             if current:
                 metadata = ctx.metadata or {}
@@ -847,7 +856,7 @@ def herringbone_figure(ctx, scan, fit, ref, fallback, log):
     if n_cells > 1:
         rows.append(('arrows', '', f'{n_cells} × d₁,  {n_cells} × d₂', '#d8d8d8', '#f2f2f2'))
     cal_rows = _calibration_rows(scan, fit, fallback, ccal)
-    corners = (str(p.get('lattice_legend_corner', 'top_left')), str(p.get('calibration_legend_corner', 'top_right')))
+    corners = (str(p.get('lattice_legend_corner', 'bottom_left')), str(p.get('calibration_legend_corner', 'top_left')))
     if corners[0] == corners[1]:
         corners = (corners[0], 'top_right' if corners[0] != 'top_right' else 'top_left')
     data = np.asarray(scan.extra.get('display', ctx.data), float)
@@ -1086,6 +1095,9 @@ def run_xy(ctx, method):
 
 def _run_xy_with_fallback(ctx, method):
     """``auto``: atomic lattice; when no scan shows it and the crystal is Au(111), the herringbones."""
+    if method == 'axis':
+        from axis_calibration import run_axis
+        return run_axis(ctx, collect, select_reference)
     if method != 'auto':
         return run_xy(ctx, method)
     try:
@@ -1105,6 +1117,9 @@ def _run_xy_with_fallback(ctx, method):
 def run(ctx):
     p = ctx.parameters
     log = ctx.log
+    if p.get('calibration_mode') == 'Check calibration':
+        from axis_calibration import run_axis
+        return run_axis(ctx, collect, select_reference, check=True)['path']
     xy_method = _xy_method(p)
     z_mode = _z_mode(p)
     xy_out = xy_error = None
@@ -1122,7 +1137,8 @@ def run(ctx):
         import z_steps as zs
         from z_report import run_z
         try:
-            z_out = run_z(_Stage(ctx, split if xy_method != 'off' else 0, 100), xy_out)
+            z_out = run_z(_Stage(ctx, split if xy_method != 'off' else 0, 100),
+                          None if xy_out and xy_out.get('axis_only') else xy_out)
         except zs.NoStepsFound as exc:
             if z_mode == 'required' or (xy_out is None and xy_error is None):
                 raise ValueError(f'Z calibration: {exc}') from exc
