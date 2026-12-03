@@ -16,7 +16,8 @@ TOOL = ROOT / 'scripts' / 'microscope_calibration'
 def test_calibration_tool_is_bundled_and_valid():
     from spm_studio.core.registry import load_manifest
     manifest = load_manifest(TOOL / 'module.json')
-    assert manifest.name.startswith('Microscope X/Y calibration')
+    assert manifest.id == 'microscope_calibration'
+    assert manifest.name == 'Microscope calibration'
     for name in ('module.py', 'calibration_core.py', 'calibration_plots.py', 'README.md', 'test_module.py'):
         assert (TOOL / name).is_file(), name
     readme = (TOOL / 'README.md').read_text(encoding='utf8')

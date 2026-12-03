@@ -1,23 +1,25 @@
 name: Tests
-# Every push and pull request. Version tags (v*) are tested by release.yml instead.
-#
-# Linux runs on every push. Windows and macOS run on pull requests, on manual runs (Actions › Tests ›
-# Run workflow) and, once the repository is public, on every push. In a private repository GitHub counts
-# Windows minutes twice and macOS minutes ten times against the free monthly allowance; set the
-# repository variable FULL_TEST_MATRIX = true (Settings › Secrets and variables › Actions › Variables)
-# to run them on every push anyway.
+# Fast feedback on ordinary pushes and PRs. Release branches are covered by release.yml.
+# Full compatibility checks are retained weekly and via manual dispatch.
 on:
   push:
-    branches: ['**']
+    branches: ['**', '!release/**', '!download/**']
     tags-ignore: ['v*']
   pull_request:
+  schedule:
+    - cron: '20 2 * * 0'
   workflow_dispatch:
+    inputs:
+      full_matrix:
+        description: 'Run full compatibility matrix (all tests)'
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: tests-${{ github.ref }}
+  group: tests-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
@@ -62,26 +64,32 @@ jobs:
       - name: Release archive builds
         run: python tools/release_tools.py archive dist-check && unzip -l dist-check/SPM-Studio-*.zip | tail -n 1
 
-  linux:
-    name: Linux
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ['3.12', '3.13', '3.14', '3.15'] # Python >=3.12
+  quick:
+    name: Focused regression tests
+    if: github.event_name != 'schedule' && (github.event_name != 'workflow_dispatch' || !inputs.full_matrix)
     uses: ./.github/workflows/test-suite.yml
     with:
       os: ubuntu-latest
-      python-version: ${{ matrix.python-version }}
+      python-version: '3.12'
+      profile: quick
 
-  windows-macos:
-    name: Windows / macOS
-    if: github.event_name != 'push' || !github.event.repository.private || vars.FULL_TEST_MATRIX == 'true'
+  full:
+    name: Full compatibility suite
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.full_matrix)
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
-        python-version: ['3.12', '3.15']
+        include:
+          - { os: ubuntu-latest, python-version: '3.12' }
+          - { os: ubuntu-latest, python-version: '3.13' }
+          - { os: ubuntu-latest, python-version: '3.14' }
+          - { os: ubuntu-latest, python-version: '3.15' }
+          - { os: windows-latest, python-version: '3.12' }
+          - { os: windows-latest, python-version: '3.15' }
+          - { os: macos-latest, python-version: '3.12' }
+          - { os: macos-latest, python-version: '3.15' }
     uses: ./.github/workflows/test-suite.yml
     with:
       os: ${{ matrix.os }}
       python-version: ${{ matrix.python-version }}
+      profile: full

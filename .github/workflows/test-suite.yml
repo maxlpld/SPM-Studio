@@ -9,6 +9,10 @@ on:
       python-version:
         type: string
         required: true
+      profile:
+        description: 'quick = critical regression suite; full = all tests'
+        type: string
+        default: 'full'
       ref:
         description: 'Git ref to test (empty = the commit that triggered the run)'
         type: string
@@ -21,7 +25,7 @@ jobs:
   test:
     name: ${{ inputs.os }} · Python ${{ inputs.python-version }}
     runs-on: ${{ inputs.os }}
-    timeout-minutes: 180  # slow shared runners: the full suite has taken 69-120+ min on Windows for the same commit
+    timeout-minutes: ${{ inputs.profile == 'quick' && 25 || 180 }}
     env:
       QT_QPA_PLATFORM: offscreen
       SPM_STUDIO_USE_GH_CLI: '0'       # tests never use a GitHub sign-in
@@ -94,9 +98,15 @@ jobs:
         env:
           PYTHONUTF8: '0'
         run: python -X utf8=0 -X faulthandler -m spm_studio --smoke-test
-      - name: Test suite (Linux/Xvfb)
-        if: runner.os == 'Linux'
-        run: xvfb-run -a env QT_QPA_PLATFORM=xcb QT_OPENGL=software LIBGL_ALWAYS_SOFTWARE=1 python -X faulthandler -m pytest -vv -rs
-      - name: Test suite (Windows/macOS)
-        if: runner.os != 'Linux'
-        run: python -X faulthandler -m pytest -vv -rs
+      - name: Focused regression tests (Linux/Xvfb)
+        if: runner.os == 'Linux' && inputs.profile == 'quick'
+        run: xvfb-run -a env QT_QPA_PLATFORM=xcb QT_OPENGL=software LIBGL_ALWAYS_SOFTWARE=1 python -X faulthandler tools/quick_tests.py
+      - name: Focused regression tests (Windows/macOS)
+        if: runner.os != 'Linux' && inputs.profile == 'quick'
+        run: python -X faulthandler tools/quick_tests.py
+      - name: Full test suite (Linux/Xvfb)
+        if: runner.os == 'Linux' && inputs.profile == 'full'
+        run: xvfb-run -a env QT_QPA_PLATFORM=xcb QT_OPENGL=software LIBGL_ALWAYS_SOFTWARE=1 python -X faulthandler -m pytest -vv -rs --durations=25
+      - name: Full test suite (Windows/macOS)
+        if: runner.os != 'Linux' && inputs.profile == 'full'
+        run: python -X faulthandler -m pytest -vv -rs --durations=25
