@@ -15,6 +15,7 @@ name: Publish release
 on:
   push:
     tags: ['v*']
+    branches: ['release/v0.0.26']
   workflow_dispatch:
     inputs:
       tag:
@@ -32,7 +33,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+  TAG: ${{ github.ref_name == 'release/v0.0.26' && 'v0.0.26' || github.event.inputs.tag || github.ref_name }}
 
 jobs:
   verify:
@@ -48,14 +49,14 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ github.event.inputs.create_tag == 'true' && github.sha || env.TAG }}
+          ref: ${{ (github.event.inputs.create_tag == 'true' || github.ref_name == 'release/v0.0.26') && github.sha || env.TAG }}
           fetch-depth: 0
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - id: tag
         env:
-          CREATE: ${{ github.event.inputs.create_tag == 'true' }}
+          CREATE: ${{ (github.event.inputs.create_tag == 'true' || github.ref_name == 'release/v0.0.26') && 'true' || 'false' }}
         run: |
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "ref=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -114,6 +115,16 @@ jobs:
         run: |
           python tools/release_tools.py notes "$TAG" > release_notes.md
           python tools/release_tools.py archive dist
+          python - <<'PY'
+          from pathlib import Path
+          import json, zipfile
+          root = Path('scripts/microscope_calibration')
+          version = json.loads((root/'module.json').read_text(encoding='utf-8'))['version']
+          with zipfile.ZipFile(Path('dist')/f'microscope_calibration-v{version}.zip','w',zipfile.ZIP_DEFLATED) as z:
+              for file in sorted(root.iterdir()):
+                  if file.is_file() and file.suffix in ('.py','.json','.md'):
+                      z.write(file,root.name+'/'+file.name)
+          PY
           (cd dist && sha256sum *.zip > SHA256SUMS.txt && cat SHA256SUMS.txt)
       - name: Create or update the GitHub Release
         env:

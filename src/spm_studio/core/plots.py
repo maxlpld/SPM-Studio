@@ -9,7 +9,7 @@ def plot_style(preset=None):
     import matplotlib.pyplot as plt
     p=validate_plot(preset or DEFAULT_PLOT)
     rc={
-      'font.family':p['font_family'],'font.size':p['font_size'],
+      'font.family':[p['font_family'],'DejaVu Sans'],'font.size':p['font_size'],
       'axes.labelsize':p['label_size'],'axes.titlesize':p['title_size'],
       'xtick.labelsize':p['tick_size'],'ytick.labelsize':p['tick_size'],
       'legend.fontsize':p['legend_size'],

@@ -870,7 +870,7 @@ CALIBRATION_V13_SHA256={'module.py':'d56d0612dca6c8f39ef807243631dc11ef3129a68ea
                         'calibration_plots.py':'d7cf5bfe5c6907dc24141fc55ef44b151e67d11d3f25c6cd790d97576b9aa030',
                         'README.md':'4fef91a55801fda09b5433f51b77ec246913081e2e7c5675ec800ad7dd8af5de',
                         'test_module.py':'94a7c2b9de2be2b3d91479d720e5ddd05be5f63918b4a9af269554228e2d5a5c'}
-CALIBRATION_V14_NEW_FILES=('z_steps.py','z_report.py','herringbone.py')
+CALIBRATION_V14_NEW_FILES=('z_steps.py','z_report.py','herringbone.py','axis_calibration.py','test_axis_calibration.py')
 
 
 def upgrade_factory_calibration_v0021(force=False):
@@ -908,6 +908,93 @@ def upgrade_factory_calibration_v0021(force=False):
         shutil.copy2(new,installed)
         notes.append(f'microscope_calibration/{name}: updated to 1.4 (backup saved)')
     return notes
+
+
+# v0.0.26: Upgrade the calibration as a unit, not a mixture of incompatible helpers.
+CALIBRATION_KNOWN_BLOBS = {
+    "README.md": [
+        "8ab18130d1dcd6eada71a08bb692da9acb56344c",
+        "8123a9f63d7f0d0fde93d6b645f0c7f29553abee"
+    ],
+    "calibration_core.py": [
+        "70d652451ed1deea06d6a38c29e96413c8a5c0b6",
+        "63a05b89e353e481f9543bafb9c2e85a60b1e916"
+    ],
+    "calibration_plots.py": [
+        "e6120c0d4f3243906bb352943f295155a61635e0"
+    ],
+    "herringbone.py": [
+        "65bd24d7cdcbc0de9d7f3cdaab00662ab9c82f23"
+    ],
+    "module.json": [
+        "8c5f9cc4238872e124f06f7f9852f3465991d2e5",
+        "d03d95a265c255259d33c6f8d253caca8e8a4651"
+    ],
+    "module.py": [
+        "a571f901b2cf59451bc0bb6aa83ea2d3a0ee7ffa",
+        "6d61c5ccb615cda2a2dee37ef423aa0e0edcebfc"
+    ],
+    "test_module.py": [
+        "59685de06e7a93c99b9e4b1003577e3251e85cc2"
+    ],
+    "z_report.py": [
+        "1efa813b7fc50f3803f66cff82b3d72ddac4d3a7",
+        "aafb9a5f05c317f3808e7f6b0192ee1f9793c1a5"
+    ],
+    "z_steps.py": [
+        "fe0042645c459799166d99d4b7e4d5c817a55f30"
+    ],
+    "axis_calibration.py": [
+        "745e69ed90a0c05abe988fbf477d83a067460a51"
+    ],
+    "test_axis_calibration.py": [
+        "b8471b5f4ccd1bd02a056a9de3a6b34546679fea"
+    ]
+}
+
+def upgrade_factory_calibration_v0026(force=False):
+    """Update an unmodified v1.4/v1.5 tool; back up all files; preserve local edits."""
+    import hashlib, json, shutil, uuid
+    source=bundled_studio_root()/'scripts'/'microscope_calibration'
+    target=scripts_dir()/'microscope_calibration'
+    if not (source/'module.json').is_file() or not (target/'module.json').is_file():
+        return []
+    try:
+        version=json.loads((source/'module.json').read_text(encoding='utf-8')).get('version')
+        installed=json.loads((target/'module.json').read_text(encoding='utf-8')).get('version')
+        if installed==version and all((target/p.name).is_file() and (target/p.name).read_bytes()==p.read_bytes()
+                                      for p in source.iterdir() if p.is_file()):
+            return []
+        if not force and installed not in ('1.4.0','1.5.0',version):
+            return ['Microscope calibration: custom/other version retained; import the new ZIP explicitly.']
+        def blob(data):
+            return hashlib.sha1(f'blob {len(data)}\0'.encode('ascii')+data).hexdigest()
+        for p in source.iterdir():
+            if not p.is_file():continue
+            local=target/p.name
+            if not local.exists() or local.read_bytes()==p.read_bytes():continue
+            raw=local.read_bytes()
+            if not force and not ({blob(raw),blob(raw.replace(b'\r\n',b'\n'))}&set(CALIBRATION_KNOWN_BLOBS.get(p.name,[]))):
+                return [f'Microscope calibration: {p.name} has local edits; import the new ZIP explicitly.']
+        backup=target.parent/'.factory_backups_v0026'/f'microscope_calibration-{uuid.uuid4().hex}'
+        backup.parent.mkdir(parents=True,exist_ok=True)
+        shutil.copytree(target,backup,ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
+        stage=target.parent/f'.calibration-stage-{uuid.uuid4().hex}'
+        old=target.parent/f'.calibration-old-{uuid.uuid4().hex}'
+        try:
+            shutil.copytree(target,stage,ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
+            shutil.copytree(source,stage,dirs_exist_ok=True,ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
+            target.rename(old)
+            try:stage.rename(target)
+            except Exception:
+                old.rename(target)
+                raise
+            shutil.rmtree(old)
+        finally:
+            if stage.exists():shutil.rmtree(stage)
+        return [f'Microscope calibration: upgraded to {version} (backup saved).']
+    except (OSError,ValueError,TypeError) as exc:
+        return [f'Microscope calibration upgrade skipped: {exc}']
 
 
 def migrate_themes_v080():

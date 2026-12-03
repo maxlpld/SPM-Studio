@@ -18,10 +18,11 @@ def clean_folder_name(name: str) -> str:
 class RecapFolderDialog(QDialog):
     """Location + folder name, with the resulting path shown before anything is copied."""
 
-    def __init__(self, default_folder, count: int, parent=None, current_folder=None):
+    def __init__(self, default_folder, count: int, parent=None, current_folder=None, selected_count=0, total_count=0, last_destination=''):
         super().__init__(parent)
         default_folder = Path(default_folder)
         self.current_folder=Path(current_folder) if current_folder else default_folder.parent
+        self.last_destination=Path(last_destination) if last_destination and Path(last_destination).is_dir() else self.current_folder
         self.setWindowTitle('Copy listed scans to a folder')
         self.setMinimumWidth(620)
         layout = QVBoxLayout(self)
@@ -33,6 +34,12 @@ class RecapFolderDialog(QDialog):
         self.mode=QComboBox()
         self.mode.addItems(['Create new folder','Use current project folder','Use existing folder'])
         form.addRow('Destination',self.mode)
+        self.scope=QComboBox()
+        self.scope.addItem(f'All listed scans ({total_count or count})','all')
+        if selected_count:
+            self.scope.addItem(f'Selected scans only ({selected_count})','selected')
+            if selected_count>1:self.scope.setCurrentIndex(1)
+        form.addRow('Scans to copy',self.scope)
         self.policy=QComboBox()
         self.policy.addItem('Skip conflicting files','skip')
         self.policy.addItem('Keep both (unique name)','rename')
@@ -71,8 +78,11 @@ class RecapFolderDialog(QDialog):
         self.name.setEnabled(index==0)
         self.location.setEnabled(index!=1)
         self.browse.setEnabled(index!=1)
-        if index==2:self.location.setText(str(self.current_folder))
+        if index==2:self.location.setText(str(self.last_destination))
         self._update()
+
+    def copy_selected_only(self):
+        return self.scope.currentData()=='selected'
 
     def collision_policy(self):
         return self.policy.currentData()

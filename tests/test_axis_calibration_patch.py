@@ -121,3 +121,40 @@ def test_zip_import_updates_and_rejects_traversal(tmp_path):
     assert list((tmp_path/'module_backups').iterdir())
     with zipfile.ZipFile(archive,'w') as z:z.writestr('../escape.py','bad')
     with pytest.raises(ValueError,match='Unsafe'):import_analysis_module(archive,folder,lambda _:True)
+
+
+def test_two_stage_scan_scope(tmp_path):
+    files=[tmp_path/f'{i}.sxm' for i in range(3)]
+    ctx=SimpleNamespace(scan_path=files[0],source_paths=files,
+                        parameters={'scan_scope':'Multiple scans','multiple_scan_scope':'Choose scans',
+                                    'selected_scan_paths':json.dumps([str(files[1])])})
+    assert ac.selected_paths(ctx)==[files[1]]
+    ctx.parameters['multiple_scan_scope']='All scans in current project'
+    assert ac.selected_paths(ctx)==files
+
+def test_factory_calibration_upgrade_preserves_edits(tmp_path,monkeypatch):
+    import hashlib
+    from spm_studio.core import paths
+    root=tmp_path/'app'
+    source=root/'scripts'/'microscope_calibration'
+    target=tmp_path/'local'/'microscope_calibration'
+    source.mkdir(parents=True)
+    target.mkdir(parents=True)
+    old=b'{"version":"1.4.0"}'
+    new=b'{"version":"1.5.1"}'
+    (source/'module.json').write_bytes(new)
+    (source/'axis_calibration.py').write_text('# new helper',encoding='utf-8')
+    (target/'module.json').write_bytes(old)
+    (target/'user_notes.txt').write_text('preserve',encoding='utf-8')
+    monkeypatch.setattr(paths,'bundled_studio_root',lambda:root)
+    monkeypatch.setattr(paths,'scripts_dir',lambda:target.parent)
+    sha=hashlib.sha1(b'blob '+str(len(old)).encode()+b'\0'+old).hexdigest()
+    monkeypatch.setattr(paths,'CALIBRATION_KNOWN_BLOBS',{'module.json':[sha]})
+    assert 'upgraded' in paths.upgrade_factory_calibration_v0026()[0]
+    assert (target/'module.json').read_bytes()==new
+    assert (target/'axis_calibration.py').is_file()
+    assert (target/'user_notes.txt').read_text(encoding='utf-8')=='preserve'
+    assert list((target.parent/'.factory_backups_v0026').glob('*/module.json'))[0].read_bytes()==old
+    (target/'axis_calibration.py').write_text('# user edit',encoding='utf-8')
+    assert 'local edits' in paths.upgrade_factory_calibration_v0026()[0]
+    assert (target/'axis_calibration.py').read_text(encoding='utf-8')=='# user edit'

@@ -7,6 +7,13 @@ so write it for users. Add new versions **at the top**.
 The internal builds that preceded the GitHub project (0.7.0 – 0.8.3) are documented in
 [`docs/DEVELOPMENT_HISTORY.md`](docs/DEVELOPMENT_HISTORY.md).
 
+## 0.0.26 — 2026-12-03
+
+- Windows: UTF-8 module subprocess streams, ASCII-safe structured JSON events, incremental decoding, and a scientific font fallback for shared plots. Preserve Unicode paths and scientific symbols in logs and exported figures.
+- Copy selected scans into a new, existing, or current project folder; append later acquisitions without creating another subfolder. Choose all listed scans or selected scans, including a single file; skip identical files and protect conflicting filenames by default.
+- Microscope calibration v1.5.1: near-axis X/Y lattice profiles, 0°/90° scan assignment, KCl(001) reference with citations, scan checklist, independent check (±3% by default), grouped settings and collapsed Advanced settings. Existing full FFT, Au herringbone and Z methods remain available. The calibration is experimental and needs independent instrument verification.
+- Direct analysis-module ZIP import with manifest validation and backups; automatic upgrade for unchanged installed calibration scripts.
+
 ## 0.0.25 — 2026-12-02
 
 ### Themes: all public, renamed, one tidy design, and three new ones

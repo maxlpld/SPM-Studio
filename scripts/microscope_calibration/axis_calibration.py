@@ -20,6 +20,8 @@ def selected_paths(ctx):
     scope = ctx.parameters.get('scan_scope', 'All scans in current project')
     if scope == 'Current scan only':
         return [current]
+    if scope == 'Multiple scans':
+        scope = ctx.parameters.get('multiple_scan_scope', 'All scans in current project')
     if scope == 'Choose scans':
         raw = str(ctx.parameters.get('selected_scan_paths', '')).strip()
         if not raw:
@@ -40,6 +42,8 @@ def selected_paths(ctx):
         if not out:
             raise ValueError('Choose at least one scan.')
         return out
+    if scope != 'All scans in current project':
+        raise ValueError(f'Unsupported scan scope: {scope}')
     return paths
 
 
@@ -226,10 +230,15 @@ def plot_measurement(ctx, scan, row, profile, index, result, check):
         applied='' if row['relative'] else f'\nRecorded/entered: {row["old"][i]:.5g} nm/V'
         cal=f'{row["axis"]}: {row["status"]} ({row["error_pct"]:+.2f}%){applied}\nAs acquired, no rescaling'
     else:
-        proposed=result.get(row['axis'])
-        i=0 if row['axis']=='X' else 1
-        cal=(f'{row["axis"]}: ×{proposed:.5g}' if row['relative'] else
-             f'{row["axis"]}: {row["old"][i]:.5g} → {proposed:.5g} nm/V') if proposed is not None else 'No estimate'
+        lines=[]
+        for i,axis in enumerate(('X','Y')):
+            proposed=result.get(axis)
+            if proposed is not None:
+                lines.append(f'{axis}: ×{proposed:.5g}' if row['relative'] else
+                             f'{axis}: {row["old"][i]:.5g} → {proposed:.5g} nm/V')
+            else:
+                lines.append(f'{axis}: not measured')
+        cal='\n'.join(lines)
     cfg=getattr(ctx,'plot_config',None) or {'schema_version':1}
     style=figures.scan_display_style(cfg,ctx.channel,colormap_override=p.get('scan_colormap',''))
     def decorate(painter,rect):
@@ -288,6 +297,8 @@ def plot_measurement(ctx, scan, row, profile, index, result, check):
             path=base.with_suffix('.'+ext);fig.savefig(path,bbox_inches='tight');ctx.result_file(path,'Axis measurement scan')
     fig=Figure(figsize=(7,3));FigureCanvasAgg(fig)
     ax=fig.subplots();ax.plot(profile['distance_nm'],profile['signal'],color='#2878b5',lw=1)
+    for i in range(profile['intervals']+1):
+        ax.axvline(i*profile['period_nm'],color='#888888',alpha=.45,lw=.7,ls='--')
     ax.set(xlabel='Distance along sampled line (nm)',ylabel='Normalized signal',
            title=f'{row["axis"]} · {row["translation"]} · {profile["period_nm"]*10:.3f} Å · {profile["intervals"]} intervals')
     for ext in formats:

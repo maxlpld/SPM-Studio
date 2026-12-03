@@ -100,3 +100,39 @@ def test_v36_real_runner_accepts_svg_formats_and_scan_display(tmp_path):
     out=subprocess.run(cmd,env=env,capture_output=True,text=True,timeout=60)
     assert out.returncode==0,out.stdout+'\n'+out.stderr
     assert (context.parent/'flake_height.svg').is_file() and (context.parent/'flake_height.png').is_file()
+
+
+def test_unicode_module_runner_and_plot_exports_under_legacy_encoding(tmp_path):
+    root=tmp_path/'échantillon γ'
+    root.mkdir()
+    context=_context(root,np.ones((32,32)))
+    payload=json.loads(context.read_text(encoding='utf-8'))
+    payload['plot_formats']=['png','pdf','svg']
+    context.write_text(json.dumps(payload),encoding='utf-8')
+    script=root/'unicode_module.py'
+    script.write_text(
+        "from spm_studio.core.plots import plot_style\n"
+        "def run(ctx):\n"
+        "    message='γ Δ Å µ μ ° − ± √ × α β é'\n"
+        "    ctx.log(message)\n"
+        "    ctx.progress(25,message)\n"
+        "    with plot_style({'schema_version':1,'dpi':80}) as plt:\n"
+        "        fig, ax = plt.subplots()\n"
+        "        ax.plot([0,1],[1,0])\n"
+        "        ax.set_title(message)\n"
+        "        for ext in ctx.plot_formats:\n"
+        "            path=ctx.output_dir/('γ Δ Å.'+ext)\n"
+        "            fig.savefig(path)\n"
+        "            ctx.result_file(path, message)\n"
+        "        plt.close(fig)\n",encoding='utf-8')
+    env={**os.environ,'PYTHONUTF8':'0','PYTHONIOENCODING':'cp1252',
+         'PYTHONPATH':str(ROOT/'src')+os.pathsep+os.environ.get('PYTHONPATH','')}
+    cmd=[sys.executable,'-m','spm_studio.core.module_runner','--entry-file',str(script),
+         '--context',str(context)]
+    out=subprocess.run(cmd,env=env,capture_output=True,timeout=90)
+    assert out.returncode==0,(out.stdout,out.stderr)
+    events=[json.loads(line[len('SPM_EVENT '):]) for line in out.stdout.decode('utf-8').splitlines() if line.startswith('SPM_EVENT ')]
+    assert any(e.get('message')=='γ Δ Å µ μ ° − ± √ × α β é' for e in events)
+    assert sum(e['type']=='result_file' for e in events)==3
+    for ext,magic in [('png',b'\x89PNG'),('pdf',b'%PDF'),('svg',b'<?xml')]:
+        assert (context.parent/('γ Δ Å.'+ext)).read_bytes().startswith(magic)

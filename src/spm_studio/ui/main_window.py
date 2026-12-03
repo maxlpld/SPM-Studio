@@ -216,6 +216,7 @@ class MainWindow(QMainWindow):
         self._module_upgrade_messages += paths.upgrade_factory_overlays_v16()
         self._module_upgrade_messages += paths.upgrade_factory_tools_v080()
         self._module_upgrade_messages += paths.upgrade_factory_calibration_v0021()
+        self._module_upgrade_messages += paths.upgrade_factory_calibration_v0026()
         paths.install_factory_customization()
         self._module_upgrade_messages += paths.upgrade_factory_profiles_v7()
         self._module_upgrade_messages += paths.upgrade_factory_brand_themes_v054()
@@ -1014,6 +1015,7 @@ class MainWindow(QMainWindow):
             return
         notes=paths.upgrade_factory_tools_v080(force=True)
         notes+=paths.upgrade_factory_calibration_v0021(force=True)
+        notes+=paths.upgrade_factory_calibration_v0026(force=True)
         for note in notes:self._log('Built-in tools: '+note)
         self.refresh_modules()
         self.statusBar().showMessage('Built-in tools restored' if notes else 'Built-in tools already up to date',6000)
@@ -1957,14 +1959,18 @@ class MainWindow(QMainWindow):
             if proposal==source:proposal=source.parent/(source.name+'_copy')
             remembered=str(self.settings.value('recap_location',''))
             if remembered and Path(remembered).is_dir():proposal=Path(remembered)/proposal.name
-            dialog=RecapFolderDialog(proposal,len(files),self,current_folder=source)
+            dialog=RecapFolderDialog(proposal,len(files),self,current_folder=source,
+                selected_count=len(chosen),total_count=len(self._source_paths),
+                last_destination=str(self.settings.value('recap_last_destination','')))
             try:
                 if dialog.exec()!=dialog.DialogCode.Accepted:return
                 recap=dialog.folder()
                 collision=dialog.collision_policy()
+                requested=chosen if dialog.copy_selected_only() else self._source_paths
+                files=[Path(p) for p in dict.fromkeys(requested) if Path(p).is_file()]
             finally:
                 dialog.deleteLater()
-            if recap is None:return
+            if recap is None or not files:return
             self.settings.setValue('recap_location',str(recap.parent))
             self.settings.setValue('recap_last_destination',str(recap))
         else:
@@ -1987,6 +1993,8 @@ class MainWindow(QMainWindow):
                   f"{len(report['failed'])} failed; the session now works in that folder",important=True)
         for error in report['failed']:self._log(error,important=True)
         self._remember_scan_view()
+        was_existing_project=(recap/'spm-studio-project.json').is_file() or (
+            hasattr(self,'projects') and self.projects.find(recap)>=0)
         if hasattr(self,'projects'):
             # v0.0.20: the copy is a project of its own (a new tab); the original project stays open.
             self.projects.open_folder(recap,index=False)
@@ -1994,7 +2002,8 @@ class MainWindow(QMainWindow):
             self._clear_active_scan()
             self.browser.files.clear()
             self._source_paths=[]
-        self._open_dataset_folder(recap,keep_removed=True)
+        if was_existing_project:self._open_dataset_folder(recap,keep_removed=True)
+        else:self._open_dataset_folder(recap)
 
     def _remember_scan_view(self):
         """Snapshot navigation/UI state belonging to the currently active scan.
@@ -4703,7 +4712,7 @@ class MainWindow(QMainWindow):
             return
         key=self._selection_key()
         # Multi-scan runs cannot be identified by the active file hash alone.
-        multi_scan=params.get('scan_scope') not in (None,'Current scan only')
+        multi_scan=params.get('scan_scope') not in (None,'Current scan only') or mod.id=='microscope_calibration'
         scan_record=None if multi_scan else self.research_store.scan_by_path(self.scan.path)
         roi=self.viewer.roi or (self.viewer.extra_rois[-1] if self.viewer.extra_rois else None)
         try:

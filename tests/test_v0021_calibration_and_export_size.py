@@ -17,7 +17,7 @@ TOOL = ROOT / 'scripts' / 'microscope_calibration'
 def test_calibration_manifest_offers_herringbones_and_z():
     from spm_studio.core.registry import load_manifest
     m = load_manifest(TOOL / 'module.json')
-    assert m.version == '1.5.0'
+    assert m.version == '1.5.1'
     for key in ('xy_method', 'z_calibration', 'z_channel', 'step_height_angstrom', 'herringbone_period_angstrom',
                 'previous_cz_nm_per_v', 'max_step_profiles', 'accept_multiple_steps'):
         assert key in m.parameters, key

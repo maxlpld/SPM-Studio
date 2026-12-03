@@ -380,6 +380,7 @@ class ModulePanel(QWidget):
         self.module=mod
         self._update_readme(mod)
         self.widgets={}
+        self._refresh_parameter_rows=None
         self.masks=[]
         self.mask_history=[]
         interaction=mod.interaction if mod else 'none'
@@ -420,6 +421,7 @@ class ModulePanel(QWidget):
             if desc.get('advanced') and advanced_toggle is None:
                 advanced_toggle=QPushButton('Advanced settings ▸')
                 advanced_toggle.setCheckable(True)
+                advanced_toggle.setObjectName('ModuleAdvancedSettings')
                 self.form.addRow(advanced_toggle)
             row_start=self.form.rowCount()
             group=desc.get('group')
@@ -491,11 +493,24 @@ class ModulePanel(QWidget):
             elif t=='string' and desc.get('project_scan_picker'):
                 container=QWidget()
                 h=QHBoxLayout(container);h.setContentsMargins(0,0,0,0)
-                widget=QLineEdit(str(default))
-                widget.setPlaceholderText('No scans selected')
+                widget=QLineEdit(str(default),container)
+                widget.hide()
+                count_label=QLabel('No scans selected')
+                count_label.setWordWrap(True)
                 browse=QPushButton('Choose scans…')
+                browse.setObjectName('ProjectScanPicker')
                 browse.clicked.connect(lambda _,field=widget:self._pick_project_scans(field))
-                h.addWidget(widget,1);h.addWidget(browse)
+                def update_count(text, label=count_label):
+                    try:
+                        items=json.loads(text)
+                        count=len(items) if isinstance(items,list) else 0
+                    except (ValueError,TypeError):
+                        count=len([x for x in text.split(';') if x.strip()])
+                    label.setText(f'{count} scan(s) selected' if count else 'No scans selected')
+                widget.textChanged.connect(update_count)
+                widget._update_scan_count=update_count
+                update_count(widget.text())
+                h.addWidget(count_label,1);h.addWidget(browse)
                 self.form.addRow(ui_label(desc.get('label',name)),container)
             elif t in ('file','folder','color'):
                 container=QWidget()
@@ -551,6 +566,7 @@ class ModulePanel(QWidget):
             if advanced_toggle is not None:advanced_toggle.toggled.connect(refresh_rows)
             for widget in self.widgets.values():
                 if isinstance(widget,QComboBox):widget.currentTextChanged.connect(refresh_rows)
+            self._refresh_parameter_rows=refresh_rows
             refresh_rows()
         else:
             self.run_button.setText('Run analysis')
@@ -568,11 +584,15 @@ class ModulePanel(QWidget):
         provider=getattr(self,'project_paths_provider',None)
         if not provider:
             return
-        paths=list(dict.fromkeys(map(str,provider())))
+        paths=[p for p in dict.fromkeys(map(str,provider())) if Path(p).suffix.lower() in ('.sxm','.gwy')]
         dlg=QDialog(self);dlg.setWindowTitle('Select project scans');dlg.resize(580,440)
         layout=QVBoxLayout(dlg)
         search=QLineEdit();search.setPlaceholderText('Filter scans…');layout.addWidget(search)
-        listing=QListWidget();layout.addWidget(listing)
+        listing=QListWidget();listing.setObjectName('ProjectScanChecklist');layout.addWidget(listing)
+        count=QLabel();layout.addWidget(count)
+        def update_selection(*_):
+            n=sum(listing.item(i).checkState()==Qt.CheckState.Checked for i in range(listing.count()))
+            count.setText(f'{n} / {listing.count()} scans selected')
         try:selected=set(json.loads(field.text()))
         except (ValueError,TypeError):selected=set()
         for path in paths:
@@ -581,6 +601,8 @@ class ModulePanel(QWidget):
             item.setFlags(item.flags()|Qt.ItemFlag.ItemIsUserCheckable)
             item.setCheckState(Qt.CheckState.Checked if path in selected else Qt.CheckState.Unchecked)
             listing.addItem(item)
+        listing.itemChanged.connect(update_selection)
+        update_selection()
         search.textChanged.connect(lambda text:[listing.item(i).setHidden(text.casefold() not in listing.item(i).toolTip().casefold()) for i in range(listing.count())])
         row=QHBoxLayout()
         for label,state in [('Select all',Qt.CheckState.Checked),('Clear',Qt.CheckState.Unchecked)]:
@@ -610,6 +632,9 @@ class ModulePanel(QWidget):
         self.prefer_run.setEnabled(enabled)
 
     def restore_values(self,values):
+        # Migrate the flat 1.5.0 scope selection to the two-stage chooser.
+        if self.module and self.module.id=='microscope_calibration' and values.get('scan_scope') in ('Choose scans','All scans in current project'):
+            values={**values,'multiple_scan_scope':values['scan_scope'],'scan_scope':'Multiple scans'}
         # Silent restoration avoids false recalculation and preview cascades.
         for key,val in values.items():
             widget=self.widgets.get(key)
@@ -620,6 +645,9 @@ class ModulePanel(QWidget):
             elif isinstance(widget,(QSpinBox,QDoubleSpinBox)):widget.setValue(val)
             elif isinstance(widget,QLineEdit):widget.setText(str(val))
             widget.blockSignals(False)
+            if hasattr(widget,'_update_scan_count'):widget._update_scan_count(widget.text())
+        refresh=getattr(self,'_refresh_parameter_rows',None)
+        if refresh:refresh()
 
     def set_channel_title(self,text):
         self.colorbar_title.blockSignals(True)

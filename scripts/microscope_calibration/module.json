@@ -1,9 +1,9 @@
 {
   "api_version": "1.0",
   "id": "microscope_calibration",
-  "name": "Microscope X/Y calibration (lattice, Au(111) herringbones) + Z (monatomic steps)",
-  "version": "1.5.0",
-  "description": "Calibrate scanner X/Y with near-axis atomic lattice profiles or the existing full-lattice and Au(111) methods; verify new scans; optional Z steps.",
+  "name": "Microscope calibration",
+  "version": "1.5.1",
+  "description": "Calculate X/Y piezo coefficients or check independent scans. Optional Au(111) and Z methods.",
   "category": "Lattice",
   "mode": "analysis",
   "status": "experimental",
@@ -33,20 +33,33 @@
       "default": "Current scan only",
       "choices": [
         "Current scan only",
+        "Multiple scans"
+      ],
+      "group": "Input scans",
+      "description": "Use the active scan, or choose multiple indexed project scans."
+    },
+    "multiple_scan_scope": {
+      "type": "choice",
+      "label": "Multiple scans",
+      "default": "All scans in current project",
+      "choices": [
         "All scans in current project",
         "Choose scans"
       ],
-      "group": "Input scans"
+      "visible_when": {
+        "scan_scope": "Multiple scans"
+      }
     },
     "selected_scan_paths": {
       "type": "string",
-      "label": "Selected project scans",
+      "label": "Scans",
       "default": "",
       "project_scan_picker": true,
       "visible_when": {
-        "scan_scope": "Choose scans"
+        "scan_scope": "Multiple scans",
+        "multiple_scan_scope": "Choose scans"
       },
-      "description": "Choose individual indexed scans. On older hosts, enter semicolon-separated unique filenames."
+      "description": "Open the checklist and select the scans to analyze."
     },
     "material": {
       "type": "choice",
@@ -64,7 +77,7 @@
         "Si(111)-(7×7)",
         "h-BN (hexagonal)"
       ],
-      "description": "Known surface repeat. KCl(001): equivalent-ion primitive 4.449 Å; diagonal 6.292 Å.",
+      "description": "KCl(001): same-ion primitive repeat 4.449 Å, full diagonal 6.292 Å (nominal room temperature).",
       "group": "Reference and method"
     },
     "xy_method": {
@@ -78,7 +91,7 @@
         "Au(111) herringbone reconstruction",
         "Off (Z only)"
       ],
-      "description": "Near-axis direct translations; use full lattice FFT or herringbones for other geometries.",
+      "description": "Axis profiles for square lattices; full FFT fit for general lattices and drift; Au herringbones; or Z only.",
       "visible_when": {
         "calibration_mode": "Calculate calibration"
       }
@@ -103,7 +116,7 @@
       "visible_when": {
         "calibration_mode": "Check calibration"
       },
-      "description": "Earlier calibration_result.json from the axis method. The check uses its exact reference and rejects reused source files."
+      "description": "Choose an earlier calibration_result.json. The reference and original scans are checked."
     },
     "confirm_new_scans": {
       "type": "bool",
@@ -111,7 +124,8 @@
       "default": false,
       "visible_when": {
         "calibration_mode": "Check calibration"
-      }
+      },
+      "description": "Confirm that the selected scans were acquired after applying the calibration."
     },
     "verification_tolerance_percent": {
       "type": "float",
@@ -132,7 +146,7 @@
         "Off",
         "Required (stop if no step is found)"
       ],
-      "description": "Looks for monatomic steps of the crystal (Au(111): 2.355 Å) on the topography channel of every open scan and fits the new Z constant. Lines drawn across steps on the active scan are used as the profiles instead of the automatic ones.",
+      "description": "Enable monatomic-step Z calibration when needed.",
       "visible_when": {
         "calibration_mode": "Calculate calibration"
       }
@@ -153,7 +167,10 @@
       "max": 1000,
       "description": "Lattice constant a. KBr: 6.65 Å (conventional cell); the 4.7 Å cell seen in the image is recognised automatically.",
       "advanced": true,
-      "group": "Crystal constants (custom)"
+      "group": "Crystal constants (custom)",
+      "visible_when": {
+        "material": "Custom"
+      }
     },
     "b_angstrom": {
       "type": "float",
@@ -161,7 +178,10 @@
       "default": 0,
       "min": 0,
       "max": 1000,
-      "advanced": true
+      "advanced": true,
+      "visible_when": {
+        "material": "Custom"
+      }
     },
     "gamma_deg": {
       "type": "float",
@@ -170,7 +190,10 @@
       "min": 0,
       "max": 179,
       "description": "Angle between a and b (90° square/rectangular, 120° hexagonal). Gives the two diagonals, which make X and Y separable even for a lattice at 45°.",
-      "advanced": true
+      "advanced": true,
+      "visible_when": {
+        "material": "Custom"
+      }
     },
     "diagonal_angstrom": {
       "type": "float",
@@ -179,7 +202,10 @@
       "min": 0,
       "max": 1500,
       "description": "Full diagonal |a ± b| or half diagonal (KBr: 4.7 Å = distance between neighbouring ions of the same species). Checked against a, b, γ.",
-      "advanced": true
+      "advanced": true,
+      "visible_when": {
+        "material": "Custom"
+      }
     },
     "auto_match_cell": {
       "type": "bool",
