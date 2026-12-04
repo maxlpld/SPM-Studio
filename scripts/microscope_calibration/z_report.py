@@ -314,23 +314,16 @@ def run_z(ctx, xy_out=None):
     if not shown.is_current:
         log(f'The active scan gave no usable step: the Z figures are drawn on {shown.name}.', 'warning')
     ctx.progress(75, 'Z figures')
-    profile_files = []
     try:
-        profile_files = profiles_figure(ctx, shown, fit, h0)
+        z_grid_figure(ctx, zscans, fit, h0, singles, relative, log)
+    except Exception:
+        import traceback
+        log('Z figure of the scans could not be drawn:\n' + traceback.format_exc(limit=6), 'warning')
+    try:
+        profiles_figure(ctx, shown, fit, h0)
     except Exception:
         import traceback
         log('Step-profile figure could not be drawn:\n' + traceback.format_exc(limit=6), 'warning')
-    scan_info = None
-    try:
-        scan_info = scan_figure(ctx, shown, fit, h0, log)
-    except Exception:
-        import traceback
-        log('Z scan figure could not be drawn:\n' + traceback.format_exc(limit=8), 'warning')
-    try:
-        overview_figure(ctx, shown, fit, h0, profile_files, scan_info, log)
-    except Exception:
-        import traceback
-        log('Z overview figure could not be drawn:\n' + traceback.format_exc(limit=6), 'warning')
     ctx.progress(88, 'Z statistics figure')
     try:
         statistics_figure(ctx, zscans, estimates, fit, h0, boot, loo, singles, subsets, pairs, relative, shown)
@@ -863,3 +856,117 @@ def statistics_figure(ctx, zscans, estimates, fit, h0, boot, loo, singles, subse
                   'is absorbed by the fitted terrace slope.']
         ax.text(0, 1, '\n'.join(lines), va='top', ha='left', fontsize='small', transform=ax.transAxes)
         save_plot(ctx, fig, 'z_calibration_statistics')
+
+
+# --------------------------------------------------------------------------- v1.5.8: one figure of every Z scan
+def _z_title(z):
+    from types import SimpleNamespace
+    import calibration_grid as cg
+    return cg._scan_title(SimpleNamespace(extra={'path': z.path}, name=z.name, angle_deg=z.angle_deg,
+                                          slow_direction=z.slow_direction, trace=z.trace))
+
+
+def _z_panel_rows(ctx, z, fit, h0, single):
+    """Same conventions as the X/Y panels: values before → after (pale → full colour)."""
+    left, _right, _corners = _rows(ctx, z, fit, h0)
+    p = ctx.parameters
+    ccal = str(p.get('calibration_color', '#7ee081'))
+    pale = _mix(ccal, '#ffffff', .55)
+    c_old = z.cz_old or 1.0
+    new = single.cz if single is not None else fit.cz
+    if z.relative:
+        right = [('Z', '×1', f'×{new / c_old:.4f}', pale, ccal)]
+    else:
+        right = [('Z', f'{c_old * 1e9:.4g}', f'{new * 1e9:.4g} nm/V', pale, ccal)]
+    corners = (str(p.get('lattice_legend_corner', 'bottom_left')), str(p.get('calibration_legend_corner', 'top_left')))
+    if corners[0] == corners[1]:
+        corners = (corners[0], 'top_right' if corners[0] != 'top_right' else 'top_left')
+    return left, right, corners
+
+
+def z_grid_figure(ctx, zscans, fit, h0, singles, relative, log):
+    """Every Z scan with its step profiles, exactly like the X/Y figure: the usual scan export per panel (scan as
+    recorded, colour bar, scale bar), 1 / 1×2 / 2×2 / … panels, the final Z calibration underneath."""
+    import calibration_grid as cg
+    from types import SimpleNamespace
+    from spm_studio.core import script_figures as figures
+    p = ctx.parameters
+    channel = str(p.get('z_channel') or 'Z')
+    cfg = getattr(ctx, 'plot_config', None) or {'schema_version': 1}
+    style = figures.scan_display_style(cfg, channel, colormap_override=p.get('scan_colormap', ''))
+    title = figures.colorbar_title(cfg, channel, '')
+    order = {'up': 0, 'down': 1}
+    items = sorted(enumerate(zscans), key=lambda iz: (float(iz[1].angle_deg) % 360, order.get(iz[1].slow_direction, 2),
+                                                       iz[1].trace != 'forward'))
+    folder = ctx.output_dir / 'z_steps_scans'
+    folder.mkdir(exist_ok=True)
+    formats = tuple(dict.fromkeys(('png',) + tuple(getattr(ctx, 'plot_formats', None) or ('svg',))))
+    panels, specs = [], []
+    for k, (i, z) in enumerate(items, 1):
+        data = np.asarray(z.display, float)
+        size = tuple(float(v) for v in z.size_nm)           # as recorded, never resized
+        left, right, corners = _z_panel_rows(ctx, z, fit, h0, singles.get(i))
+        decorate = make_profile_decorator(z.used, data.shape, left, right, corners)
+        name = _z_title(z)
+        base = folder / f'scan_{k:02d}_{Path(z.path).stem}_{z.trace}'
+        try:
+            written = figures.export_scan_figure(base, scan_path=z.path, data=data, size_nm=size, channel=channel,
+                                                 unit='m', plot_config=cfg, formats=formats, style=style,
+                                                 decorate=decorate, title=title, figure_title=name)
+            written = [Path(w) for w in written if w and Path(w).is_file()]
+            if not any(w.suffix == '.png' for w in written):
+                raise RuntimeError('the Export-panel renderer wrote no PNG')
+        except Exception:
+            import traceback
+            log('Export-panel renderer failed, this Z scan is drawn with Matplotlib instead:\n'
+                + traceback.format_exc(limit=4), 'warning')
+            written = [Path(w) for w in matplotlib_scan(base, z, data, size, left, right, corners, formats, title,
+                                                        p.get('scan_colormap', ''), name)]
+        for f in written:
+            if f.suffix.lower() != '.png' or 'png' in tuple(getattr(ctx, 'plot_formats', None) or ()):
+                ctx.result_file(f, f'Z scan {k}: {name} · {f.suffix[1:].upper()}')
+        panels.append(next(f for f in written if f.suffix.lower() == '.png'))
+        specs.append({'kind': 'array', 'data': data, 'size_nm': list(size), 'style': style, 'title': title, 'unit': '',
+                      'base_unit': 'm', 'colorbar_position': 'below', 'show_colorbar': True,
+                      'scale_bar_position': 'bottom_right', 'show_scale_bar': True, 'display_zero': False,
+                      'lattice': None, 'decorate': decorate, 'figure_title': name})
+    native = None
+    try:
+        from spm_studio.core.export_layout import export_publication
+        from spm_studio.core.plot_settings import default_scale_bar_color
+        figures.ensure_qt_gui()
+        for sp in specs:
+            sp['scale_bar_color'] = default_scale_bar_color(channel)
+        rows, cols = cg._layout(len(specs))
+        preset = dict(figures.export_preset(cfg))
+        preset['width_mm'] = float(preset['width_mm']) * cols
+        preset['height_mm'] = float(preset['height_mm']) * rows
+        main = SimpleNamespace(path=Path(zscans[0].path), channels={})
+        transparent = bool(cfg.get('transparent_background', False))
+        for fmt in figures.figure_formats(getattr(ctx, 'plot_formats', None) or ('svg',)):
+            if fmt == 'png':
+                continue
+            out = export_publication(main, specs, ctx.output_dir / f'z_steps_scans_panels.{fmt}', preset,
+                                     plot_config=cfg, transparent=transparent, arrangement='grid', columns=cols,
+                                     panel_letters=False)
+            ctx.result_file(out, 'Z scans (Export layout, without the final values) · ' + fmt.upper())
+        native = Path(export_publication(main, specs, folder / '_grid.png', dict(preset, dpi=min(int(preset.get('dpi', 600)), 600)),
+                                         plot_config=cfg, transparent=False, arrangement='grid', columns=cols,
+                                         panel_letters=False))
+    except Exception:
+        import traceback
+        log('The Export layout of all Z scans could not be drawn; the scans are arranged one by one instead:\n'
+            + traceback.format_exc(limit=4), 'warning')
+    scale = 1 if relative else 1e9
+    unit = '' if relative else ' nm/V'
+    cz_ref = float(np.median([z.cz_old or 1.0 for z in zscans]))
+    err = f' ± {cg._fixed(fit.sigma * scale)}' if fit.sigma > 0 else ''
+    crystal = str(p.get('material', '') or '').split(' — ')[0]
+    lines = [f'Z  {cz_ref * scale:.4g} → {fit.cz * scale:.4g}{err}{unit}   (×{fit.cz / cz_ref:.4f}, '
+             f'{fit.n_steps} step profile{"s" if fit.n_steps != 1 else ""} on {fit.n_scans} scan'
+             f'{"s" if fit.n_scans != 1 else ""})',
+             f'monatomic step h₀ = {h0 * 1e10:.3f} Å']
+    title_text = 'Final Z calibration' + (f' — {crystal}' if crystal and crystal != 'Custom' else '')
+    note = 'Coloured lines: step profiles used (same numbers as in the step-profile figure).'
+    return cg.compose(ctx, panels, native, len(specs), title_text, lines, note, 'z_steps_scans',
+                      'Z scans and calibration')

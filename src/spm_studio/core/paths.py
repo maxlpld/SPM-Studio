@@ -934,12 +934,14 @@ CALIBRATION_KNOWN_BLOBS = {
         "d03d95a265c255259d33c6f8d253caca8e8a4651",
         "5d47bcee39c0ea803dbce7aeaf937e402d2e17c3",
         "16e8b33732033503014d3505b85ee29a990649ea",
-        "9b77cd1060f8436a11913150972f8fcbd3c580bd"
+        "9b77cd1060f8436a11913150972f8fcbd3c580bd",
+        "dfb36e9f825de1799285527c929150c1f914468a"
     ],
     "module.py": [
         "a571f901b2cf59451bc0bb6aa83ea2d3a0ee7ffa",
         "6d61c5ccb615cda2a2dee37ef423aa0e0edcebfc",
-        "ae7de9ff2bdaa60ae20bfb5806bbda94cb989462"
+        "ae7de9ff2bdaa60ae20bfb5806bbda94cb989462",
+        "096a9b77fea6b6b7af4be9963a9d8239eddaca35"
     ],
     "test_module.py": [
         "59685de06e7a93c99b9e4b1003577e3251e85cc2",
@@ -964,13 +966,15 @@ CALIBRATION_KNOWN_BLOBS = {
         "44d33ee1380975148ef131400b42da55053b36e8"
     ],
     "calibration_grid.py": [
-        "1aad0bd47bd3a54d5502371d3c3841e6ae4e91c7"
+        "1aad0bd47bd3a54d5502371d3c3841e6ae4e91c7",
+        "98970f34dda01e40e0fa4db9191ec007b20c97f4"
     ],
     "scan_selection.py": [
         "f3460e2ae6ea65e942c6e8462e913a508361cfbf"
     ],
     "test_v15.py": [
-        "79de7526b750f9ca17e454bda304dbfe236b48ad"
+        "79de7526b750f9ca17e454bda304dbfe236b48ad",
+        "e6ee139c9dda3329fd16ebc68c9cde20d8ac8514"
     ]
 }
 
@@ -987,7 +991,7 @@ def upgrade_factory_calibration_v0026(force=False):
         if installed==version and all((target/p.name).is_file() and (target/p.name).read_bytes()==p.read_bytes()
                                       for p in source.iterdir() if p.is_file()):
             return []
-        if not force and installed not in ('1.4.0','1.5.0','1.5.1','1.5.6',version):
+        if not force and installed not in ('1.4.0','1.5.0','1.5.1','1.5.6','1.5.7',version):
             return ['Microscope calibration: custom/other version retained; import the new ZIP explicitly.']
         def blob(data):
             return hashlib.sha1(f'blob {len(data)}\0'.encode('ascii')+data).hexdigest()

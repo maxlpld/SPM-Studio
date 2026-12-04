@@ -14,6 +14,7 @@ from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 import os
+import sys
 
 import numpy as np
 
@@ -24,8 +25,15 @@ FIGURE_FORMATS = ('svg', 'pdf', 'png')
 
 def ensure_qt_gui():
     """A QGuiApplication for fonts/painters inside a headless analysis subprocess."""
-    if not (os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')):
+    # Only Linux needs the headless platform (no X/Wayland display in the subprocess). On Windows and macOS the
+    # normal platform works without showing any window and has the system fonts; "offscreen" has none there and
+    # every text of an exported figure came out as empty boxes.
+    if sys.platform.startswith('linux') and not (os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')):
         os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+    elif sys.platform == 'win32' and os.environ.get('QT_QPA_PLATFORM') == 'offscreen':
+        fonts = os.path.join(os.environ.get('WINDIR', r'C:\Windows'), 'Fonts')
+        if os.path.isdir(fonts):
+            os.environ.setdefault('QT_QPA_FONTDIR', fonts)
     from PySide6.QtGui import QGuiApplication
     return QGuiApplication.instance() or QGuiApplication([])
 

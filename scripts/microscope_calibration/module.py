@@ -1220,6 +1220,9 @@ def run(ctx):
     p = ctx.parameters
     log = ctx.log
     log(f'Microscope calibration v{TOOL_VERSION} ({HERE})')
+    import calibration_grid
+    calibration_grid.prepare_qt()
+    calibration_grid.VERSION = TOOL_VERSION
     _set_vector_mode(p)
     if str(p.get('calibration_mode', '')).lower().startswith('check'):
         from calibration_check import run_check

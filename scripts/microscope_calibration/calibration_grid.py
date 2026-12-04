@@ -216,10 +216,6 @@ def _native_grid(ctx, scans, fit, ref, fallback, relative, log):
 
 def grid_figure(ctx, scans, fit, ref, fallback, relative, log):
     """Every scan exported like the usual scan export, arranged 1 / 1×2 / 2×2 / …, final calibration below."""
-    import matplotlib
-    matplotlib.use('Agg', force=False)
-    from matplotlib.figure import Figure
-    from matplotlib.image import imread
     order = {'up': 0, 'down': 1}
     scans = sorted(scans, key=lambda s: (float(s.angle_deg) % 360, order.get(s.slow_direction, 2), s.trace != 'forward'))
     folder = ctx.output_dir / 'calibration_scans'
@@ -232,25 +228,6 @@ def grid_figure(ctx, scans, fit, ref, fallback, relative, log):
                 ctx.result_file(f, f'Scan {k}: {_scan_title(s)} · {f.suffix[1:].upper()}')
         panels.append(next(f for f in files if f.suffix.lower() == '.png'))
     native = _native_grid(ctx, scans, fit, ref, fallback, relative, log)
-    if native is not None:
-        panels = [native]                       # one image: the grid drawn by the app's Export renderer
-    images = [imread(str(f)) for f in panels]
-    n = len(images)
-    rows, cols = _layout(n)
-    panel_w = 3.6
-    if native is not None:                     # one image holding the whole grid
-        panel_w = 3.6 * _layout(len(scans))[1]
-    aspect = max(im.shape[0] / im.shape[1] for im in images)
-    footer = 1.15
-    fig = Figure(figsize=(panel_w * cols, panel_w * aspect * rows + footer), dpi=200)
-    grid = fig.add_gridspec(rows + 1, cols, height_ratios=[aspect * panel_w] * rows + [footer],
-                            hspace=.04, wspace=.04, left=.01, right=.99, top=.99, bottom=.01)
-    for k, im in enumerate(images):
-        ax = fig.add_subplot(grid[k // cols, k % cols])
-        ax.imshow(im, interpolation='lanczos')
-        ax.axis('off')
-    fax = fig.add_subplot(grid[rows, :])
-    fax.axis('off')
     scale = 1 if relative else 1e9
     unit = '' if relative else ' nm/V'
     ref_cx = float(np.median([s.cx_old or fallback[0] for s in scans]))
@@ -264,19 +241,44 @@ def grid_figure(ctx, scans, fit, ref, fallback, relative, log):
         return (f'{axis}  {old * scale:.4g} → {new * scale:.4g}{err}{unit}   (×{new / old:.4f}, '
                 f'{count} scan{"s" if count != 1 else ""} at {"0°/180°" if axis == "X" else "90°/270°"})')
     crystal = str(ref.name or '').split(' — ')[0]
-    ccal = str(ctx.parameters.get('calibration_color', '#7ee081'))
-    dark = '#1f6f43'
-    fax.text(.0, .92, 'Final calibration' + (f' — {crystal}' if crystal and crystal != 'Custom' else ''),
-             ha='left', va='top', fontsize=8, weight='bold', transform=fax.transAxes)
-    fax.text(.0, .62, line('X', ref_cx, fit.cx, fit.sigma_cx, counts['X']), ha='left', va='top', fontsize=8,
-             color=dark, transform=fax.transAxes)
-    fax.text(.0, .36, line('Y', ref_cy, fit.cy, fit.sigma_cy, counts['Y']), ha='left', va='top', fontsize=8,
-             color=dark, transform=fax.transAxes)
-    fax.text(1.0, .92, f'Microscope calibration v{VERSION}', ha='right', va='top', fontsize=6, color='#888888',
+    title = 'Final calibration' + (f' — {crystal}' if crystal and crystal != 'Custom' else '')
+    lines = [line('X', ref_cx, fit.cx, fit.sigma_cx, counts['X']), line('Y', ref_cy, fit.cy, fit.sigma_cy, counts['Y'])]
+    note = ('Arrows: lattice before (pale, dashed) → after the new calibration (full colour).  Bar: row along the '
+            'scan X axis used for the calibration.')
+    return compose(ctx, panels, native, len(scans), title, lines, note, 'calibration_scans',
+                   'Scans used and calibration')
+
+
+def compose(ctx, panels, native, n_scans, title, lines, note, basename, label):
+    """The panels (or the single native grid image) with the final values underneath, in every figure format."""
+    import matplotlib
+    matplotlib.use('Agg', force=False)
+    from matplotlib.figure import Figure
+    from matplotlib.image import imread
+    if native is not None:
+        panels = [native]                       # one image: the grid drawn by the app's Export renderer
+    images = [imread(str(f)) for f in panels]
+    rows, cols = _layout(len(images))
+    panel_w = 3.6 * (_layout(n_scans)[1] if native is not None else 1)
+    aspect = max(im.shape[0] / im.shape[1] for im in images)
+    footer = .55 + .27 * len(lines)
+    fig = Figure(figsize=(panel_w * cols, panel_w * aspect * rows + footer), dpi=200)
+    grid = fig.add_gridspec(rows + 1, cols, height_ratios=[aspect * panel_w] * rows + [footer],
+                            hspace=.04, wspace=.04, left=.01, right=.99, top=.99, bottom=.01)
+    for k, im in enumerate(images):
+        ax = fig.add_subplot(grid[k // cols, k % cols])
+        ax.imshow(im, interpolation='lanczos')
+        ax.axis('off')
+    fax = fig.add_subplot(grid[rows, :])
+    fax.axis('off')
+    step = .8 / (len(lines) + 1.6)
+    fax.text(.0, .95, title, ha='left', va='top', fontsize=8, weight='bold', transform=fax.transAxes)
+    fax.text(1.0, .95, f'Microscope calibration v{VERSION}', ha='right', va='top', fontsize=6, color='#888888',
              transform=fax.transAxes)
-    fax.text(.0, .08, 'Arrows: lattice before (pale, dashed) → after the new calibration (full colour).  Bar: row '
-             'along the scan X axis used for the calibration.', ha='left', va='top', fontsize=6, color='#555555',
-             transform=fax.transAxes)
+    for k, text in enumerate(lines):
+        fax.text(.0, .95 - step * (k + 1.2), text, ha='left', va='top', fontsize=8, color='#1f6f43',
+                 transform=fax.transAxes)
+    fax.text(.0, .08, note, ha='left', va='top', fontsize=6, color='#555555', transform=fax.transAxes)
     figure_title = str(ctx.parameters.get('figure_title', '') or '')
     if figure_title:
         fig.suptitle(figure_title, fontsize=9)
@@ -284,8 +286,22 @@ def grid_figure(ctx, scans, fit, ref, fallback, relative, log):
     for fmt in tuple(getattr(ctx, 'plot_formats', None) or ('svg',)):
         if fmt not in ('png', 'pdf', 'svg', 'jpg'):
             continue
-        path = ctx.output_dir / f'calibration_scans.{fmt}'
+        path = ctx.output_dir / f'{basename}.{fmt}'
         fig.savefig(path, dpi=300, bbox_inches='tight', pad_inches=.03)
-        ctx.result_file(path, 'Scans used and calibration · ' + fmt.upper())
+        ctx.result_file(path, f'{label} · ' + fmt.upper())
         written.append(path)
     return written
+
+
+def prepare_qt():
+    """Windows / macOS: draw with the normal Qt platform (system fonts). The headless “offscreen” platform has no
+    fonts there and every text of the Export renderer came out as empty boxes (v1.5.8)."""
+    import os
+    import sys
+    if sys.platform == 'win32':
+        os.environ.setdefault('QT_QPA_PLATFORM', 'windows')
+        fonts = Path(os.environ.get('WINDIR', r'C:\Windows')) / 'Fonts'
+        if fonts.is_dir():
+            os.environ.setdefault('QT_QPA_FONTDIR', str(fonts))
+    elif sys.platform == 'darwin':
+        os.environ.setdefault('QT_QPA_PLATFORM', 'cocoa')

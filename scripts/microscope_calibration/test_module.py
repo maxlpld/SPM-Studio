@@ -511,7 +511,7 @@ def test_end_to_end_z_calibration_from_steps(tmp_path, monkeypatch):
     assert doc['new_calibration_m_per_V']['z'] == pytest.approx(2.0e-9 * KZ, rel=.012), events
     assert doc['previous_calibration_m_per_V'] == pytest.approx(2.0e-9)
     assert len(doc['drift']['updown_pairs']) == 1
-    for stem in ('z_steps_scan', 'z_step_profiles', 'z_calibration_overview', 'z_calibration_statistics'):
+    for stem in ('z_steps_scans', 'z_step_profiles', 'z_calibration_statistics'):
         assert (out / f'{stem}.svg').is_file(), (stem, events)
     try:
         import PySide6  # noqa: F401
@@ -554,7 +554,7 @@ def test_end_to_end_herringbone_xy_and_steps_z(tmp_path, monkeypatch):
     assert z['new_z_calibration_m_per_V'] == pytest.approx(2.0e-9 * KZ, rel=.015), events
     assert (out / 'calibration_herringbone_overlay.svg').is_file(), events
     assert (out / 'calibration_statistics.svg').is_file()
-    assert (out / 'z_calibration_overview.svg').is_file()
+    assert (out / 'z_steps_scans.svg').is_file()
     zdoc = json.loads((out / 'z_calibration_result.json').read_text())
     assert any(s['lateral_correction_from_xy'] for s in zdoc['scans'])
     try:

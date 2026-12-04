@@ -7,6 +7,16 @@ so write it for users. Add new versions **at the top**.
 The internal builds that preceded the GitHub project (0.7.0 – 0.8.3) are documented in
 [`docs/DEVELOPMENT_HISTORY.md`](docs/DEVELOPMENT_HISTORY.md).
 
+## 0.0.29 — 2026-12-04
+
+- Windows / macOS: figures drawn by scripts with the Export renderer (calibration, lattice, …) showed every text
+  as empty boxes, because the analysis subprocess used Qt's headless "offscreen" platform, which has no fonts
+  there. Scripts now draw with the normal platform on Windows and macOS (no window is shown); Linux unchanged.
+- Microscope calibration v1.5.8: the Z calibration now has the same figure as X/Y — every scan with its step
+  profiles (usual scan export: colour bar, scale bar, legends before → after, value of each scan), 1 / 1×2 /
+  2×2 … panels, the final Z calibration underneath (`z_steps_scans`), plus the step-profile and statistics
+  figures. The single Z scan figure and the Z overview are replaced by it.
+
 ## 0.0.28 — 2026-12-04
 
 - Microscope calibration v1.5.7: same calculation and figures as 1.5.6, on every platform. The tool no longer
