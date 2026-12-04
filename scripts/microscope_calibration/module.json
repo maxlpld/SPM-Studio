@@ -2,8 +2,8 @@
   "api_version": "1.0",
   "id": "microscope_calibration",
   "name": "Microscope calibration",
-  "version": "1.5.1",
-  "description": "Calculate X/Y piezo coefficients or check independent scans. Optional Au(111) and Z methods.",
+  "version": "1.5.6",
+  "description": "New X/Y piezo constants from lattice images of a known crystal (as in Nanonis: the row closest to the scan X axis, 0° scan for X, 90° scan for Y) or from Au(111) herringbones, the Z constant from monatomic steps, and a check of the calibration on new scans.",
   "category": "Lattice",
   "mode": "analysis",
   "status": "experimental",
@@ -19,47 +19,56 @@
   "parameters": {
     "calibration_mode": {
       "type": "choice",
-      "label": "Mode",
+      "label": "Task",
+      "group": "Task",
       "default": "Calculate calibration",
       "choices": [
         "Calculate calibration",
         "Check calibration"
       ],
-      "group": "Workflow"
+      "description": "Calculate: new X/Y (and Z) constants from scans of a known crystal. Check: measure new scans taken with the new calibration and compare them with the crystal."
     },
-    "scan_scope": {
+    "check_tolerance_percent": {
+      "type": "float",
+      "label": "Allowed difference (%)",
+      "default": 3.0,
+      "visible_when": {
+        "calibration_mode": "Check calibration"
+      },
+      "description": "A scan passes when its lattice a and b are within this percentage of the reference crystal."
+    },
+    "scans_used": {
       "type": "choice",
-      "label": "Input scans",
-      "default": "Current scan only",
+      "label": "Use",
+      "group": "Scans",
+      "default": "Several scans",
       "choices": [
-        "Current scan only",
-        "Multiple scans"
+        "Several scans",
+        "This scan only"
       ],
-      "group": "Input scans",
-      "description": "Use the active scan, or choose multiple indexed project scans."
+      "description": "X needs a scan at 0°, Y a scan at 90° (row closest to the scan X axis): use several scans."
     },
-    "multiple_scan_scope": {
+    "several_scans": {
       "type": "choice",
-      "label": "Multiple scans",
-      "default": "All scans in current project",
+      "label": "Which scans",
+      "default": "All scans in the project",
       "choices": [
-        "All scans in current project",
+        "All scans in the project",
         "Choose scans"
       ],
       "visible_when": {
-        "scan_scope": "Multiple scans"
+        "scans_used": "Several scans"
       }
     },
-    "selected_scan_paths": {
+    "selected_scans": {
       "type": "string",
       "label": "Scans",
       "default": "",
       "project_scan_picker": true,
       "visible_when": {
-        "scan_scope": "Multiple scans",
-        "multiple_scan_scope": "Choose scans"
-      },
-      "description": "Open the checklist and select the scans to analyze."
+        "scans_used": "Several scans",
+        "several_scans": "Choose scans"
+      }
     },
     "material": {
       "type": "choice",
@@ -68,185 +77,141 @@
       "choices": [
         "Custom",
         "KBr(001) — a = 6.65 Å, γ = 90°, diagonal 4.7 Å (Hinaut 2012)",
-        "NaCl(001) — Cl–Cl square cell",
-        "KCl(001) — Cl–Cl square cell",
-        "HOPG / graphene (hexagonal)",
-        "Au(111) (1×1)",
-        "Ag(111) (1×1)",
-        "Cu(111) (1×1)",
-        "Si(111)-(7×7)",
-        "h-BN (hexagonal)"
+        "NaCl(001) — a = 5.64 Å, γ = 90°, diagonal 3.99 Å (Wyckoff 1963)",
+        "KCl(001) — a = 6.29 Å, γ = 90°, diagonal 4.45 Å (Wyckoff 1963; Ladd 2016)",
+        "HOPG / graphene — a = 2.461 Å, γ = 120° (Baskin & Meyer 1955)",
+        "Au(111) (1×1) — a = 2.884 Å, γ = 120° (Wyckoff 1963; Barth 1990)",
+        "Ag(111) (1×1) — a = 2.889 Å, γ = 120° (Wyckoff 1963)",
+        "Cu(111) (1×1) — a = 2.556 Å, γ = 120° (Wyckoff 1963)",
+        "Si(111)-(7×7) — a = 26.88 Å, γ = 120° (Takayanagi 1985)",
+        "h-BN — a = 2.504 Å, γ = 120° (Pease 1952)"
       ],
-      "description": "KCl(001): same-ion primitive repeat 4.449 Å, full diagonal 6.292 Å (nominal room temperature).",
-      "group": "Reference and method"
-    },
-    "xy_method": {
-      "type": "choice",
-      "label": "X/Y calibration with",
-      "default": "Axis-oriented lattice (0/90 scans)",
-      "choices": [
-        "Axis-oriented lattice (0/90 scans)",
-        "Automatic (atomic lattice, else Au(111) herringbones)",
-        "Atomic lattice (FFT)",
-        "Au(111) herringbone reconstruction",
-        "Off (Z only)"
-      ],
-      "description": "Axis profiles for square lattices; full FFT fit for general lattices and drift; Au herringbones; or Z only.",
-      "visible_when": {
-        "calibration_mode": "Calculate calibration"
-      }
-    },
-    "previous_cx_nm_per_v": {
-      "type": "float",
-      "label": "Current / applied X (nm/V), 0 = header",
-      "default": 0,
-      "min": 0,
-      "description": "Used when the file has no piezo calibration (or with the override below). Leave 0 and 0 to get correction factors only."
-    },
-    "previous_cy_nm_per_v": {
-      "type": "float",
-      "label": "Current / applied Y (nm/V), 0 = header",
-      "default": 0,
-      "min": 0
-    },
-    "previous_run": {
-      "type": "file",
-      "label": "Earlier axis calibration JSON",
-      "default": "",
-      "visible_when": {
-        "calibration_mode": "Check calibration"
-      },
-      "description": "Choose an earlier calibration_result.json. The reference and original scans are checked."
-    },
-    "confirm_new_scans": {
-      "type": "bool",
-      "label": "Confirm independently acquired scans",
-      "default": false,
-      "visible_when": {
-        "calibration_mode": "Check calibration"
-      },
-      "description": "Confirm that the selected scans were acquired after applying the calibration."
-    },
-    "verification_tolerance_percent": {
-      "type": "float",
-      "label": "Check tolerance (%)",
-      "default": 3,
-      "min": 0.01,
-      "max": 50,
-      "visible_when": {
-        "calibration_mode": "Check calibration"
-      }
-    },
-    "z_calibration": {
-      "type": "choice",
-      "label": "Z calibration (monatomic steps)",
-      "default": "Automatic (when monatomic steps are found)",
-      "choices": [
-        "Automatic (when monatomic steps are found)",
-        "Off",
-        "Required (stop if no step is found)"
-      ],
-      "description": "Enable monatomic-step Z calibration when needed.",
-      "visible_when": {
-        "calibration_mode": "Calculate calibration"
-      }
-    },
-    "z_channel": {
-      "type": "channel",
-      "label": "Topography channel for Z",
-      "default": "Z",
-      "description": "The height channel (m) in which the steps are measured.",
-      "advanced": true,
-      "group": "Z / step reference"
+      "description": "Every preset has its lattice constants and source (paper) built in; Custom uses the values below.",
+      "group": "Crystal"
     },
     "a_angstrom": {
       "type": "float",
-      "label": "a (Å) — with Custom",
+      "label": "a (Å)",
       "default": 6.65,
-      "min": 0,
-      "max": 1000,
+      "min": 0.0,
+      "max": 1000.0,
       "description": "Lattice constant a. KBr: 6.65 Å (conventional cell); the 4.7 Å cell seen in the image is recognised automatically.",
-      "advanced": true,
-      "group": "Crystal constants (custom)",
       "visible_when": {
         "material": "Custom"
       }
     },
     "b_angstrom": {
       "type": "float",
-      "label": "b (Å) — with Custom, 0 = same as a",
-      "default": 0,
-      "min": 0,
-      "max": 1000,
-      "advanced": true,
+      "label": "b (Å), 0 = same as a",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 1000.0,
       "visible_when": {
         "material": "Custom"
       }
     },
     "gamma_deg": {
       "type": "float",
-      "label": "γ (°) — with Custom, 0 = unknown",
-      "default": 90,
-      "min": 0,
-      "max": 179,
+      "label": "γ (°), 0 = unknown",
+      "default": 90.0,
+      "min": 0.0,
+      "max": 179.0,
       "description": "Angle between a and b (90° square/rectangular, 120° hexagonal). Gives the two diagonals, which make X and Y separable even for a lattice at 45°.",
-      "advanced": true,
       "visible_when": {
         "material": "Custom"
       }
     },
     "diagonal_angstrom": {
       "type": "float",
-      "label": "Diagonal (Å) — with Custom, 0 = none",
+      "label": "Diagonal (Å), 0 = none",
       "default": 4.7,
-      "min": 0,
-      "max": 1500,
+      "min": 0.0,
+      "max": 1500.0,
       "description": "Full diagonal |a ± b| or half diagonal (KBr: 4.7 Å = distance between neighbouring ions of the same species). Checked against a, b, γ.",
-      "advanced": true,
       "visible_when": {
         "material": "Custom"
       }
     },
-    "auto_match_cell": {
-      "type": "bool",
-      "label": "Recognise conventional vs primitive cell",
-      "default": true,
-      "description": "If the detected lattice matches a/√2 or a·√2 (square), a·√3 or a/√3 (hexagonal) of the value entered — e.g. KBr a0 = 6.60 Å entered while the image shows the 4.67 Å surface cell — use that exact description and say so in the log.",
-      "advanced": true
+    "xy_vectors": {
+      "type": "choice",
+      "label": "X/Y measured on",
+      "group": "Method",
+      "default": "Rows closest to the scan X axis (as in Nanonis)",
+      "choices": [
+        "Rows closest to the scan X axis (as in Nanonis)",
+        "All lattice vectors (joint fit)"
+      ],
+      "visible_when": {
+        "calibration_mode": "Calculate calibration"
+      },
+      "description": "As by hand in Nanonis: the scan angle is read in each file; X is calibrated only from 0°/180° scans and Y only from 90°/270° scans, with the lattice row along the scan X axis (a, b or the diagonal, whichever is closest to X). Other angles are not used. Joint fit: every vector of every scan (v1.4)."
     },
-    "step_height_angstrom": {
+    "xy_method": {
+      "type": "choice",
+      "label": "X/Y from",
+      "default": "Automatic (atomic lattice, else Au(111) herringbones)",
+      "choices": [
+        "Automatic (atomic lattice, else Au(111) herringbones)",
+        "Atomic lattice (FFT)",
+        "Au(111) herringbone reconstruction",
+        "Off (Z only)"
+      ],
+      "description": "Atomic lattice: atomic-resolution images. Au(111) herringbones: the 22×√3 reconstruction (63.4 Å line pairs, Barth et al., PRB 42, 9307, 1990), visible at 50–300 nm without atomic resolution; if they are not found automatically, draw around them (rectangle, or a closed line with Shift+click). Automatic: the lattice, then the herringbones when the crystal is Au(111).",
+      "visible_when": {
+        "calibration_mode": "Calculate calibration"
+      }
+    },
+    "z_calibration": {
+      "type": "choice",
+      "label": "Z from monatomic steps",
+      "default": "Automatic (when monatomic steps are found)",
+      "choices": [
+        "Automatic (when monatomic steps are found)",
+        "Off",
+        "Required (stop if no step is found)"
+      ],
+      "description": "Looks for monatomic steps of the crystal (Au(111): 2.355 Å) on the topography channel of every open scan and fits the new Z constant. Lines drawn across steps on the active scan are used as the profiles instead of the automatic ones.",
+      "visible_when": {
+        "calibration_mode": "Calculate calibration"
+      }
+    },
+    "previous_cx_nm_per_v": {
       "type": "float",
-      "label": "Monatomic step height (Å) — 0 = from the crystal",
-      "default": 0,
-      "min": 0,
-      "max": 100,
-      "description": "Au(111) 2.355 Å (a/√3), Ag(111) 2.359, Cu(111) 2.087, HOPG 3.354, KBr(001) 3.325 (a/2), NaCl(001) 2.820, Si(111) 3.136. Needed with Custom.",
+      "label": "Previous X (nm/V), 0 = from file",
+      "default": 0.0,
+      "min": 0.0,
+      "description": "Used when the file has no piezo calibration (or with the override below). Leave 0 and 0 to get correction factors only.",
       "advanced": true,
-      "group": "Z and herringbone references"
+      "group": "Previous calibration"
     },
-    "herringbone_period_angstrom": {
+    "previous_cy_nm_per_v": {
       "type": "float",
-      "label": "Herringbone period (Å) — 0 = 63.4 Å (Barth 1990)",
-      "default": 0,
-      "min": 0,
-      "max": 500,
-      "description": "Distance between neighbouring pairs of corrugation lines of the Au(111) 22×√3 reconstruction: 22 × 2.884 Å = 63.4 Å (measured 63 Å).",
+      "label": "Previous Y (nm/V), 0 = from file",
+      "default": 0.0,
+      "min": 0.0,
       "advanced": true
     },
     "override_metadata": {
       "type": "bool",
-      "label": "Use these previous values instead of the files'",
+      "label": "Use these instead of the files",
       "default": false,
-      "advanced": true,
-      "group": "Acquisition and drift"
+      "advanced": true
     },
     "previous_cz_nm_per_v": {
       "type": "float",
-      "label": "Previous calibration Z (nm/V) — 0 = from file",
-      "default": 0,
-      "min": 0,
+      "label": "Previous Z (nm/V), 0 = from file",
+      "default": 0.0,
+      "min": 0.0,
       "description": "Used when the file has no Z piezo calibration (or with the override above). 0 → a correction factor only.",
       "advanced": true
+    },
+    "auto_match_cell": {
+      "type": "bool",
+      "label": "Recognise conventional / primitive cell",
+      "default": true,
+      "description": "If the detected lattice matches a/√2 or a·√2 (square), a·√3 or a/√3 (hexagonal) of the value entered — e.g. KBr a0 = 6.60 Å entered while the image shows the 4.67 Å surface cell — use that exact description and say so in the log.",
+      "advanced": true,
+      "group": "Lattice detection"
     },
     "traces": {
       "type": "choice",
@@ -258,9 +223,18 @@
       ],
       "advanced": true
     },
+    "max_deviation_percent": {
+      "type": "float",
+      "label": "Skip lattices off by more than (%)",
+      "default": 25.0,
+      "min": 1.0,
+      "max": 80.0,
+      "description": "A detected cell this far from the reference is another lattice, a superstructure or an FFT harmonic and is not used.",
+      "advanced": true
+    },
     "fit_axis_skew": {
       "type": "bool",
-      "label": "Also fit X/Y axis non-orthogonality",
+      "label": "Also fit X/Y non-orthogonality",
       "default": false,
       "description": "Adds a third parameter (angle between the piezo axes ≠ 90°). Needs vectors in ≥ 3 independent directions (e.g. scans at 0° and 90° with a rotated lattice).",
       "advanced": true
@@ -276,23 +250,24 @@
         "No drift correction"
       ],
       "description": "Header: the drift compensation written in each file (Nanonis Piezo Configuration › Drift X/Y, on/off) is taken into account. Fit: one drift velocity for the session is fitted with the calibration — needs up and down scans, 0°/90° scans or different speeds. Up/down pairs give an independent check.",
-      "advanced": true
+      "advanced": true,
+      "group": "Drift"
     },
-    "max_deviation_percent": {
+    "z_channel": {
+      "type": "channel",
+      "label": "Topography channel",
+      "default": "Z",
+      "description": "The height channel (m) in which the steps are measured.",
+      "advanced": true,
+      "group": "Z calibration"
+    },
+    "step_height_angstrom": {
       "type": "float",
-      "label": "Reject lattices off by more than (%)",
-      "default": 25,
-      "min": 1,
-      "max": 80,
-      "description": "A detected cell this far from the reference is another lattice, a superstructure or an FFT harmonic and is not used.",
-      "advanced": true
-    },
-    "bootstrap_repeats": {
-      "type": "integer",
-      "label": "Bootstrap repeats (≥ 3 scans)",
-      "default": 400,
-      "min": 0,
-      "max": 5000,
+      "label": "Step height (Å), 0 = from the crystal",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 100.0,
+      "description": "Au(111) 2.355 Å (a/√3), Ag(111) 2.359, Cu(111) 2.087, HOPG 3.354, KBr(001) 3.325 (a/2), NaCl(001) 2.820, Si(111) 3.136. Needed with Custom.",
       "advanced": true
     },
     "max_step_profiles": {
@@ -301,23 +276,41 @@
       "default": 12,
       "min": 1,
       "max": 60,
-      "advanced": true,
-      "group": "Z profiles"
+      "advanced": true
     },
     "step_profile_length_nm": {
       "type": "float",
-      "label": "Step profile length (nm) — 0 = automatic",
-      "default": 0,
-      "min": 0,
-      "max": 10000,
+      "label": "Profile length (nm), 0 = automatic",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 10000.0,
       "description": "Automatic: ≈ 40 pixels (≥ 8 nm), shortened so that a profile never crosses another step.",
       "advanced": true
     },
     "accept_multiple_steps": {
       "type": "bool",
-      "label": "Also use double / triple steps (n × step height)",
+      "label": "Also use double / triple steps",
       "default": false,
       "advanced": true
+    },
+    "herringbone_period_angstrom": {
+      "type": "float",
+      "label": "Period (Å), 0 = 63.4 Å (Barth 1990)",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 500.0,
+      "description": "Distance between neighbouring pairs of corrugation lines of the Au(111) 22×√3 reconstruction: 22 × 2.884 Å = 63.4 Å (measured 63 Å).",
+      "advanced": true,
+      "group": "Au(111) herringbones"
+    },
+    "bootstrap_repeats": {
+      "type": "integer",
+      "label": "Bootstrap repeats (≥ 3 scans)",
+      "default": 400,
+      "min": 0,
+      "max": 5000,
+      "advanced": true,
+      "group": "Statistics"
     },
     "scan_colormap": {
       "type": "choice",
@@ -340,7 +333,7 @@
         "gray_r"
       ],
       "advanced": true,
-      "group": "Figure appearance"
+      "group": "Figure"
     },
     "vector_a_color": {
       "type": "color",
@@ -388,23 +381,6 @@
       "type": "string",
       "label": "Figure title (optional)",
       "default": "",
-      "advanced": true
-    },
-    "scan_angle_tolerance_deg": {
-      "type": "float",
-      "label": "Scan angle tolerance (°)",
-      "default": 5,
-      "min": 0,
-      "max": 15,
-      "advanced": true,
-      "group": "Axis measurement"
-    },
-    "axis_alignment_deg": {
-      "type": "float",
-      "label": "Lattice direction tolerance (°)",
-      "default": 10,
-      "min": 0,
-      "max": 20,
       "advanced": true
     }
   },

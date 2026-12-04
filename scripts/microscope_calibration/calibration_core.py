@@ -37,6 +37,7 @@ import numpy as np
 BARTH_1990 = ('J. V. Barth, H. Brune, G. Ertl and R. J. Behm, “Scanning tunneling microscopy observations on the '
               'reconstructed Au(111) surface: Atomic structure, long-range superstructure, rotational domains, and '
               'surface defects,” Phys. Rev. B 42, 9307 (1990), doi:10.1103/PhysRevB.42.9307')
+WYCKOFF = 'R. W. G. Wyckoff, Crystal Structures, Vol. 1, 2nd ed. (Interscience, New York, 1963)'
 MATERIALS = {
     'Custom': None,
     'KBr(001) — a = 6.65 Å, γ = 90°, diagonal 4.7 Å (Hinaut 2012)': {
@@ -47,34 +48,55 @@ MATERIALS = {
                   'Triphenylene Derivatives on KBr(001) in Ultra High Vacuum,” Ph.D. thesis, Université '
                   'Toulouse III – Paul Sabatier (2012).',
         'step': 0.3325, 'step_note': 'monatomic step of rock salt (001) = a/2 = 3.325 Å (a = 6.65 Å, Hinaut 2012)'},
-    'NaCl(001) — Cl–Cl square cell': {'a': 0.3988, 'b': 0.3988, 'gamma': 90.0, 'diagonal': 0.5640,
-                                      'note': 'rock salt a0 = 5.640 Å',
-                                      'step': 0.2820, 'step_note': 'monatomic step = a0/2 = 2.820 Å'},
-    'KCl(001) — Cl–Cl square cell': {'a': 0.6292 / math.sqrt(2), 'b': 0.6292 / math.sqrt(2),
-                                     'gamma': 90.0, 'diagonal': 0.6292,
-                                     'note': 'Rock salt B1, nominal room-temperature a0 = 6.292 Å; same-ion (001) repeat a0/√2; unlike-ion spacing a0/2.',
-                                     'source': 'MaTeck KCl datasheet: https://www.mateck.com/material/compounds/potassium-chloride ; XRD corroboration: https://doi.org/10.3390/min12121561 ; background: https://doi.org/10.1093/acprof:oso/9780198729945.005.0014 and https://doi.org/10.3390/separations12050131',
-                                     'step': 0.3146, 'step_note': 'monatomic step = a0/2 = 3.146 Å'},
-    'HOPG / graphene (hexagonal)': {'a': 0.2461, 'b': 0.2461, 'gamma': 120.0, 'diagonal': None,
-                                    'note': 'in-plane a = 2.461 Å',
-                                    'step': 0.3354, 'step_note': 'single graphene-layer step = c/2 = 3.354 Å'},
-    'Au(111) (1×1)': {'a': 0.2884, 'b': 0.2884, 'gamma': 120.0, 'diagonal': None, 'note': 'a_fcc/√2, a = 4.078 Å',
-                      'step': 0.23545,
-                      'step_note': 'monatomic step = a_fcc/√3 = 2.355 Å (a_fcc = 4.078 Å); Barth et al. (1990) '
-                                   'observe monatomic steps of ≈ 2.4 Å',
-                      'herringbone': 22 * 0.2884,
-                      'herringbone_note': '22×√3 reconstruction: pairs of corrugation lines every 22 × 2.884 Å = '
-                                          '63.4 Å along [1-10] (measured 63 Å), bent by 120° in the herringbone '
-                                          '(zigzag) pattern (≈ 250 Å between bends)',
-                      'herringbone_source': BARTH_1990, 'step_source': BARTH_1990},
-    'Ag(111) (1×1)': {'a': 0.2889, 'b': 0.2889, 'gamma': 120.0, 'diagonal': None, 'note': 'a_fcc/√2, a = 4.086 Å',
-                      'step': 0.2359, 'step_note': 'monatomic step = a_fcc/√3 = 2.359 Å'},
-    'Cu(111) (1×1)': {'a': 0.2556, 'b': 0.2556, 'gamma': 120.0, 'diagonal': None, 'note': 'a_fcc/√2, a = 3.615 Å',
-                      'step': 0.2087, 'step_note': 'monatomic step = a_fcc/√3 = 2.087 Å'},
-    'Si(111)-(7×7)': {'a': 2.688, 'b': 2.688, 'gamma': 120.0, 'diagonal': None, 'note': '7 × 3.840 Å',
-                      'step': 0.3136, 'step_note': 'bilayer step = a/√3 = 3.136 Å (a = 5.431 Å)'},
-    'h-BN (hexagonal)': {'a': 0.2504, 'b': 0.2504, 'gamma': 120.0, 'diagonal': None, 'note': 'a = 2.504 Å',
-                         'step': 0.333, 'step_note': 'single-layer step = c/2 = 3.33 Å'},
+    'NaCl(001) — a = 5.64 Å, γ = 90°, diagonal 3.99 Å (Wyckoff 1963)': {
+        'a': 0.5640, 'b': 0.5640, 'gamma': 90.0, 'diagonal': 0.3988,
+        'note': 'conventional rock-salt cell a0 = 5.640 Å; 3.99 Å = half diagonal = Cl–Cl (or Na–Na) distance, the '
+                'square cell seen in AFM/STM images, rotated by 45°',
+        'source': 'R. W. G. Wyckoff, Crystal Structures, Vol. 1, 2nd ed. (Interscience, New York, 1963); rock-salt structure: W. H. Bragg and W. L. Bragg, Proc. R. Soc. Lond. A 88, 428 (1913).',
+        'step': 0.2820, 'step_note': 'monatomic step of rock salt (001) = a0/2 = 2.820 Å'},
+    'KCl(001) — a = 6.29 Å, γ = 90°, diagonal 4.45 Å (Wyckoff 1963; Ladd 2016)': {
+        'a': 0.6293, 'b': 0.6293, 'gamma': 90.0, 'diagonal': 0.4450,
+        'note': 'face-centred cubic B1 (rock-salt, NaCl-type) lattice, a0 = 6.293 Å (reported 6.29–6.39 Å); 4.45 Å = '
+                'half diagonal = Cl–Cl (or K–K) distance, the square cell seen in AFM/STM images, rotated by 45°',
+        'source': 'R. W. G. Wyckoff, Crystal Structures, Vol. 1, 2nd ed. (Interscience, New York, 1963); M. Ladd, X-ray crystallographic structure analyses (2016), '
+                  'https://consensus.app/papers/ladd-xray-crystallographic-structure-analyses-of/'
+                  'w:dc6a2704-4855-42bd-a967-99976cf9faff/; Y. Ma and Huang, Surface properties of NaCl and KCl '
+                  '(2025), https://consensus.app/papers/ma-huang-surface-properties-of-nacl-and-kcl-in-a/'
+                  'w:2c99f5bf-c6eb-4be0-be5b-70b1b635787c/',
+        'step': 0.31465, 'step_note': 'monatomic step of rock salt (001) = a0/2 = 3.147 Å'},
+    'HOPG / graphene — a = 2.461 Å, γ = 120° (Baskin & Meyer 1955)': {
+        'a': 0.2461, 'b': 0.2461, 'gamma': 120.0, 'diagonal': None, 'note': 'in-plane a = 2.461 Å, c = 6.708 Å',
+        'source': 'Y. Baskin and L. Meyer, “Lattice constants of graphite at low temperatures,” Phys. Rev. 100, '
+                  '544 (1955), doi:10.1103/PhysRev.100.544',
+        'step': 0.3354, 'step_note': 'single graphene-layer step = c/2 = 3.354 Å'},
+    'Au(111) (1×1) — a = 2.884 Å, γ = 120° (Wyckoff 1963; Barth 1990)': {
+        'a': 0.2884, 'b': 0.2884, 'gamma': 120.0, 'diagonal': None, 'note': 'a_fcc/√2, a_fcc = 4.078 Å',
+        'source': WYCKOFF + '; ' + BARTH_1990,
+        'step': 0.23545,
+        'step_note': 'monatomic step = a_fcc/√3 = 2.355 Å (a_fcc = 4.078 Å); Barth et al. (1990) '
+                     'observe monatomic steps of ≈ 2.4 Å',
+        'herringbone': 22 * 0.2884,
+        'herringbone_note': '22×√3 reconstruction: pairs of corrugation lines every 22 × 2.884 Å = '
+                            '63.4 Å along [1-10] (measured 63 Å), bent by 120° in the herringbone '
+                            '(zigzag) pattern (≈ 250 Å between bends)',
+        'herringbone_source': BARTH_1990, 'step_source': BARTH_1990},
+    'Ag(111) (1×1) — a = 2.889 Å, γ = 120° (Wyckoff 1963)': {
+        'a': 0.2889, 'b': 0.2889, 'gamma': 120.0, 'diagonal': None, 'note': 'a_fcc/√2, a_fcc = 4.086 Å',
+        'source': WYCKOFF, 'step': 0.2359, 'step_note': 'monatomic step = a_fcc/√3 = 2.359 Å'},
+    'Cu(111) (1×1) — a = 2.556 Å, γ = 120° (Wyckoff 1963)': {
+        'a': 0.2556, 'b': 0.2556, 'gamma': 120.0, 'diagonal': None, 'note': 'a_fcc/√2, a_fcc = 3.615 Å',
+        'source': WYCKOFF, 'step': 0.2087, 'step_note': 'monatomic step = a_fcc/√3 = 2.087 Å'},
+    'Si(111)-(7×7) — a = 26.88 Å, γ = 120° (Takayanagi 1985)': {
+        'a': 2.688, 'b': 2.688, 'gamma': 120.0, 'diagonal': None, 'note': '7 × 3.840 Å (a_Si = 5.431 Å)',
+        'source': 'K. Takayanagi, Y. Tanishiro, S. Takahashi and M. Takahashi, “Structure analysis of '
+                  'Si(111)-7×7 reconstructed surface by transmission electron diffraction,” Surf. Sci. 164, 367 '
+                  '(1985); a_Si: ' + WYCKOFF,
+        'step': 0.3136, 'step_note': 'bilayer step = a/√3 = 3.136 Å (a = 5.431 Å)'},
+    'h-BN — a = 2.504 Å, γ = 120° (Pease 1952)': {
+        'a': 0.2504, 'b': 0.2504, 'gamma': 120.0, 'diagonal': None, 'note': 'a = 2.504 Å, c = 6.66 Å',
+        'source': 'R. S. Pease, “An X-ray study of boron nitride,” Acta Cryst. 5, 356 (1952), '
+                  'doi:10.1107/S0365110X52001064',
+        'step': 0.333, 'step_note': 'single-layer step = c/2 = 3.33 Å'},
 }
 
 
@@ -196,8 +218,6 @@ def reference_from_parameters(p: dict) -> Reference:
     notes = []
     if preset:
         a, b, gamma, diag = preset['a'], preset['b'], preset['gamma'] or 0, preset['diagonal'] or 0
-        if material.startswith('KCl') and preset.get('note'):
-            notes.append(preset['note'])
         if preset.get('source'):
             notes.append('Source: ' + preset['source'])
     else:
@@ -490,6 +510,46 @@ def pair_drift(up: ScanLattice, down: ScanLattice, calibration=(1.0, 1.0)):
             float(np.linalg.norm(residual) / max(scale, 1e-12)), 'up': up.name, 'down': down.name}
 
 
+# --------------------------------------------------------------------------- v1.5: vectors used
+# 'axis': like a manual calibration in Nanonis — on every scan, only the lattice row that is the
+# closest to the scan's X (fast) axis is measured. A 0° scan then gives the piezo X constant, a 90° scan
+# the piezo Y constant. 'all': every a, b and diagonal of every scan (joint fit of v1.4).
+VECTOR_MODE = 'all'
+
+
+def orient_basis(basis):
+    """Columns (a, b) with a = the lattice vector closest to the image X axis, pointing to +X, and b the
+    other vector, pointing up (+Y). Same lattice, only the choice of ±a, ±b and their order changes."""
+    m = np.asarray(basis, float)
+    best = None
+    for i in (0, 1):
+        for sign in (1, -1):
+            v = sign * m[:, i]
+            angle = abs(math.degrees(math.atan2(v[1], v[0])))
+            if best is None or angle < best[0] - 1e-9:
+                best = (angle, i, v)
+    _angle, i, a = best
+    b = m[:, 1 - i]
+    if b[1] < 0 or (abs(b[1]) < 1e-12 and b[0] < 0):
+        b = -b
+    return np.column_stack([a, b])
+
+
+AXIS_TOLERANCE_DEG = 5.0
+
+
+def axis_label(scan, tolerance=None) -> str:
+    """Piezo axis measured along the scan X axis, from the scan angle written in the file:
+    'X' for 0°/180°, 'Y' for 90°/270°, '' for any other angle (not used by the axis method)."""
+    tol = AXIS_TOLERANCE_DEG if tolerance is None else tolerance
+    a = float(scan.angle_deg) % 180
+    if min(a, 180 - a) <= tol:
+        return 'X'
+    if abs(a - 90) <= tol:
+        return 'Y'
+    return ''
+
+
 # --------------------------------------------------------------------------- measured data
 @dataclass
 class ScanLattice:
@@ -573,6 +633,23 @@ def _assign(scan: ScanLattice, ref: Reference, guess=(1.0, 1.0)):
     return out
 
 
+def axis_row(scan, assigned):
+    """(label, (vector, theory)) of the lattice row closest to the scan's X axis (image frame): a, b or a
+    diagonal. On a square lattice seen at 45° (KCl, KBr, NaCl) this is the diagonal, i.e. the same-species
+    rows along X — exactly what one measures by hand along the scan X axis."""
+    r = rotation(scan.angle_deg)
+
+    def off_x(item):
+        img = r.T @ item[1][0]
+        return abs(math.degrees(math.atan2(abs(img[1]), abs(img[0]))))
+    return min(assigned.items(), key=off_x)
+
+
+def row_off_x_deg(scan, vec_piezo) -> float:
+    img = rotation(scan.angle_deg).T @ np.asarray(vec_piezo, float)
+    return abs(math.degrees(math.atan2(abs(img[1]), abs(img[0]))))
+
+
 def build_equations(scans, ref: Reference, guess=(1.0, 1.0), fallback=(None, None)):
     """One equation per measured vector. ``guess`` = (kx, ky) only to choose labels."""
     equations = []
@@ -585,7 +662,10 @@ def build_equations(scans, ref: Reference, guess=(1.0, 1.0), fallback=(None, Non
         # FFT resolution: one frequency bin is 1/(image extent); the half-bin error on a
         # vector of length L observed over an image of size W is ≈ L²/(2W).
         w = min(s.size_nm)
-        for label, (vec, theory) in _assign(s, ref, guess).items():
+        assigned = _assign(s, ref, guess)
+        if VECTOR_MODE == 'axis':
+            assigned = dict([axis_row(s, assigned)])
+        for label, (vec, theory) in assigned.items():
             L = float(np.linalg.norm(vec))
             sigma = max(L * L / (2 * max(w, 1e-9)), 1e-4 * L)
             g = s.time_gradient
@@ -612,6 +692,7 @@ class Fit:
     drift: np.ndarray = field(default_factory=lambda: np.zeros(2))       # fitted residual drift (nm/s, piezo)
     drift_cov: np.ndarray = field(default_factory=lambda: np.zeros((2, 2)))
     drift_mode: str = 'none'
+    missing_axis: str = ''    # v1.5: 'X' or 'Y' when no scan measured that axis (previous value kept)
 
     def matrix(self):
         """C (m/V): true displacement = C · volts; C = [[cx, cy·sinδ], [0, cy·cosδ]]."""
@@ -699,6 +780,92 @@ def solve(equations, fit_skew=False, scans=None) -> Fit:
     return Fit(cx, cy, skew, cov, chi2_red, len(y), n_scans, cond, np.array([[X, Z], [Z, Y]]))
 
 
+def solve_partial(equations, scans, fallback=(None, None)) -> Fit:
+    """Only one piezo axis is measured (e.g. only 0° scans with the X-axis method): fit that axis, keep the
+    previous constant of the other one (reported as not measured)."""
+    vx = np.array([e.volts[0] for e in equations])
+    vy = np.array([e.volts[1] for e in equations])
+    seen = 'X' if np.sum(vx ** 2) >= np.sum(vy ** 2) else 'Y'
+    cx0 = float(np.median([s.cx_old or fallback[0] for s in scans]))
+    cy0 = float(np.median([s.cy_old or fallback[1] for s in scans]))
+    L2 = np.array([(e.theory_nm * 1e-9) ** 2 for e in equations])
+    w = np.array([1.0 / max(e.sigma_nm, 1e-12) for e in equations])
+    if seen == 'X':
+        rhs, coef = L2 - vy ** 2 * cy0 ** 2, vx ** 2
+    else:
+        rhs, coef = L2 - vx ** 2 * cx0 ** 2, vy ** 2
+    q = float(np.sum(w * w * coef * rhs) / np.sum(w * w * coef * coef))
+    if q <= 0:
+        raise ValueError('The fit gave a non-physical calibration. Check the reference lattice.')
+    c = math.sqrt(q)
+    res = w * (coef * q - rhs)
+    dof = max(1, len(equations) - 1)
+    var_q = float(np.sum(res ** 2) / dof / np.sum(w * w * coef * coef)) if len(equations) > 1 else \
+        float(1 / np.sum(w * w * coef * coef))
+    sig = math.sqrt(max(var_q, 0)) / (2 * c)
+    cx, cy = (c, cy0) if seen == 'X' else (cx0, c)
+    cov = np.diag([sig ** 2, 0.0]) if seen == 'X' else np.diag([0.0, sig ** 2])
+    f = Fit(cx, cy, 0.0, cov, float(res @ res / dof), len(equations), len({e.scan for e in equations}), 1.0,
+            np.diag([cx * cx, cy * cy]))
+    f.missing_axis = 'Y' if seen == 'X' else 'X'
+    return f
+
+
+def solve_axes(equations, scans, fallback=(None, None)) -> Fit:
+    """Axis method: X from the 0°/180° scans only, Y from the 90°/270° scans only.
+
+    Each scan gives one row along its X axis: |L|² = Vx²·cx² + Vy²·cy². On a 0° scan the row is (nearly) along
+    piezo X: it is solved for cx with cy at its current value; on a 90° scan for cy with cx at its current
+    value. The two are iterated (a few steps; exact when the rows are exactly along the axes). An axis with no
+    scan keeps its previous constant (``missing_axis``)."""
+    groups = {'X': [], 'Y': []}
+    for e in equations:
+        lab = axis_label(scans[e.scan])
+        if lab:
+            groups[lab].append(e)
+    if not groups['X'] and not groups['Y']:
+        raise ValueError('No scan at 0°/90°/180°/270° (scan angle in the file): the axis method needs scans whose '
+                         'X axis runs along piezo X (0°) or piezo Y (90°).')
+    cx = float(np.median([s.cx_old or fallback[0] for s in scans]))
+    cy = float(np.median([s.cy_old or fallback[1] for s in scans]))
+
+    def one_axis(eqs, other, along):
+        vx = np.array([e.volts[0] for e in eqs])
+        vy = np.array([e.volts[1] for e in eqs])
+        L2 = np.array([(e.theory_nm * 1e-9) ** 2 for e in eqs])
+        w = np.array([1.0 / max(e.sigma_nm / max(np.linalg.norm(e.vector_nm), 1e-12), 1e-9) for e in eqs])
+        coef, rest = (vx ** 2, vy ** 2) if along == 'X' else (vy ** 2, vx ** 2)
+        rhs = L2 - rest * other ** 2
+        q = float(np.sum(w * w * coef * rhs) / np.sum(w * w * coef * coef))
+        if q <= 0:
+            raise ValueError('The fit gave a non-physical calibration. Check the reference crystal.')
+        c = math.sqrt(q)
+        # per-scan values → scatter (standard error of the mean when there are several scans)
+        per = np.sqrt(np.clip(rhs / coef, 0, None))
+        if len(eqs) > 1:
+            sig = float(np.std(per, ddof=1) / math.sqrt(len(eqs)))
+        else:
+            rel = eqs[0].sigma_nm / max(np.linalg.norm(eqs[0].vector_nm), 1e-12)
+            sig = c * rel
+        return c, sig, per
+    sx = sy = 0.0
+    per = {}
+    for _ in range(50):
+        old = (cx, cy)
+        if groups['X']:
+            cx, sx, per['X'] = one_axis(groups['X'], cy, 'X')
+        if groups['Y']:
+            cy, sy, per['Y'] = one_axis(groups['Y'], cx, 'Y')
+        if abs(cx / old[0] - 1) < 1e-12 and abs(cy / old[1] - 1) < 1e-12:
+            break
+    used = groups['X'] + groups['Y']
+    f = Fit(cx, cy, 0.0, np.diag([sx ** 2, sy ** 2]), 0.0, len(used), len({e.scan for e in used}), 1.0,
+            np.diag([cx * cx, cy * cy]))
+    f.missing_axis = '' if groups['X'] and groups['Y'] else ('Y' if groups['X'] else 'X')
+    f.per_axis = {k: [float(v) for v in vals] for k, vals in per.items()}
+    return f
+
+
 class DriftNotSeparable(ValueError):
     pass
 
@@ -760,7 +927,7 @@ def refine(equations, start: Fit, fit_skew=False, fit_drift=False) -> Fit:
 
 
 def calibrate(scans, ref: Reference, fit_skew=False, fallback=(None, None), iterations=3,
-              fit_drift=False, extra_drift=None) -> tuple[Fit, list]:
+              fit_drift=False, extra_drift=None, allow_partial=False) -> tuple[Fit, list]:
     """Fit, re-assign a/b with the fitted correction, fit again (a ≠ b references).
 
     ``extra_drift`` (nm/s, piezo) is added to every scan's known drift (used to apply a
@@ -774,9 +941,19 @@ def calibrate(scans, ref: Reference, fit_skew=False, fallback=(None, None), iter
     for _ in range(max(1, iterations)):
         equations = build_equations(scans, ref, guess, fallback)
         drift_ok = use_drift and all(s.time_gradient is not None for s in scans)
+        if VECTOR_MODE == 'axis':
+            if fit_drift:
+                raise DriftNotSeparable('the axis method does not fit a drift')
+            fit = solve_axes(equations, scans, fallback)
+            if fit.missing_axis and not allow_partial:
+                raise ValueError(f'piezo {fit.missing_axis} not measured by these scans')
+            used = {e.scan for e in equations if axis_label(scans[e.scan])}
+            return fit, [e for e in equations if e.scan in used]
         try:
             fit = solve(equations, fit_skew)
         except ValueError:
+            if allow_partial and VECTOR_MODE == 'axis' and not fit_drift:
+                return solve_partial(equations, scans, fallback), equations
             if not drift_ok:
                 raise
             # strongly drifted data: start the non-linear fit from the previous calibration

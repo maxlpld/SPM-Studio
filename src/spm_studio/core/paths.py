@@ -914,7 +914,8 @@ def upgrade_factory_calibration_v0021(force=False):
 CALIBRATION_KNOWN_BLOBS = {
     "README.md": [
         "8ab18130d1dcd6eada71a08bb692da9acb56344c",
-        "8123a9f63d7f0d0fde93d6b645f0c7f29553abee"
+        "8123a9f63d7f0d0fde93d6b645f0c7f29553abee",
+        "8b741040b418aa53c01506536b2a2bf706141123"
     ],
     "calibration_core.py": [
         "70d652451ed1deea06d6a38c29e96413c8a5c0b6",
@@ -928,7 +929,8 @@ CALIBRATION_KNOWN_BLOBS = {
     ],
     "module.json": [
         "8c5f9cc4238872e124f06f7f9852f3465991d2e5",
-        "d03d95a265c255259d33c6f8d253caca8e8a4651"
+        "d03d95a265c255259d33c6f8d253caca8e8a4651",
+        "5d47bcee39c0ea803dbce7aeaf937e402d2e17c3"
     ],
     "module.py": [
         "a571f901b2cf59451bc0bb6aa83ea2d3a0ee7ffa",
@@ -945,7 +947,8 @@ CALIBRATION_KNOWN_BLOBS = {
         "fe0042645c459799166d99d4b7e4d5c817a55f30"
     ],
     "axis_calibration.py": [
-        "745e69ed90a0c05abe988fbf477d83a067460a51"
+        "745e69ed90a0c05abe988fbf477d83a067460a51",
+        "ce1f4106335c6ecf90fc150ba80c342e67cd9814"
     ],
     "test_axis_calibration.py": [
         "b8471b5f4ccd1bd02a056a9de3a6b34546679fea"
@@ -965,7 +968,7 @@ def upgrade_factory_calibration_v0026(force=False):
         if installed==version and all((target/p.name).is_file() and (target/p.name).read_bytes()==p.read_bytes()
                                       for p in source.iterdir() if p.is_file()):
             return []
-        if not force and installed not in ('1.4.0','1.5.0',version):
+        if not force and installed not in ('1.4.0','1.5.0','1.5.1',version):
             return ['Microscope calibration: custom/other version retained; import the new ZIP explicitly.']
         def blob(data):
             return hashlib.sha1(f'blob {len(data)}\0'.encode('ascii')+data).hexdigest()

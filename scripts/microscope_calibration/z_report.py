@@ -58,7 +58,7 @@ def _all_rois(ctx):
 
 
 def _scan_entries(ctx):
-    from axis_calibration import selected_paths
+    from scan_selection import selected_paths
     return selected_paths(ctx)
 
 
@@ -99,7 +99,10 @@ def collect_steps(ctx, z_channel, h0, log):
     zscans, skipped = [], []
     for n, path in enumerate(entries):
         ctx.progress(5 + 55 * n / max(1, len(entries)), f'Steps of {path.name}')
-        current = path.resolve() == Path(ctx.scan_path).resolve()
+        try:
+            current = Path(path).resolve() == Path(ctx.scan_path).resolve()
+        except OSError:
+            current = str(path) == str(ctx.scan_path)
         try:
             arrays = {}
             if current:

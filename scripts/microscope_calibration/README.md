@@ -12,6 +12,77 @@ Three calibrations in one tool (1.4):
 - **Z from monatomic steps** (section 2c) — run automatically on the topography channel when the
   scans show steps of the reference crystal.
 
+## What is new in 1.5.6
+
+- Shorter panel titles (long file names are shortened in the middle) so they always fit above the scan.
+- The bar showing the row used is now as long as possible inside the scan (a whole number of rows, stated in
+  the legend, e.g. “bar 12 × diagonal”). The value itself comes from the FFT of the whole scan, i.e. from
+  every atom of the image, not from the length of the bar.
+
+## What is new in 1.5.5
+
+- The figure of all scans is drawn by the app's own multi-panel Export layout (the renderer of *Export…*):
+  same colour bar (channel name inside, lowest / highest value at the ends), same scale bar and same frame as
+  every scan export. `calibration_scans_panels.svg/pdf` is that layout as vectors; `calibration_scans.*` adds
+  the final calibration underneath. When the Export renderer is unavailable, the Matplotlib fallback now
+  follows the same conventions.
+
+## What is new in 1.5.4
+
+- Every panel of `calibration_scans` is now the **usual scan export** (Export-panel renderer: colorbar, scale
+  bar, fonts and colours of the app), with the 1.4 conventions: lattice arrows before (pale, dashed) → after
+  (full colour), the lattice legend **a, b, γ old → new** and the calibration legend old → new (pale → full
+  calibration colour, with the row along X: measured → theory). Each scan is also saved on its own in the
+  folder `calibration_scans/`.
+
+## What is new in 1.5.3
+
+- **One figure with every scan used** (`calibration_scans.svg/png/pdf`): 1 scan → 1 panel, 2 → side by side,
+  3–4 → 2 × 2, more → 3 columns. Panels in the order 0° up, 0° down, 90° up, 90° down. Each panel: the scan as
+  recorded, a title (file · scan angle · up/down · trace), the arrows a and b, the row along the scan X axis
+  used (bar) and the value that this scan alone gives (e.g. “X 12 → 13.31 nm/V”, measured and theoretical row
+  length). Under the panels: the final X and Y calibration (± standard error when several scans, number of
+  scans per axis). It replaces the single-scan figure and its lattice box.
+
+## What is new in 1.5.2
+
+- **X only from the 0° scans, Y only from the 90° scans** (axis method, default). The scan angle is read in
+  every file first: 0°/180° scans calibrate piezo X, 90°/270° scans piezo Y, any other angle is not used.
+  On each scan the row measured is the one **along the scan X axis**: a, b or the diagonal, whichever is
+  closest to X. On KCl, KBr or NaCl seen at 45° this is the diagonal (same-species rows, e.g. 6.293 Å on
+  KCl), as one measures by hand in Nanonis. 1.5.1 used only a or b and solved both axes together: with a cell
+  at 45° that mixed X and Y and gave wrong values.
+- **The scan is never resized or distorted** in the figure: it is shown as recorded, with the lattice arrows
+  measured on it; the legend gives the lengths before → after.
+- The run log gives, for every scan: its angle, the axis it calibrates, the row used, its measured and
+  theoretical length and the resulting constant.
+- The axis method does not fit a drift (like a measurement by hand); the joint fit keeps the 1.4 drift model.
+
+## What is new in 1.5.1
+
+Built on 1.4.0: every figure, arrow, legend and statistic of 1.4.0 is unchanged; only these points are new.
+
+- **X/Y measured as in Nanonis (default).** On every scan the lattice row **closest to the scan X axis**
+  is measured (arrow **a**, drawn pointing right; **b** points up). On a **0° scan** that row runs
+  along piezo **X**, on a **90° scan** along piezo **Y**: use one scan of each to get both constants.
+  With 0° scans only, X is calibrated and Y keeps its previous value (the figure says “not measured
+  (kept)”), and the reverse with 90° scans only. *All lattice vectors (joint fit)* is the 1.4 method
+  (every a, b and diagonal of every scan).
+- **Scans used** (Tool settings › Scans): *This scan only*, or *Several scans* › *All scans in the
+  project* / *Choose scans* (“Choose scans…” opens a checklist of the project's scans).
+- **Check calibration** (Tool settings › Task): after entering the new constants in the microscope,
+  scan the crystal again at 0° and 90°, add the new scans to the project, choose them and run. Each scan
+  is measured with the calibration written in its file; it passes when a and b are within the allowed
+  difference of the crystal (default **3 %**). Output: table, CSV, JSON and a PASS / FAIL figure.
+- **Every reference crystal is prefilled** with its constants and its source, shown in the run log:
+  KBr (Hinaut 2012), NaCl and KCl rock-salt cells (Wyckoff 1963; KCl also Ladd 2016 and Ma & Huang 2025),
+  HOPG (Baskin & Meyer 1955), Au/Ag/Cu(111) (Wyckoff 1963; Au herringbones Barth 1990), Si(111)-7×7
+  (Takayanagi 1985), h-BN (Pease 1952). Labels of 1.4 still load.
+- **Legend corners:** lattice values bottom-left, calibration values top-left by default.
+- **Simpler settings:** the main options in four groups (Task, Scans, Crystal, Method); everything else
+  under *Advanced settings*, grouped (previous calibration, lattice detection, drift, Z calibration,
+  herringbones, statistics, figure).
+
 ## 1. What it does
 
 The tool calibrates the lateral (X and Y) piezo scanner from atomic-resolution images of a
@@ -472,14 +543,3 @@ generated SXM files recovers a known 8 % / −5 % distortion to better than 0.1 
   a0/√2 and says so in the log. When no scan can be used, the error now lists the detected
   cells, the reference and what to check.
 - **1.0.0:** first version.
-
-
-## v1.5.0 — axis profiles and independent check (experimental)
-
-Choose **Current scan only**, **All scans in current project**, or **Choose scans**. With the older host enter unique scan filenames separated by semicolons; the updated host supplies a project picker. For square equivalent-ion lattices use **Axis-oriented lattice (0/90 scans)**: 0/180° fast axis is physical X; 90/270° is Y. The candidate is a real direct translation a, b, a+b or a−b, chosen for near-horizontal and scanner-axis alignment, then checked/refined with parallel real-space profiles. A diagonal repeat is not the primitive spacing. KCl(001): nominal room-temperature bulk 6.292 Å; primitive same-ion spacing 4.449 Å; diagonal 6.292 Å; unlike-ion spacing 3.146 Å. References are in the preset and result JSON. The new method rejects ambiguous/off-axis profiles; it does not fit drift or skew. Use the retained FFT/full-lattice method for non-square references, large rotations or drift fitting. Single-axis output is provisional with the other coefficient held fixed. The plot is as acquired, not a numerically corrected scan. Z remains available independently; the new axis method does not pass its fit into the legacy Z correction.
-
-**Check calibration** measures independently acquired scans without rescaling. Select the previous axis calibration_result.json or explicitly confirm independence. Default tolerance ±3%; any valid failure gives FAIL, missing axes, rejected scans or unconfirmed independence give INCOMPLETE. A numeric pass is not proof of instrument settings. Check mode measures XY only. Profile spread is a repeatability estimate, not full uncertainty. New files and result identities are saved in JSON/CSV. See the module options. On SPM Studio 0.0.25, unzip and import module.json after backing up/removing the older installed module (the original importer accepts manifests, not ZIP files); the host patch adds ZIP import and grouped controls. Requires the installed lattice_measurements tool as before. No real-instrument validation yet.
-
-## v1.5.1 / SPM Studio v0.0.26
-
-The host application **v0.0.26 or newer is required for grouped/collapsible options, the graphical scan picker, and direct ZIP import**. Select **Current scan only** or **Multiple scans**, then **All scans in current project** or **Choose scans**. Click **Choose scans…**, tick the wanted files, and confirm. The advanced section starts collapsed. **Check calibration** changes the Run button and reveals tolerance (3% default) and previous-run selection. The former full-lattice FFT, Au herringbone and Z methods are still available. Previously installed, unchanged 1.4.0/1.5.0 factory files are upgraded together with a backup; edited modules are preserved. For a manually customized module, explicitly import the ZIP and approve the backup/update. For older SPM Studio, the manifest can be extracted and imported but its UI does not support these new controls; upgrade the host first. Calibration remains experimental until checked on actual SXM measurements.

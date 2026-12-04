@@ -31,9 +31,9 @@ def test_calibration_collapsed_and_picker(qapp, tmp_path):
     assert panel.widgets['scan_colormap'].isVisible()
     advanced.click()
     assert not panel.widgets['scan_colormap'].isVisible()
-    set_combo_key(panel.widgets['scan_scope'],'Multiple scans')
-    assert panel.widgets['multiple_scan_scope'].isVisible()
-    set_combo_key(panel.widgets['multiple_scan_scope'],'Choose scans')
+    set_combo_key(panel.widgets['scans_used'],'Several scans')
+    assert panel.widgets['several_scans'].isVisible()
+    set_combo_key(panel.widgets['several_scans'],'Choose scans')
     assert picker.isVisible()
     def choose():
         dlg=QApplication.activeModalWidget()
@@ -46,12 +46,12 @@ def test_calibration_collapsed_and_picker(qapp, tmp_path):
             dlg.reject()
     QTimer.singleShot(50,choose)
     picker.click()
-    assert json.loads(panel.values()['selected_scan_paths'])==[paths[1]]
+    assert json.loads(panel.values()['selected_scans'])==[paths[1]]
     set_combo_key(panel.widgets['calibration_mode'],'Check calibration')
     assert panel.run_button.text()=='Check calibration'
-    assert panel.widgets['verification_tolerance_percent'].isVisible()
+    assert panel.widgets['check_tolerance_percent'].isVisible()
     assert not panel.widgets['xy_method'].isVisible()
-    assert float(panel.values()['verification_tolerance_percent'])==3
+    assert float(panel.values()['check_tolerance_percent'])==3
     panel.close()
 
 def test_recap_destination_modes(qapp,tmp_path):

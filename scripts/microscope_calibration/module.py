@@ -24,7 +24,7 @@ if str(HERE) not in sys.path:
 
 import calibration_core as cc  # noqa: E402
 
-# v0.0.25 Windows compatibility: reconfigure before any module event containing Unicode.
+# Windows: the console encoding may not handle Å, γ, → … in log messages; never fail on them.
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, 'reconfigure'):
         try:
@@ -109,8 +109,16 @@ def _lattice_rectangle(ctx):
 
 
 def _scan_entries(ctx):
-    from axis_calibration import selected_paths
+    """Scans used, the active scan first when it is part of the selection (Tool settings › Scans)."""
+    from scan_selection import selected_paths
     return selected_paths(ctx)
+
+
+def _is_current(ctx, path):
+    try:
+        return Path(path).resolve() == Path(ctx.scan_path).resolve()
+    except OSError:
+        return str(path) == str(ctx.scan_path)
 
 
 def _traces(ctx, available):
@@ -137,7 +145,7 @@ def collect(ctx, ref, log):
     from spm_studio.core.io import read_scan
     for n, path in enumerate(entries):
         ctx.progress(5 + 55 * n / max(1, len(entries)), f'Lattice of {path.name}')
-        current = path.resolve() == Path(ctx.scan_path).resolve()
+        current = _is_current(ctx, path)
         try:
             if current:
                 metadata = ctx.metadata or {}
@@ -174,10 +182,6 @@ def collect(ctx, ref, log):
             cx, cy = 1.0, 1.0
         slow = str(geometry.scan_direction or '').strip().lower()
         angle = float(geometry.angle_deg or 0.0)
-        axis_mode=(str(ctx.parameters.get('xy_method','')).startswith('Axis-oriented') or ctx.parameters.get('calibration_mode')=='Check calibration')
-        if axis_mode and ctx.direction not in arrays and not str(ctx.parameters.get('traces','')).startswith('Forward and backward'):
-            skipped.append((path.name,f'no {ctx.direction} trace for {ctx.channel}'))
-            continue
         for trace in _traces(ctx, arrays):
             label = f'{path.stem} · {trace}'
             try:
@@ -208,12 +212,12 @@ def collect(ctx, ref, log):
             except Exception as exc:
                 skipped.append((label, f'no lattice found ({exc})'))
                 continue
-            basis = np.asarray(result['basis_local_nm'], float)
+            basis = cc.orient_basis(np.asarray(result['basis_local_nm'], float))
             a, b, gamma = cc.cell_parameters(basis)
             gradient = cc.time_gradient(trace, slow, (width_nm, height_nm), data.shape, acquisition['line_time'])
             scans.append(cc.ScanLattice(label, basis, angle, cx, cy, (width_nm, height_nm), data.shape,
                                         slow, trace, current and trace == ctx.direction,
-                                        {'path': str(path), 'relative': relative, 'actual_angle': geometry.angle_deg,
+                                        {'path': str(path), 'relative': relative,
                                          'line_time': acquisition['line_time'],
                                          'header_drift': acquisition['drift'],
                                          'drift_status': acquisition['drift_status'],
@@ -280,7 +284,7 @@ def _mix(color, other, t):
 
 
 def make_decorator(old_basis, new_basis, new_size_nm, rows_lattice, rows_calibration, colors, corners,
-                   outlines=None, outline_shape=None, outline_color='#7ee081'):
+                   outlines=None, outline_shape=None, outline_color='#7ee081', segment=None, segment_color='#7ee081'):
     """Painter callback: old (pale, dashed) and new (dark, solid) a/b arrows + two legends.
 
     ``outlines`` (v1.4): polygons [(col, row), …] in the pixels of the drawn image (shape
@@ -327,6 +331,19 @@ def make_decorator(old_basis, new_basis, new_size_nm, rows_lattice, rows_calibra
                     painter.setPen(pen)
                     painter.setBrush(Qt.BrushStyle.NoBrush)
                     painter.drawPolygon(pts)
+        if segment is not None:
+            # v1.5.4: the row along the scan X axis used for the calibration (bar with end ticks)
+            (ox, oy), (vx, vy) = segment
+            p0 = QPointF(anchor.x() + ox * sx, anchor.y() - oy * sy)
+            p1 = QPointF(p0.x() + vx * sx, p0.y() - vy * sy)
+            tick = max(4., rect.width() * .012)
+            ang = math.atan2(p1.y() - p0.y(), p1.x() - p0.x()) + math.pi / 2
+            tx, ty = tick * math.cos(ang), tick * math.sin(ang)
+            for pen in (QPen(QColor(0, 0, 0, 150), width * 2.6), QPen(QColor(segment_color), width * 1.3)):
+                painter.setPen(pen)
+                painter.drawLine(p0, p1)
+                for q in (p0, p1):
+                    painter.drawLine(QPointF(q.x() - tx, q.y() - ty), QPointF(q.x() + tx, q.y() + ty))
         # new (solid, full colour) first, old (pale, dashed) on top so both stay visible
         for i in range(2):
             arrow(np.asarray(new_basis)[:, i], colors['new'][i], False, width * 1.25)
@@ -380,7 +397,7 @@ def make_decorator(old_basis, new_basis, new_size_nm, rows_lattice, rows_calibra
 
 def matplotlib_overlay(base, data, size_nm, old_basis, new_basis, rows, cal_rows, colors, corners, formats,
                        figure_title='', colorbar_label='', colormap='', unit='', outlines=None,
-                       outline_color='#7ee081'):
+                       outline_color='#7ee081', segment=None, segment_color='#7ee081'):
     """Same content as the Export-panel overlay, drawn with Matplotlib (always available)."""
     import matplotlib
     matplotlib.use('Agg', force=False)
@@ -388,6 +405,13 @@ def matplotlib_overlay(base, data, size_nm, old_basis, new_basis, rows, cal_rows
     from matplotlib.offsetbox import AnchoredOffsetbox, HPacker, VPacker, TextArea
     from matplotlib import patheffects
     cmap = colormap if colormap and colormap in matplotlib.colormaps else 'gray'
+    try:      # the app's own palette (Gold, Gwyddion, custom …) when it is not a Matplotlib name
+        if colormap and colormap not in matplotlib.colormaps and colormap not in ('Current scan display', 'auto'):
+            from matplotlib.colors import ListedColormap
+            from spm_studio.core import display
+            cmap = ListedColormap(np.asarray(display.lut(colormap), float) / 255.)
+    except Exception:
+        pass
     data = np.asarray(data, float)
     shown_unit = unit or ''
     finite_abs = np.abs(data[np.isfinite(data)])
@@ -398,13 +422,16 @@ def matplotlib_overlay(base, data, size_nm, old_basis, new_basis, rows, cal_rows
     elif unit == 'Hz':
         shown_unit = 'Hz'
     w, h = size_nm
-    fig = Figure(figsize=(4.2, 4.2 * h / w + .7), dpi=200, layout='constrained')
-    ax = fig.add_subplot()
+    fig = Figure(figsize=(4.2, 4.2 * h / w * 1.06 + .75), dpi=200)
+    top = .955 if figure_title else .99
+    ax = fig.add_axes([.03, .16, .94, top - .16])
     finite = data[np.isfinite(data)]
     lo, hi = (np.percentile(finite, [1, 99]) if finite.size else (0, 1))
     im = ax.imshow(data, extent=[0, w, 0, h], origin='upper', cmap=cmap, vmin=lo, vmax=hi, interpolation='nearest')
     ax.set_xticks([])
     ax.set_yticks([])
+    for spine in ax.spines.values():          # like the Export panel: no black frame around the scan
+        spine.set_visible(False)
     cx, cy = w / 2, h / 2
     stroke = [patheffects.Stroke(linewidth=3, foreground='black', alpha=.6), patheffects.Normal()]
     ny_d, nx_d = data.shape
@@ -413,6 +440,11 @@ def matplotlib_overlay(base, data, size_nm, old_basis, new_basis, rows, cal_rows
         ys = [h - (r + .5) / ny_d * h for _c, r in poly] + [h - (poly[0][1] + .5) / ny_d * h]
         line, = ax.plot(xs, ys, color=outline_color, lw=1.2, ls='--')
         line.set_path_effects(stroke)
+    if segment is not None:
+        (ox, oy), (vx, vy) = segment
+        bar_line = ax.annotate('', (cx + ox + vx, cy + oy + vy), (cx + ox, cy + oy), arrowprops=dict(
+            arrowstyle='|-|', color=segment_color, lw=1.6, shrinkA=0, shrinkB=0, mutation_scale=3))
+        bar_line.arrow_patch.set_path_effects(stroke)
     for basis, palette, dashed, lw in ((new_basis, colors['new'], False, 2.0), (old_basis, colors['old'], True, 1.1)):
         for i in range(2):
             vx, vy = np.asarray(basis)[:, i]
@@ -440,17 +472,30 @@ def matplotlib_overlay(base, data, size_nm, old_basis, new_basis, rows, cal_rows
         ax.add_artist(anchored)
     box(rows, corners[0])
     box(cal_rows, corners[1])
+    # scale bar and colorbar drawn like the Export panel: thin bar with its length above it; colour bar below
+    # the scan with the channel name inside and the lowest / highest value at its ends
     bar = 10 ** math.floor(math.log10(w / 4))
     bar = next(m * bar for m in (5, 2, 1) if m * bar <= w / 3)
-    ax.plot([w * .95 - bar, w * .95], [h * .06, h * .06], color='white', lw=3, solid_capstyle='butt')
-    ax.text(w * .95 - bar / 2, h * .08, f'{bar:g} nm', color='white', ha='center', va='bottom', fontsize=7,
-            path_effects=[patheffects.withStroke(linewidth=2, foreground='black')])
-    cb = fig.colorbar(im, ax=ax, location='bottom', fraction=.05, pad=.02, aspect=30)
+    x1 = w * .95
+    ax.plot([x1 - bar, x1], [h * .06, h * .06], color='white', lw=1.3, solid_capstyle='butt')
+    ax.text(x1 - bar / 2, h * .075, f'{bar:g} nm', color='white', ha='center', va='bottom', fontsize=9)
+    from matplotlib.colors import Normalize
+    import matplotlib.cm as mcm
+    ax.apply_aspect()
+    pos = ax.get_position()
+    cax = fig.add_axes([pos.x0 + pos.width * .2, pos.y0 - .095, pos.width * .6, .06])
+    gradient = np.linspace(0, 1, 256)[None, :]
+    cax.imshow(gradient, aspect='auto', cmap=im.get_cmap(), extent=[0, 1, 0, 1])
+    cax.set_axis_off()
     label = colorbar_label or 'Signal'
-    cb.set_label(f'{label} ({shown_unit})' if shown_unit and shown_unit not in label else label, fontsize=7)
-    cb.ax.tick_params(labelsize=6)
+    text = f'{label} [{shown_unit}]' if shown_unit and shown_unit not in label else label
+    mid = np.asarray(im.get_cmap()(.5))[:3]
+    cax.text(.5, .5, text, ha='center', va='center', fontsize=10,
+             color='black' if float(mid @ [.299, .587, .114]) > .5 else 'white', transform=cax.transAxes)
+    fig.text(pos.x0 + pos.width * .19, pos.y0 - .065, f'{lo:.3g}', ha='right', va='center', fontsize=14)
+    fig.text(pos.x0 + pos.width * .81, pos.y0 - .065, f'{hi:.3g}', ha='left', va='center', fontsize=14)
     if figure_title:
-        fig.suptitle(figure_title, fontsize=9)
+        fig.suptitle(figure_title, fontsize=7, y=.995, va='top')
     written = []
     for fmt in formats:
         path = Path(f'{base}.{fmt}')
@@ -484,6 +529,15 @@ def publication_figure(ctx, scan, fit, ref, fallback, log):
             ('γ', f'{g0:.1f}°', f'{g1:.1f}°', '#d8d8d8', '#ffffff')]
     if n_cells > 1:
         rows.append(('arrows', '', f'{n_cells} × a,  {n_cells} × b', '#d8d8d8', '#f2f2f2'))
+    if cc.VECTOR_MODE == 'axis' and cc.axis_label(scan):
+        try:
+            g = (fit.cx / (scan.cx_old or fallback[0]), fit.cy / (scan.cy_old or fallback[1]))
+            lab, (_v, th) = cc.axis_row(scan, cc._assign(scan, ref, g))
+            name = {'a': 'a', 'b': 'b', 'd_short': 'diagonal', 'd_long': 'diagonal'}.get(lab, lab)
+            rows.append(('used', '', f'{name} along X ({th * 10:.3f} Å) → piezo {cc.axis_label(scan)}', '#d8d8d8',
+                         '#f2f2f2'))
+        except Exception:
+            pass
     relative = scan.extra.get('relative')
     cx_old = scan.cx_old or fallback[0]
     cy_old = scan.cy_old or fallback[1]
@@ -495,14 +549,18 @@ def publication_figure(ctx, scan, fit, ref, fallback, log):
                      ccal),
                     ('Y', f'{cy_old * 1e9:.4g}', f'{fit.cy * 1e9:.4g} nm/V', _mix(ccal, '#ffffff', .55),
                      ccal)]
+    cal_rows = _mark_missing(cal_rows, fit)
     v_total = np.asarray(scan.drift_known, float) + np.asarray(fit.drift, float)
     if np.any(v_total):
         cal_rows.append(('drift', '', _fmt_drift(v_total), _mix(ccal, '#ffffff', .55), '#f2f2f2'))
     corners = (str(p.get('lattice_legend_corner', 'bottom_left')), str(p.get('calibration_legend_corner', 'top_left')))
     if corners[0] == corners[1]:
         corners = (corners[0], 'top_right' if corners[0] != 'top_right' else 'top_left')
-    decorate = make_decorator(np.asarray(scan.basis_image_nm) * n_cells, new_basis * n_cells, new_size, rows, cal_rows,
-                              {'old': old, 'new': new}, corners)
+    # v1.5.2: the scan is shown exactly as recorded (never resized or distorted); the arrows are the lattice
+    # measured on it; the legend gives the lengths before → after the new calibration.
+    shown_size = tuple(scan.size_nm)
+    measured = np.asarray(scan.basis_image_nm) * n_cells
+    decorate = make_decorator(measured, measured, shown_size, rows, cal_rows, {'old': new, 'new': new}, corners)
     cfg = getattr(ctx, 'plot_config', None) or {'schema_version': 1}
     style = figures.scan_display_style(cfg, ctx.channel, colormap_override=p.get('scan_colormap', ''))
     title = figures.colorbar_title(cfg, ctx.channel, '')
@@ -511,7 +569,7 @@ def publication_figure(ctx, scan, fit, ref, fallback, log):
     base = ctx.output_dir / 'calibration_lattice_overlay'
     try:
         written = figures.export_scan_figure(base, scan_path=scan.extra.get('path') or ctx.scan_path,
-                                             data=data, size_nm=new_size, channel=ctx.channel, unit=ctx.unit,
+                                             data=data, size_nm=shown_size, channel=ctx.channel, unit=ctx.unit,
                                              plot_config=cfg, formats=formats, style=style, decorate=decorate,
                                              title=title, figure_title=str(p.get('figure_title', '') or ''))
         written = [Path(w) for w in written if w and Path(w).is_file()]
@@ -521,8 +579,8 @@ def publication_figure(ctx, scan, fit, ref, fallback, log):
         import traceback
         log('Export-panel renderer failed, the overlay is drawn with Matplotlib instead:\n'
             + traceback.format_exc(limit=6), 'warning')
-        written = matplotlib_overlay(base, data, new_size, np.asarray(scan.basis_image_nm) * n_cells,
-                                     new_basis * n_cells, rows, cal_rows, {'old': old, 'new': new}, corners, formats,
+        written = matplotlib_overlay(base, data, shown_size, measured, measured, rows, cal_rows,
+                                     {'old': new, 'new': new}, corners, formats,
                                      str(p.get('figure_title', '') or ''), title, p.get('scan_colormap', ''), ctx.unit)
     for path in written:
         ctx.result_file(path, 'Lattice before → after calibration · ' + path.suffix[1:].upper())
@@ -576,6 +634,9 @@ def prepare_drift(ctx, scans, log):
 
 def fit_with_drift(scans, ref, fit_skew, fb, wants_fit, log):
     """Calibration with the drift fitted when the scans can separate it, else header drift only."""
+    if cc.VECTOR_MODE == 'axis':
+        fit, eq = cc.calibrate(scans, ref, fit_skew, fb, allow_partial=True)
+        return fit, eq, 'not fitted (axis method: X from the 0° scans, Y from the 90° scans, as measured by hand)'
     if wants_fit:
         try:
             fit, eq = cc.calibrate(scans, ref, fit_skew, fb, fit_drift=True)
@@ -587,7 +648,7 @@ def fit_with_drift(scans, ref, fit_skew, fb, wants_fit, log):
             log(f'Drift could not be fitted ({exc}). It needs frames with different time gradients: up and down '
                 'scans of the same area, scans at 0° and 90°, or different scan speeds. Header drift only.',
                 'warning')
-    fit, eq = cc.calibrate(scans, ref, fit_skew, fb)
+    fit, eq = cc.calibrate(scans, ref, fit_skew, fb, allow_partial=True)
     note = 'header drift values (compensation) only' if fit.drift_mode == 'known' else 'not corrected'
     return fit, eq, note
 
@@ -624,8 +685,6 @@ def _xy_method(p):
     text = str(p.get('xy_method', XY_METHODS[0]) or XY_METHODS[0]).lower()
     if text.startswith('off'):
         return 'off'
-    if text.startswith('axis-oriented'):
-        return 'axis'
     if text.startswith('atomic'):
         return 'lattice'
     if 'herringbone' in text and not text.startswith('auto'):
@@ -715,7 +774,7 @@ def collect_herringbone(ctx, period_nm, log):
     from spm_studio.core.io import read_scan
     for n, path in enumerate(entries):
         ctx.progress(5 + 55 * n / max(1, len(entries)), f'Herringbones of {path.name}')
-        current = path.resolve() == Path(ctx.scan_path).resolve()
+        current = _is_current(ctx, path)
         try:
             if current:
                 metadata = ctx.metadata or {}
@@ -821,7 +880,14 @@ def _calibration_rows(scan, fit, fallback, ccal):
     v_total = np.asarray(scan.drift_known, float) + np.asarray(fit.drift, float)
     if np.any(v_total):
         rows.append(('drift', '', _fmt_drift(v_total), pale, '#f2f2f2'))
-    return rows
+    return _mark_missing(rows, fit)
+
+
+def _mark_missing(rows, fit):
+    """v1.5: an axis without a scan for it keeps its previous value — say so on the figure."""
+    if not getattr(fit, 'missing_axis', ''):
+        return rows
+    return [(r[0], r[1], 'not measured (kept)', r[3], '#d8d8d8') if r[0] == fit.missing_axis else r for r in rows]
 
 
 def herringbone_figure(ctx, scan, fit, ref, fallback, log):
@@ -861,8 +927,9 @@ def herringbone_figure(ctx, scan, fit, ref, fallback, log):
         corners = (corners[0], 'top_right' if corners[0] != 'top_right' else 'top_left')
     data = np.asarray(scan.extra.get('display', ctx.data), float)
     outlines = scan.extra.get('region_polygons') or []
-    decorate = make_decorator(old_vec * n_cells, new_vec * n_cells, new_size, rows, cal_rows,
-                              {'old': old, 'new': new}, corners, outlines=outlines, outline_shape=data.shape,
+    shown_size = tuple(scan.size_nm)          # v1.5.2: the scan as recorded, never resized
+    decorate = make_decorator(old_vec * n_cells, old_vec * n_cells, shown_size, rows, cal_rows,
+                              {'old': new, 'new': new}, corners, outlines=outlines, outline_shape=data.shape,
                               outline_color=ccal)
     cfg = getattr(ctx, 'plot_config', None) or {'schema_version': 1}
     style = figures.scan_display_style(cfg, ctx.channel, colormap_override=p.get('scan_colormap', ''))
@@ -871,7 +938,7 @@ def herringbone_figure(ctx, scan, fit, ref, fallback, log):
     base = ctx.output_dir / 'calibration_herringbone_overlay'
     try:
         written = figures.export_scan_figure(base, scan_path=scan.extra.get('path') or ctx.scan_path,
-                                             data=data, size_nm=new_size, channel=ctx.channel, unit=ctx.unit,
+                                             data=data, size_nm=shown_size, channel=ctx.channel, unit=ctx.unit,
                                              plot_config=cfg, formats=formats, style=style, decorate=decorate,
                                              title=title, figure_title=str(p.get('figure_title', '') or ''))
         written = [Path(x) for x in written if x and Path(x).is_file()]
@@ -881,7 +948,7 @@ def herringbone_figure(ctx, scan, fit, ref, fallback, log):
         import traceback
         log('Export-panel renderer failed, the herringbone figure is drawn with Matplotlib instead:\n'
             + traceback.format_exc(limit=6), 'warning')
-        written = matplotlib_overlay(base, data, new_size, old_vec * n_cells, new_vec * n_cells, rows, cal_rows,
+        written = matplotlib_overlay(base, data, shown_size, old_vec * n_cells, old_vec * n_cells, rows, cal_rows,
                                      {'old': old, 'new': new}, corners, formats, str(p.get('figure_title', '') or ''),
                                      title, p.get('scan_colormap', ''), ctx.unit, outlines=outlines,
                                      outline_color=ccal)
@@ -936,7 +1003,27 @@ def run_xy(ctx, method):
     fit_skew = bool(p.get('fit_axis_skew', False))
     scans, drift_fit_wanted = prepare_drift(ctx, scans, log)
     fit, equations, drift_note = fit_with_drift(scans, ref, fit_skew, fb, drift_fit_wanted, log)
-    pairs = drift_pairs(scans, fit, fb, log)
+    pairs = drift_pairs(scans, fit, fb, log) if cc.VECTOR_MODE != 'axis' else []
+    scale_log = 1 if relative else 1e9
+    if cc.VECTOR_MODE == 'axis':
+        guess = (fit.cx / float(np.median([x.cx_old for x in scans])), fit.cy / float(np.median([x.cy_old for x in scans])))
+        for k, s_ in enumerate(scans):
+            axis = cc.axis_label(s_)
+            if not axis:
+                log(f'{s_.name}: scan angle {s_.angle_deg:g}° (from the file) is not 0°/90°/180°/270° — not used by the '
+                    f'axis method.', 'warning')
+                continue
+            lab, (vec, theory) = cc.axis_row(s_, cc._assign(s_, ref, guess))
+            old_c = (s_.cx_old if axis == 'X' else s_.cy_old) * scale_log
+            log(f'{s_.name}: scan angle {s_.angle_deg:g}° → piezo {axis}. Row along the scan X axis: {lab} '
+                f'({cc.row_off_x_deg(s_, vec):.1f}° from X), measured {np.linalg.norm(vec) * 10:.3f} Å, theory '
+                f'{theory * 10:.3f} Å → {axis} {old_c:.4g} → {old_c * theory / np.linalg.norm(vec):.4g}'
+                + (' nm/V' if scale_log == 1e9 else ''))
+    if fit.missing_axis:
+        other = '90°' if fit.missing_axis == 'Y' else '0°'
+        log(f'Piezo {fit.missing_axis} was not measured: no scan at {other} among the scans used. '
+            f'{fit.missing_axis} keeps its previous value. Add a scan rotated by {other} (Tool settings › Scans) '
+            f'to calibrate {fit.missing_axis} too.', 'warning')
     for s in scans:
         if s.extra.get('second_order'):
             log(f'{s.name}: non-linear (2nd order / curvature) piezo corrections are set in the header; this '
@@ -1020,7 +1107,7 @@ def run_xy(ctx, method):
         current = scans[0]
         log(f'The active scan gave no usable {"herringbones" if method == "herringbone" else "lattice"}: the '
             f'before → after figure is drawn on {current.name}.', 'warning')
-    ctx.progress(90, 'Figure before → after')
+    ctx.progress(90, 'Figure of the scans')
     try:
         if method == 'herringbone':
             _w, before, after, new_size = herringbone_figure(ctx, current, fit, ref, fb, log)
@@ -1029,10 +1116,12 @@ def run_xy(ctx, method):
             log(f'Before → after figure: {current.name}  d₁ {before[0] * 10:.2f} → {after[0] * 10:.2f} Å, '
                 f'd₂ {before[1] * 10:.2f} → {after[1] * 10:.2f} Å, lines {before[2]:.1f} → {after[2]:.1f}°')
         else:
-            _w, before, after, new_size = publication_figure(ctx, current, fit, ref, fb, log)
-            before_after = {'scan': current.name, 'before': before, 'after': after, 'new_size_nm': new_size}
-            log(f'Before → after figure: {current.name}  a {before[0] * 10:.3f} → {after[0] * 10:.3f} Å, '
-                f'b {before[1] * 10:.3f} → {after[1] * 10:.3f} Å, γ {before[2]:.2f} → {after[2]:.2f}°')
+            # v1.5.3: one figure with every scan (1, 2, 2×2 … panels) and the final calibration below it
+            from calibration_grid import grid_figure
+            grid_figure(ctx, scans, fit, ref, fb, relative, log)
+            new_basis, _m = cc.corrected_basis_image(current, fit, fb)
+            before_after = {'scan': current.name, 'before': cc.cell_parameters(current.basis_image_nm),
+                            'after': cc.cell_parameters(new_basis)}
     except Exception:
         import traceback
         log('Before → after figure could not be drawn:\n' + traceback.format_exc(limit=8), 'warning')
@@ -1095,9 +1184,6 @@ def run_xy(ctx, method):
 
 def _run_xy_with_fallback(ctx, method):
     """``auto``: atomic lattice; when no scan shows it and the crystal is Au(111), the herringbones."""
-    if method == 'axis':
-        from axis_calibration import run_axis
-        return run_axis(ctx, collect, select_reference)
     if method != 'auto':
         return run_xy(ctx, method)
     try:
@@ -1114,12 +1200,21 @@ def _run_xy_with_fallback(ctx, method):
 
 
 # --------------------------------------------------------------------------- run
+VECTOR_CHOICES = ('Rows closest to the scan X axis (as in Nanonis)', 'All lattice vectors (joint fit)')
+
+
+def _set_vector_mode(p):
+    text = str(p.get('xy_vectors', VECTOR_CHOICES[0]) or VECTOR_CHOICES[0]).lower()
+    cc.VECTOR_MODE = 'all' if text.startswith('all') else 'axis'
+
+
 def run(ctx):
     p = ctx.parameters
     log = ctx.log
-    if p.get('calibration_mode') == 'Check calibration':
-        from axis_calibration import run_axis
-        return run_axis(ctx, collect, select_reference, check=True)['path']
+    _set_vector_mode(p)
+    if str(p.get('calibration_mode', '')).lower().startswith('check'):
+        from calibration_check import run_check
+        return run_check(ctx, collect, select_reference)
     xy_method = _xy_method(p)
     z_mode = _z_mode(p)
     xy_out = xy_error = None
@@ -1137,8 +1232,7 @@ def run(ctx):
         import z_steps as zs
         from z_report import run_z
         try:
-            z_out = run_z(_Stage(ctx, split if xy_method != 'off' else 0, 100),
-                          None if xy_out and xy_out.get('axis_only') else xy_out)
+            z_out = run_z(_Stage(ctx, split if xy_method != 'off' else 0, 100), xy_out)
         except zs.NoStepsFound as exc:
             if z_mode == 'required' or (xy_out is None and xy_error is None):
                 raise ValueError(f'Z calibration: {exc}') from exc

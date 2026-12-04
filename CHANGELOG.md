@@ -7,6 +7,17 @@ so write it for users. Add new versions **at the top**.
 The internal builds that preceded the GitHub project (0.7.0 – 0.8.3) are documented in
 [`docs/DEVELOPMENT_HISTORY.md`](docs/DEVELOPMENT_HISTORY.md).
 
+## 0.0.27 — 2026-12-04
+
+- Microscope calibration v1.5.6 (replaces 1.5.1). X/Y as measured by hand in Nanonis: the scan angle is read
+  in every file, X is calibrated only from 0°/180° scans and Y only from 90°/270° scans, using the lattice row
+  along the scan X axis (a, b or the diagonal — on KCl/KBr/NaCl seen at 45° the same-species diagonal). One
+  figure shows every scan used (1, 2, 2 × 2 … panels, drawn with the Export layout: colour bar, scale bar, a, b,
+  γ before → after, the value each scan gives) with the final calibration underneath; the scans are never
+  resized. Check calibration on new scans (± 3 %), scan choice (this scan / all scans / chosen scans), every
+  reference crystal prefilled with its source, lattice values bottom-left and calibration top-left, main
+  options grouped and the rest under Advanced settings. The 1.4 joint fit stays available as an option.
+
 ## 0.0.26 — 2026-12-03
 
 - Windows: UTF-8 module subprocess streams, ASCII-safe structured JSON events, incremental decoding, and a scientific font fallback for shared plots. Preserve Unicode paths and scientific symbols in logs and exported figures.

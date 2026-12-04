@@ -291,7 +291,7 @@ def test_end_to_end_with_open_files(tmp_path, monkeypatch):
     out = tmp_path / 'run'
     out.mkdir()
     params = {'material': 'Custom', 'a_angstrom': 6.60, 'gamma_deg': 90.0, 'diagonal_angstrom': 0,
-              'traces': 'Active trace only',
+              'traces': 'Active trace only', 'xy_vectors': 'All lattice vectors (joint fit)',   # the v1.4 method
               'bootstrap_repeats': 50, 'max_deviation_percent': 25.0}
     ctx = ModuleContext(files[0], 'Z', 'forward', ch.traces['forward'], 'm', ch.geometry, scan.metadata, params, out,
                         files, {f'Z|{t}': a for t, a in ch.traces.items()}, None, [], {}, [],
@@ -312,7 +312,7 @@ def test_end_to_end_with_open_files(tmp_path, monkeypatch):
     assert new['y'] == pytest.approx(TRUE[1], rel=.003)
     assert (out / 'calibration_statistics.svg').is_file()
     # Export-panel renderer (Qt) or, if it is unavailable, the Matplotlib fallback
-    assert (out / 'calibration_lattice_overlay.svg').is_file(), events
+    assert (out / 'calibration_scans.svg').is_file(), events
     try:
         import PySide6  # noqa: F401
     except ImportError:
