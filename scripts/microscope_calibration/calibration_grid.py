@@ -13,6 +13,11 @@ import numpy as np
 
 import calibration_core as cc
 
+# The drawing helpers of module.py (make_decorator, _mix, matplotlib_overlay), handed over by module.py itself
+# (v1.5.7): never "import module", which could pick another file named module.py on some installations.
+HOST = None
+VERSION = ''
+
 
 def _layout(n):
     cols = 1 if n == 1 else 2 if n <= 4 else 3
@@ -86,7 +91,7 @@ def _fixed(value):
 def _panel(ctx, s, fit, ref, fallback, relative, index, folder, log, spec_only=False):
     """One scan exported exactly like the usual scan export (Export-panel renderer: colorbar, scale bar, fonts),
     with the lattice arrows old (pale, dashed) → new (full colour) and the two legends old → new."""
-    import module as m
+    m = HOST
     from spm_studio.core import script_figures as figures
     p = ctx.parameters
     ca = str(p.get('vector_a_color', '#16d8f5'))
@@ -267,6 +272,8 @@ def grid_figure(ctx, scans, fit, ref, fallback, relative, log):
              color=dark, transform=fax.transAxes)
     fax.text(.0, .36, line('Y', ref_cy, fit.cy, fit.sigma_cy, counts['Y']), ha='left', va='top', fontsize=8,
              color=dark, transform=fax.transAxes)
+    fax.text(1.0, .92, f'Microscope calibration v{VERSION}', ha='right', va='top', fontsize=6, color='#888888',
+             transform=fax.transAxes)
     fax.text(.0, .08, 'Arrows: lattice before (pale, dashed) → after the new calibration (full colour).  Bar: row '
              'along the scan X axis used for the calibration.', ha='left', va='top', fontsize=6, color='#555555',
              transform=fax.transAxes)

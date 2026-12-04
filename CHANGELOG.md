@@ -7,6 +7,13 @@ so write it for users. Add new versions **at the top**.
 The internal builds that preceded the GitHub project (0.7.0 – 0.8.3) are documented in
 [`docs/DEVELOPMENT_HISTORY.md`](docs/DEVELOPMENT_HISTORY.md).
 
+## 0.0.28 — 2026-12-04
+
+- Microscope calibration v1.5.7: same calculation and figures as 1.5.6, on every platform. The tool no longer
+  imports its drawing helpers by the file name "module", which could load another file on some installations;
+  the run log starts with the tool version and folder, and the figure shows the version under the final values.
+  Unchanged copies of 1.5.6 (also a manually imported 1.5.6) are updated automatically.
+
 ## 0.0.27 — 2026-12-04
 
 - Microscope calibration v1.5.6 (replaces 1.5.1). X/Y as measured by hand in Nanonis: the scan angle is read

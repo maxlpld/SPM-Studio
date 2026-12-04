@@ -19,6 +19,10 @@ from pathlib import Path
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
+try:
+    TOOL_VERSION = json.loads((HERE / 'module.json').read_text(encoding='utf-8')).get('version', '?')
+except Exception:
+    TOOL_VERSION = '?'
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
@@ -1117,8 +1121,12 @@ def run_xy(ctx, method):
                 f'd₂ {before[1] * 10:.2f} → {after[1] * 10:.2f} Å, lines {before[2]:.1f} → {after[2]:.1f}°')
         else:
             # v1.5.3: one figure with every scan (1, 2, 2×2 … panels) and the final calibration below it
-            from calibration_grid import grid_figure
-            grid_figure(ctx, scans, fit, ref, fb, relative, log)
+            import calibration_grid
+            from types import SimpleNamespace
+            calibration_grid.HOST = SimpleNamespace(make_decorator=make_decorator, _mix=_mix,
+                                                    matplotlib_overlay=matplotlib_overlay)
+            calibration_grid.VERSION = TOOL_VERSION
+            calibration_grid.grid_figure(ctx, scans, fit, ref, fb, relative, log)
             new_basis, _m = cc.corrected_basis_image(current, fit, fb)
             before_after = {'scan': current.name, 'before': cc.cell_parameters(current.basis_image_nm),
                             'after': cc.cell_parameters(new_basis)}
@@ -1211,6 +1219,7 @@ def _set_vector_mode(p):
 def run(ctx):
     p = ctx.parameters
     log = ctx.log
+    log(f'Microscope calibration v{TOOL_VERSION} ({HERE})')
     _set_vector_mode(p)
     if str(p.get('calibration_mode', '')).lower().startswith('check'):
         from calibration_check import run_check

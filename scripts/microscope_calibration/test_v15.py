@@ -149,7 +149,7 @@ def test_scan_selection_this_scan_all_and_chosen(tmp_path):
 def test_manifest_defaults_groups_and_advanced():
     m = json.loads((HERE / 'module.json').read_text(encoding='utf8'))
     p = m['parameters']
-    assert m['version'] == '1.5.6'
+    assert m['version'] == '1.5.7'
     assert p['lattice_legend_corner']['default'] == 'bottom_left'
     assert p['calibration_legend_corner']['default'] == 'top_left'
     assert p['material']['choices'] == list(cc.MATERIALS)
