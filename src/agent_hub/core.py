@@ -387,14 +387,19 @@ class _ToolWorker(QThread):
     """Runs the calendar / to-do / e-mail requests of one reply off the GUI thread."""
     done = Signal(list)
 
-    def __init__(self, requests, organizer, conf, approved=False, parent=None):
+    def __init__(self, requests, organizer, conf, approved=False, parent=None, ctx=None):
         super().__init__(parent)
         self.requests, self.organizer, self.conf, self.approved = list(requests), organizer, dict(conf), approved
+        self.ctx = ctx
 
     def run(self):
         from .organizer import tools
-        self.done.emit([dict(tools.dispatch(r, self.organizer, self.conf, approved=self.approved), request=r)
-                        for r in self.requests])
+        self.done.emit([dict(tools.dispatch(r, self.organizer, self.conf, approved=self.approved, ctx=self.ctx),
+                             request=r) for r in self.requests])
+
+
+# cards the native window knows how to show (the web interface shows every kind)
+NATIVE_CARDS = {'created_event', 'created_task', 'created_tasks', 'planned', 'reminder', 'mail', 'admin_form'}
 
 
 # ====================================================================== one chat
@@ -526,11 +531,14 @@ class ChatRun(QObject):
         conf = self.core.conf
         brainstorming = chat.get('mode') == 'brainstorm'
         roots = policy.allowed_roots(conf, ctx.app_folders(), workspace)
+        library_text = '' if brainstorming else self.core.library_text(project, bool(info['tools']))
+        if library_text:
+            roots = list(roots) + [self.core.library.folder((project or {}).get('id', '') or 'general')]
         try:
             context_file = ctx.build(chat, project, self.core.store.projects(), conf, self.core.root, workspace,
                                      roots, info['tools'] and not brainstorming, github_text=self.core.github_text(),
                                      setup_text=self.core.setup_text(info))
-            organizer_text = (self.core.organizer_instructions() + self.core.skill_instructions()) \
+            organizer_text = (self.core.organizer_instructions() + library_text + self.core.skill_instructions()) \
                 if not brainstorming else ''
             if brainstorming or organizer_text:
                 context_file.write_text(context_file.read_text(encoding='utf8') + '\n\n' +
@@ -573,7 +581,7 @@ class ChatRun(QObject):
             if brainstorming:
                 preamble += '\n\n' + brainstorm.INSTRUCTIONS
             else:
-                preamble += self.core.organizer_instructions() + self.core.skill_instructions()
+                preamble += self.core.organizer_instructions() + library_text + self.core.skill_instructions()
                 try:
                     host_extra = current_host().extra_instructions('direct') or ''
                 except Exception:
@@ -818,8 +826,9 @@ class ChatRun(QObject):
                 self.info.emit('Tool limit for one question reached; ask again to continue.')
                 return
             self.tool_rounds += 1
-            self.info.emit('Calendar · to-do · e-mail: ' + ', '.join(str(r.get('tool')) for r in requests))
-            worker = _ToolWorker(requests, self.core.organizer, self.core.conf, parent=self)
+            self.info.emit('Agent Hub tools: ' + ', '.join(str(r.get('tool')) for r in requests))
+            worker = _ToolWorker(requests, self.core.organizer, self.core.conf, parent=self,
+                                 ctx=self.core.tool_context(self.chat_id))
             worker.done.connect(lambda results, k=key: self._tools_done(results, k))
             worker.finished.connect(lambda w=worker: self._workers.remove(w) if w in self._workers else None)
             self._workers.append(worker)
@@ -846,7 +855,7 @@ class ChatRun(QObject):
                 request = {'request': r['request'], 'title': r['title'], 'detail': r['detail']}
                 self.tool_approvals.append(request)
                 self.toolApproval.emit(request)
-            elif r.get('card'):
+            elif r.get('card') and r['card'].get('kind') in NATIVE_CARDS:
                 self.toolCard.emit(dict(r['card'], text=r['text']))
         self.core.organizerChanged.emit()
         if tools.needs_followup(results) and not self.busy and self.state != 'queued':
@@ -861,7 +870,8 @@ class ChatRun(QObject):
                                         kind='tool_note')
             self.core.chatsChanged.emit()
             return
-        worker = _ToolWorker([request['request']], self.core.organizer, self.core.conf, approved=True, parent=self)
+        worker = _ToolWorker([request['request']], self.core.organizer, self.core.conf, approved=True, parent=self,
+                             ctx=self.core.tool_context(self.chat_id))
 
         def done(results):
             r = results[0]
@@ -1025,6 +1035,27 @@ class HubCore(QObject):
 
     def organizer_enabled(self) -> bool:
         return bool(self.conf.get('assistant_organizer', True))
+
+    @property
+    def library(self):
+        if getattr(self, '_library', None) is None:
+            from .library import Library
+            self._library = Library(self.root)
+        return self._library
+
+    def library_text(self, project, tools: bool) -> str:
+        try:
+            return self.library.context_text((project or {}).get('id', '') or 'general', tools)
+        except Exception:
+            return ''
+
+    def tool_context(self, chat_id: str) -> dict:
+        """Project files and file search work here too; waiting for e-mails needs the engine (web interface)."""
+        chat = self.store.get_chat(chat_id) or {}
+        project = self.store.project(chat.get('project', '')) if chat.get('project') else None
+        roots = [r for r in self.conf.get('file_search_roots') or [] if r]
+        return {'library': self.library, 'project': project, 'chat': chat_id, 'watches': None,
+                'search_roots': roots or None}
 
     def skill_instructions(self) -> str:
         try:

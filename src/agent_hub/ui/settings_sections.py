@@ -769,8 +769,25 @@ class SectionsMixin:
         v.addWidget(QLabel(f'<b>Agent Hub {html.escape(__version__)}</b>'))
         v.addWidget(hint('One assistant for your AI accounts and agents. MIT licence. '
                          '<a href="https://github.com/maxlpld/Agent-Hub">Project page</a>'))
-        v.addWidget(hint('Data folder: <code>' + html.escape(str(self.core.root)) + '</code>. Keys stay in the system '
-                         'keyring.'))
+        v.addWidget(hint('Your chats and settings are stored in this folder. Keys stay in the system keyring.'))
+        row = QHBoxLayout()
+        path = QLineEdit(str(self.core.root))
+        path.setObjectName('hubPath')                 # a value, not a description: shown whole, scrollable, copyable
+        path.setReadOnly(True)
+        path.setAccessibleName('Data folder')
+        path.setCursorPosition(0)
+        row.addWidget(path, 1)
+        open_folder = QPushButton('Open folder')
+        from .svg_icons import set_icon
+        set_icon(open_folder, 'folder')
+
+        def _open():
+            from PySide6.QtCore import QUrl
+            from PySide6.QtGui import QDesktopServices
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.core.root)))
+        open_folder.clicked.connect(_open)
+        row.addWidget(open_folder)
+        v.addLayout(row)
         return page
 
     # ------------------------------------------------------------------ host page

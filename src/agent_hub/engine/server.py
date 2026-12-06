@@ -15,6 +15,7 @@ from __future__ import annotations
 import base64
 import datetime as dt
 import hashlib
+import functools
 import json
 import mimetypes
 import os
@@ -38,8 +39,24 @@ MAX_BODY = 60_000_000
 
 
 def web_root() -> Path:
+    """The built interface (``web/dist``) when it was built from the current sources, else ``web/src``: a build
+    left over from an older version in a source checkout must never be served instead of the new pages."""
     dist = WEB / 'dist'
-    return dist if (dist / 'index.html').is_file() else WEB / 'src'
+    return dist if (dist / 'index.html').is_file() and _dist_is_current(str(dist)) else WEB / 'src'
+
+
+@functools.lru_cache(maxsize=4)
+def _dist_is_current(dist: str) -> bool:
+    import hashlib
+    try:
+        built = json.loads((Path(dist) / 'build.json').read_text(encoding='utf8')).get('version', '')
+    except (OSError, ValueError):
+        return False
+    src = WEB / 'src'
+    digest = hashlib.sha256()
+    for f in sorted(p.relative_to(src).as_posix() for p in src.rglob('*') if p.is_file() and p.name != 'sw.js'):
+        digest.update(f.encode() + (src / f).read_bytes())
+    return digest.hexdigest()[:12] == built
 
 
 def _json_default(value):

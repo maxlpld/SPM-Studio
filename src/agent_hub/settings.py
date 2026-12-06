@@ -108,6 +108,11 @@ DEFAULTS = {
     'meeting_reminder_sound': True,
     'push_meeting': True,                  # web push: meeting popups (with a Join action)
     'todo_panel_width': 360,               # the to-do detail panel, when open
+    # ---- 0.8: files and project files
+    'file_search_roots': [],               # folders the assistant searches for files ([] = Downloads, Desktop,
+                                           # Documents, then the home folder)
+    'attach_paths': True,                  # a file path written in a message is attached automatically
+    'mail_watches': True,                  # "wait for the answer" watches continue a chat when the e-mail arrives
 }
 PROFILES = ('eco', 'balanced', 'performance', 'local', 'manual')
 
@@ -159,6 +164,7 @@ def load(root: Path) -> dict:
     out['serve_hosts'] = [str(h).strip().lower() for h in out['serve_hosts'] if str(h).strip()][:20]
     out['mcp_servers'] = [m for m in out['mcp_servers'] if isinstance(m, dict) and m.get('name')][:50]
     out['extra_folders'] = [str(f) for f in out['extra_folders'] if str(f).strip()][:50]
+    out['file_search_roots'] = [str(f) for f in out['file_search_roots'] if str(f).strip()][:20]
     out['always_rules'] = [r for r in out['always_rules'] if isinstance(r, dict) and r.get('tool')][:200]
     return out
 

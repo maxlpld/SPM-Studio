@@ -7,6 +7,26 @@ so write it for users. Add new versions **at the top**.
 The internal builds that preceded the GitHub project (0.7.0 – 0.8.3) are documented in
 [`docs/DEVELOPMENT_HISTORY.md`](docs/DEVELOPMENT_HISTORY.md).
 
+## 0.0.30 — 2026-12-06
+
+### Agent Hub 0.8: any file, visible uploads, project files that teach the assistant your tasks
+
+- **Give the assistant any file**: PDFs (also the form fields), spreadsheets (ODS, XLSX, CSV), documents (ODT,
+  DOCX), slides, e-mails, archives, images. Before, only small text files could be attached and the others were
+  dropped without a word.
+- **You see each file arrive**: a card with its type, size, pages / sheets / form fields, an upload bar and a check
+  mark (or what went wrong). The cards stay on the sent message.
+- **Paste a file path** and it is attached; or just say where the file is ("the newest invoice in Downloads") and the
+  assistant finds it.
+- **Project files** (the book icon beside a project): `instructions.md`, playbooks the assistant writes the first
+  time it does a task with you (you approve them), templates it fills (PDF forms, spreadsheet cells, letters with
+  placeholders), filled copies and files received by e-mail. A newer template replaces the old one, which is
+  archived. Next time you only give the new file and confirm the values it shows you.
+- **Your private values stay private**: your details and each project's values live only on your computer and are
+  never in a shared project. Share a project as a .zip; whoever imports it is asked for their own values.
+- **Waiting for an answer**: "when my supervisor sends the signed form back, prepare the e-mail to HR" — the chat
+  continues by itself when the e-mail arrives; anything it drafts still waits for your Send.
+
 ## 0.0.29 — 2026-12-04
 
 - Windows / macOS: figures drawn by scripts with the Export renderer (calibration, lattice, …) showed every text

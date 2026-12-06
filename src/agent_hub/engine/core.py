@@ -163,12 +163,13 @@ class Run(Owner):
                 'backend': (self.backend_info or {}).get('key', '')}
 
     # ---- sending
-    def send(self, text: str, requested: str, kind: str = ''):
+    def send(self, text: str, requested: str, kind: str = '', meta: dict | None = None):
         chat = self.engine.store.get_chat(self.chat_id)
         if chat is None or self.busy or self.state == 'queued':
             return False
         extra = {'kind': kind} if kind else {}
-        mention = mentions.parse(text, self.engine.backends) if not kind else None
+        extra.update(meta or {})
+        mention = mentions.parse((meta or {}).get('display', text), self.engine.backends) if not kind else None
         if mention:                                 # "@claude …": this message goes to the named backend
             requested = mention['key']
             extra['to'] = mention['key']
@@ -275,12 +276,18 @@ class Run(Owner):
         roots = policy.allowed_roots(conf, ctx.app_folders(), workspace)
         if workspace not in roots:
             roots = list(roots) + [workspace]
+        library_folder = self.engine.library.folder((project or {}).get('id', '') or 'general')
+        if library_folder not in roots:
+            roots = list(roots) + [library_folder]
         skills_text = self.engine.skills_text(chat, info)
+        library_text = '' if brainstorming else self.engine.library_text(project, bool(info['tools']))
         try:
             context_file = ctx.build(chat, project, self.engine.store.projects(), conf, self.engine.root, workspace,
                                      roots, info['tools'] and not brainstorming, github_text=self.engine.github_text(),
                                      setup_text=self.engine.setup_text(info))
             extra = brainstorm.INSTRUCTIONS if brainstorming else self.engine.organizer_instructions()
+            if library_text:
+                extra += '\n' + library_text
             if skills_text and not brainstorming:
                 extra += '\n\n' + skills_text
             if extra:
@@ -324,6 +331,8 @@ class Run(Owner):
                 preamble += '\n\n' + brainstorm.INSTRUCTIONS
             else:
                 preamble += self.engine.organizer_instructions()
+                if library_text:
+                    preamble += '\n' + library_text
                 try:
                     host_extra = current_host().extra_instructions('direct') or ''
                 except Exception:
@@ -572,11 +581,13 @@ class Run(Owner):
                 self.info('Tool limit for one question reached; ask again to continue.')
                 return
             self.tool_rounds += 1
-            self.info('Calendar · to-do · e-mail: ' + ', '.join(str(r.get('tool')) for r in requests))
+            self.info('Agent Hub tools: ' + ', '.join(str(r.get('tool')) for r in requests))
             organizer, conf = self.engine.organizer, dict(self.engine.conf)
+            tool_ctx = self.engine.tool_context(self.chat_id)
 
             def work():
-                return [dict(tools.dispatch(r, organizer, conf, approved=False), request=r) for r in requests]
+                return [dict(tools.dispatch(r, organizer, conf, approved=False, ctx=tool_ctx), request=r)
+                        for r in requests]
             self._workers.append(Worker(self.loop, work, lambda results, k=key: self._tools_done(results, k)))
             return
         chat = self.chat
@@ -629,6 +640,7 @@ class Run(Owner):
             return True
         from ..organizer import tools
         organizer, conf = self.engine.organizer, dict(self.engine.conf)
+        tool_ctx = self.engine.tool_context(self.chat_id)
 
         def done(results):
             r = results[0]
@@ -637,7 +649,7 @@ class Run(Owner):
             self.publish('chat.message', message=message)
             self.engine.events.publish('organizer.changed')
         self._workers.append(Worker(self.loop, lambda: [tools.dispatch(request['request'], organizer, conf,
-                                                                       approved=True)], done))
+                                                                       approved=True, ctx=tool_ctx)], done))
         return True
 
     def _host_done(self, message, summary, key):
@@ -789,6 +801,12 @@ class Engine:
             from . import skills as skills_mod, worktrees as worktrees_mod
             self.skills = skills_mod.Library(self)
             self.worktrees = worktrees_mod.Worktrees(self)
+            from ..library import Library as ProjectLibrary
+            from ..files import FileStore
+            from ..organizer.watches import WatchStore
+            self.library = ProjectLibrary(self.root)
+            self.files = FileStore(self.root)
+            self.watches = WatchStore(self.root)
             self._restore_runs()
             if detect:
                 self.refresh_backends()
@@ -826,6 +844,20 @@ class Engine:
             return '\n' + tools.instructions(self.organizer, bool(self.conf.get('assistant_mail', True)))
         except Exception:
             return ''
+
+    def library_text(self, project: dict | None, tools: bool) -> str:
+        try:
+            return self.library.context_text((project or {}).get('id', '') or 'general', tools)
+        except Exception:
+            return ''
+
+    def tool_context(self, chat_id: str) -> dict:
+        """What the project-aware assistant tools need (see organizer.project_tools)."""
+        chat = self.store.get_chat(chat_id) or {}
+        project = self.store.project(chat.get('project', '')) if chat.get('project') else None
+        roots = [r for r in self.conf.get('file_search_roots') or [] if r]
+        return {'library': self.library, 'project': project, 'chat': chat_id, 'watches': self.watches,
+                'search_roots': roots or None}
 
     def skills_text(self, chat: dict, info: dict) -> str:
         try:

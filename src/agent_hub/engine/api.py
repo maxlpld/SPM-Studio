@@ -46,6 +46,23 @@ class Api:
         r('POST', '/api/v1/projects', self.add_project)
         r('PATCH', '/api/v1/projects/{id}', self.update_project)
         r('DELETE', '/api/v1/projects/{id}', self.delete_project)
+        r('POST', '/api/v1/projects/import', self.import_project)
+        r('GET', '/api/v1/projects/{id}/export', self.export_project)
+        r('GET', '/api/v1/projects/{id}/library', self.library_state)
+        r('GET', '/api/v1/projects/{id}/library/file', self.library_download)
+        r('PUT', '/api/v1/projects/{id}/library/file', self.library_write)
+        r('DELETE', '/api/v1/projects/{id}/library/file', self.library_remove)
+        r('POST', '/api/v1/projects/{id}/library/upload', self.library_upload)
+        r('POST', '/api/v1/projects/{id}/library/keep', self.library_keep)
+        r('PUT', '/api/v1/projects/{id}/library/values', self.library_values)
+        # ---- files given to the assistant
+        r('POST', '/api/v1/files', self.file_upload)
+        r('POST', '/api/v1/files/from-path', self.file_from_path)
+        r('GET', '/api/v1/files/search', self.file_search)
+        r('GET', '/api/v1/files/{id}', self.file_meta)
+        r('GET', '/api/v1/files/{id}/content', self.file_content)
+        r('GET', '/api/v1/watches', self.watches)
+        r('DELETE', '/api/v1/watches/{id}', self.watch_remove)
         r('GET', '/api/v1/chats', self.list_chats)
         r('POST', '/api/v1/chats', self.new_chat)
         r('GET', '/api/v1/chats/{id}', self.get_chat)
@@ -328,16 +345,11 @@ class Api:
 
     def send(self, q):
         cid = q.params['id']
-        text = str(q.get('text', '')).strip()
-        attachments = q.get('attachments') or []
-        parts = []
-        for a in attachments[:10]:
-            if isinstance(a, dict) and a.get('text'):
-                parts.append(f"[Attached file: {str(a.get('name', 'file'))[:120]}]\n{str(a['text'])[:200000]}")
-        if parts:
-            text = (text + '\n\n' if text else '') + '\n\n'.join(parts)
+        display = str(q.get('text', '')).strip()
+        text, files = self._with_files(display, q.get('attachments') or [])
         if not text:
             raise ValueError('empty message')
+        meta = {'display': display, 'files': files} if files else None
 
         def go():
             chat = self.chat_or_404(cid)
@@ -347,10 +359,200 @@ class Api:
             run = self.engine.run_for(cid)
             if run.state == 'interrupted':
                 run.set_state('idle')
-            if not run.send(text, backend):
+            if not run.send(text, backend, meta=meta):
                 raise RuntimeError('this chat is busy: wait for the reply or stop it')
             return run.snapshot()
         return self.call(go)
+
+    def _with_files(self, text: str, attachments: list) -> tuple[str, list]:
+        """The prompt with every attached file read into it, and the files' metadata for the chat's cards.
+        Attachments: ``{'id'}`` (uploaded), ``{'path'}`` (a file on the engine's computer) or ``{'name', 'text'}``;
+        file paths written in the message are attached too (Settings › General › Files)."""
+        from .. import files as filemod
+        store = self.engine.files
+        metas, parts, seen = [], [], set()
+        for a in attachments[:20]:
+            if not isinstance(a, dict):
+                continue
+            meta = None
+            if a.get('id'):
+                meta = store.get(str(a['id']))
+                if meta is None:
+                    raise ValueError(f"The file {a.get('name') or a['id']} is not available any more: attach it again")
+            elif a.get('path'):
+                meta = store.save_path(a['path'])
+            elif a.get('text'):
+                parts.append(f"[Attached file: {str(a.get('name', 'file'))[:120]}]\n{str(a['text'])[:200000]}")
+                metas.append({'name': str(a.get('name', 'file'))[:120], 'kind': 'text', 'label': 'text',
+                              'size': len(str(a['text']))})
+                continue
+            if meta and meta['id'] not in seen:
+                seen.add(meta['id'])
+                metas.append(meta)
+        if self.engine.conf.get('attach_paths', True):
+            named = {m.get('source') for m in metas}
+            for path in filemod.paths_in(text):
+                if str(path) in named:
+                    continue
+                try:
+                    metas.append(store.save_path(path))
+                except (OSError, ValueError):
+                    continue
+        for meta in metas:
+            if meta.get('path'):
+                info = filemod.extract(meta['path'])
+                parts.append(filemod.prompt_block(meta, info))
+        prompt = '\n\n'.join([text] + parts if text else parts) if parts else text
+        return prompt, [filemod.public_meta(m) for m in metas]
+
+    # ====================================================================== files
+    def file_upload(self, q):
+        raw = q.body.get('_raw') if isinstance(q.body, dict) else None
+        if raw is None:
+            raise ValueError('send the file as the request body')
+        return self.engine.files.save(q.q('name', 'file'), raw)
+
+    def file_from_path(self, q):
+        return self.engine.files.save_path(str(q.get('path', '')).strip())
+
+    def file_search(self, q):
+        from .. import files as filemod
+        where = q.q('where')
+        roots = [where] if where else [r for r in self.engine.conf.get('file_search_roots') or [] if r] or None
+        return {'files': filemod.find(q.q('q'), roots, min(int(q.q('limit', '30') or 30), 200))}
+
+    def file_meta(self, q):
+        meta = self.engine.files.get(q.params['id'])
+        if meta is None:
+            raise KeyError('no such file')
+        return meta
+
+    def file_content(self, q):
+        found = self.engine.files.content(q.params['id'])
+        if found is None:
+            raise KeyError('no such file')
+        meta, data = found
+        return 200, data, _ctype(meta['name'])
+
+    # ====================================================================== project files
+    def _pid(self, q) -> str:
+        pid = q.params['id']
+        if pid != 'general' and self.call(lambda: self.engine.store.project(pid)) is None:
+            raise KeyError('no such project')
+        return pid
+
+    def library_state(self, q):
+        pid = self._pid(q)
+        lib = self.engine.library
+        return {'folder': str(lib.folder(pid)), 'files': lib.files(pid), 'archived': lib.archived(pid),
+                'me': lib.profile(pid, 'me'), 'values': lib.profile(pid, 'project'),
+                'placeholders': lib.placeholders(pid), 'missing': lib.missing(pid),
+                'watches': [w for w in self.engine.watches.items() if w.get('project') == pid]}
+
+    def library_download(self, q):
+        pid = self._pid(q)
+        p = self.engine.library.path(pid, q.q('path'))
+        if not p.is_file():
+            raise KeyError('no such file')
+        return 200, p.read_bytes(), _ctype(p.name)
+
+    def library_write(self, q):
+        pid = self._pid(q)
+        meta = self.engine.library.write(pid, str(q.get('path', '')), str(q.get('content', '')))
+        self.engine.events.publish('library.changed', project=pid)
+        return meta
+
+    def library_remove(self, q):
+        pid = self._pid(q)
+        self.engine.library.remove(pid, q.q('path'))
+        self.engine.events.publish('library.changed', project=pid)
+        return {'removed': q.q('path')}
+
+    def library_upload(self, q):
+        pid = self._pid(q)
+        raw = q.body.get('_raw') if isinstance(q.body, dict) else None
+        if raw is None:
+            raise ValueError('send the file as the request body')
+        name = q.q('name', 'file')
+        if name.lower().endswith('.private.json'):           # private values: merged, kept private, never exported
+            import json
+            try:
+                values = json.loads(raw.decode('utf8'))
+            except (UnicodeDecodeError, ValueError):
+                raise ValueError(f'{name} is not a JSON file of values')
+            if not isinstance(values, dict):
+                raise ValueError(f'{name} must hold an object: {{"name": "value", …}}')
+            from ..library import flatten
+            scope = 'me' if name.lower() == 'me.private.json' else 'project'
+            values = {k: v for k, v in flatten(values).items() if not k.startswith('_')}
+            result = self.engine.library.set_profile(pid, values, scope)
+            self.engine.events.publish('library.changed', project=pid)
+            return {'path': name, 'name': name, 'private': True, 'values': sorted(values), 'size': len(raw),
+                    'kind': 'code', 'section': 'private', 'count': len(result)}
+        section = q.q('section', '')
+        if not section:
+            section = '' if name.lower() in ('instructions.md',) else \
+                'playbooks' if name.lower().endswith('.md') else 'templates'
+        meta = self.engine.library.add(pid, name, raw, section=section, replace=q.q('replace', '1') != '0')
+        self.engine.events.publish('library.changed', project=pid)
+        return meta
+
+    def library_keep(self, q):
+        pid = self._pid(q)
+        section = str(q.get('section') or 'templates')
+        if q.get('file_id'):
+            found = self.engine.files.content(str(q.get('file_id')))
+            if found is None:
+                raise KeyError('no such file')
+            meta, data = found
+            result = self.engine.library.add(pid, meta['name'], data, section=section)
+        else:
+            result = self.engine.library.add_path(pid, str(q.get('path', '')), section=section)
+        self.engine.events.publish('library.changed', project=pid)
+        return result
+
+    def library_values(self, q):
+        pid = self._pid(q)
+        scope = 'me' if q.get('scope') == 'me' else 'project'
+        values = q.get('values') or {}
+        if not isinstance(values, dict):
+            raise ValueError('values must be an object')
+        result = self.engine.library.set_profile(pid, values, scope, replace=bool(q.get('replace')))
+        self.engine.events.publish('library.changed', project=pid)
+        return {'values': result}
+
+    def export_project(self, q):
+        from ..library import export_zip
+        pid = self._pid(q)
+        project = self.call(lambda: self.engine.store.project(pid)) or {'id': 'general', 'name': 'General'}
+        return 200, export_zip(self.engine.library, project), 'application/zip'
+
+    def import_project(self, q):
+        from ..library import import_files, read_export
+        raw = q.body.get('_raw') if isinstance(q.body, dict) else None
+        if not raw:
+            raise ValueError('send the exported project (.zip)')
+        header, files = read_export(raw)
+        name = q.q('name') or str(header.get('name') or 'Imported project')[:80]
+
+        def make():
+            existing = {p['name'] for p in self.engine.store.projects()}
+            final, n = name, 2
+            while final in existing:
+                final, n = f'{name} ({n})', n + 1
+            return self.engine.store.add_project(final, str(header.get('instructions', ''))[:20000], '')
+        project = self.call(make)
+        count = import_files(self.engine.library, project['id'], files)
+        self.engine.chats_changed()
+        return {'project': project, 'files': count, 'missing': self.engine.library.missing(project['id'])}
+
+    def watches(self, q):
+        return {'watches': self.engine.watches.items(chat=q.q('chat'))}
+
+    def watch_remove(self, q):
+        if not self.engine.watches.remove(q.params['id']):
+            raise KeyError('no such watch')
+        return {'removed': q.params['id']}
 
     def run_action(self, q, action):
         cid = q.params['id']
@@ -911,3 +1113,8 @@ class Api:
             service.uninstall()
         self.call(lambda: self.engine.save_settings(dict(self.engine.conf, keep_running=bool(q.get('enable')))))
         return result
+
+
+def _ctype(name: str) -> str:
+    import mimetypes
+    return mimetypes.guess_type(name)[0] or 'application/octet-stream'

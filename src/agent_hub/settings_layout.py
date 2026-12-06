@@ -78,6 +78,9 @@ SETTINGS = {
     'open_mode': ('general', 'Start', 'Open as', "A panel in the host app's window, or a window of its own."),
     'detached_close': ('general', 'Start', 'Closing the window', 'Hide it (chats keep running) or dock it back.'),
     'keep_running': ('general', 'Start', 'Run in background', 'Chats keep running after you close the window.'),
+    'attach_paths': ('general', 'Files', 'Attach file paths', 'A file path written in a message is attached to it.'),
+    'file_search_roots': ('general', 'Files', 'Search folders', 'Where the assistant looks for a file you name. Empty: '
+                                                               'Downloads, Desktop, Documents, then your home folder.'),
     'first_run_done': ('general', 'Start', 'First-run setup', 'Walk through mode, accounts and models again.'),
     'replace_classic': ('general', 'Start', 'Replace old assistant',
                         'In a host app with its own assistant panel, Agent Hub takes its place.'),
@@ -185,6 +188,8 @@ SETTINGS = {
     'admin_mail_detection': ('email', 'Assistant', 'Spot admin e-mails',
                              'A form or deadline in an e-mail becomes a to-do with a form card.'),
     'mail_poll': ('email', 'Accounts', 'Check in background', 'Look for new mail while an account is connected.'),
+    'mail_watches': ('email', 'Assistant', 'Wait for answers',
+                     'A chat waiting for an e-mail (a signed form, an offer) goes on by itself when it arrives.'),
     # ---- Voice
     'voice_backend': ('voice', 'Voice', 'Transcription', 'Offline keeps audio on this computer; cloud uses one of '
                                                          'your accounts.'),

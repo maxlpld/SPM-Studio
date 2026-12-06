@@ -7,6 +7,7 @@ import { CalendarView, meetingPopup } from './calendar.js';
 import { TodoView } from './todo.js';
 import { MailView } from './mail.js';
 import { SettingsView } from './settings.js';
+import { ProjectView, importProject } from './project.js';
 import { runWizard } from './onboarding.js';
 import { usageRings } from './usage.js';
 import { shortcutsHelp } from './keys.js';
@@ -147,6 +148,7 @@ function layout() {
       button('Hide sidebar', { icon: 'sidebar', iconOnly: true, kind: 'ghost hide-phone', onclick: toggleSidebar })),
     els.nav, h('div', { class: 'side-search' }, els.search),
     h('div', { class: 'side-section' }, 'Projects',
+      button('Import a shared project (.zip)', { icon: 'import', iconOnly: true, kind: 'ghost small', onclick: pickProjectZip }),
       button('New project', { icon: 'plus', iconOnly: true, kind: 'ghost small', onclick: newProject })),
     els.chatList, h('div', { class: 'side-bottom' }, els.rings, els.conn));
   els.view = h('section', { class: 'view', id: 'view' });
@@ -166,6 +168,7 @@ function layout() {
   views.calendar = new CalendarView(state, { menuButton });
   views.todo = new TodoView(state, { menuButton });
   views.mail = new MailView(state, { menuButton });
+  views.project = new ProjectView(state, { menuButton, newChat });
   views.settings = new SettingsView(state, { menuButton, reload: async () => { await loadAll(); renderNav(); renderChatList(); } });
   document.addEventListener('keydown', globalKeys);
   renderBanner();
@@ -216,7 +219,12 @@ export function renderChatList() {
       onclick: () => { state.collapsed[p.id] = !collapsed; renderChatList(); },
       oncontextmenu: (e) => { e.preventDefault(); projectMenu(head, p); } },
       icon(collapsed ? 'folder-closed' : 'folder-open'), h('span', { class: 'title' }, p.name),
-      h('span', { class: 'spacer' }), h('span', { class: 'small-text' }, items.length || ''));
+      h('span', { class: 'spacer' }), h('span', { class: 'small-text' }, items.length || ''),
+      h('span', { class: 'project-files-btn', role: 'button', tabindex: '0', title: 'Project files: instructions, playbooks, templates',
+        'aria-label': `Project files of ${p.name}`,
+        onclick: (e) => { e.stopPropagation(); location.hash = '#/project/' + (p.id || 'general'); },
+        onkeydown: (e) => { if (e.key === 'Enter') { e.stopPropagation(); e.preventDefault(); location.hash = '#/project/' + (p.id || 'general'); } } },
+      icon('playbook')));
     list.append(h('div', { class: 'project' }, head, collapsed ? null : items.slice(0, 60).map(chatItem)));
   }
 }
@@ -264,6 +272,7 @@ function projectMenu(anchor, p) {
   menu(anchor, [
     { label: 'New chat here', icon: 'chat-new', onclick: () => newChat(p.id) },
     { label: 'New brainstorming here', icon: 'brainstorm', onclick: () => newChat(p.id, 'brainstorm') },
+    { label: 'Project files…', icon: 'playbook', onclick: () => { location.hash = '#/project/' + p.id; } },
     { label: 'Edit project…', icon: 'edit', onclick: () => editProject(p) },
     '-',
     { label: 'Delete project', icon: 'trash', danger: true, onclick: async () => {
@@ -272,6 +281,23 @@ function projectMenu(anchor, p) {
       }
     } },
   ]);
+}
+
+function pickProjectZip() {
+  const input = h('input', { type: 'file', accept: '.zip', class: 'sr-only', onchange: async (e) => {
+    const file = e.target.files[0];
+    input.remove();
+    if (!file) return;
+    try {
+      const r = await importProject(file);
+      toast(`Imported “${r.project.name}” (${r.files} file(s))` + (r.missing.length ? ` — fill in your values: ${r.missing.join(', ')}` : ''));
+      await loadAll();
+      renderChatList();
+      location.hash = '#/project/' + r.project.id;
+    } catch (err) { toast(err.message, 'error'); }
+  } });
+  document.body.append(input);
+  input.click();
 }
 
 async function newProject() {
@@ -304,11 +330,11 @@ export function openChat(id) {
 
 function route() {
   const parts = location.hash.replace(/^#\/?/, '').split('/');
-  const view = ['chat', 'calendar', 'todo', 'mail', 'settings'].includes(parts[0]) ? parts[0] : 'chat';
+  const view = ['chat', 'calendar', 'todo', 'mail', 'settings', 'project'].includes(parts[0]) ? parts[0] : 'chat';
   state.view = view;
   if (view === 'chat') state.chatId = parts[1] || state.chatId || (state.chats.find((c) => !c.archived) || {}).id || '';
   if (view === 'chat' && state.chatId) delete state.unread[state.chatId];
-  state.page = view === 'settings' ? (parts[1] || '') : '';
+  state.page = view === 'settings' || view === 'project' ? (parts[1] || '') : '';
   els.app.classList.remove('drawer');
   document.querySelectorAll('.popover, .menu').forEach((p) => (p.close ? p.close() : p.remove()));   // nothing stays over the new page
   renderNav();
