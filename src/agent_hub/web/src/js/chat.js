@@ -6,6 +6,7 @@ import { ModelPicker, mentionMenu } from './picker.js';
 import { bridge, call } from './bridge.js';
 import { Recorder } from './voice.js';
 import { providerColor } from './usage.js';
+import { fileCard, upload, openFile, openUrl, looksLikePath, kindOf } from './files.js';
 
 export class ChatView {
   constructor(state, hooks) {
@@ -96,7 +97,7 @@ export class ChatView {
     put(this.subEl, 
       statusMark(run.state), h('span', {}, stateLabel(run.state)),
       run.model ? h('span', { class: 'model-line', title: run.model }, '· ' + run.model) : null,
-      project ? h('span', { class: 'pill' }, icon('folder'), project.name) : null,
+      project ? h('a', { class: 'pill', href: '#/project/' + project.id, title: 'Project files: instructions, playbooks, templates' }, icon('folder'), project.name) : null,
       c.mode === 'brainstorm' ? h('span', { class: 'pill' }, icon('brainstorm'), 'Brainstorming') : null,
       wt.branch && wt.path ? h('span', { class: 'pill', title: wt.path }, icon('branch'), `${repoName(wt.repo)} · ${wt.branch}`) : null);
     const conf = this.state.settings || {};
@@ -159,7 +160,16 @@ export class ChatView {
   messageEl(m) {
     if (m.role === 'user') {
       if (['tool_result', 'host_result'].includes(m.kind)) return h('div', { class: 'msg note' }, h('div', { class: 'body' }, 'Results sent back to the assistant.'));
-      return h('div', { class: 'msg user' }, h('div', { class: 'bubble' }, m.content),
+      if (m.kind === 'watch') {
+        const subject = (String(m.content).match(/\nSubject: (.*)/) || [])[1] || '';
+        const from = (String(m.content).match(/\nFrom: (.*)/) || [])[1] || '';
+        return h('div', { class: 'msg note' }, h('div', { class: 'body' }, icon('inbox'),
+          ` The e-mail you were waiting for arrived${from ? ' from ' + from : ''}${subject ? ': “' + subject + '”' : ''}. The assistant continues.`));
+      }
+      const shown = m.display !== undefined ? m.display : m.content;
+      const files = (m.files || []).map((f) => fileCard(f, { compact: true, onOpen: f.id ? () => openFile(f) : null }));
+      return h('div', { class: 'msg user' }, files.length ? h('div', { class: 'msg-files' }, files) : null,
+        shown ? h('div', { class: 'bubble' }, shown) : null,
         m.kind === 'resume' ? h('div', { class: 'meta' }, 'sent again after the interruption') : null);
     }
     if (m.role === 'assistant') {
@@ -251,8 +261,11 @@ export class ChatView {
 
   toolApprovalCard(t) {
     const answer = (allow) => api.post(`/api/v1/chats/${this.chatId}/tool`, { card: t.id, allow }).catch((e) => toast(e.message, 'error'));
-    return card('warn', t.tool.startsWith('todo') ? 'todo' : 'calendar', t.title, h('div', {},
-      h('div', { class: 'card-detail' }, t.detail),
+    const project = t.tool.startsWith('project.');
+    return card('warn', project ? 'playbook' : t.tool.startsWith('todo') ? 'todo' : 'calendar', t.title, h('div', {},
+      project ? h('p', { class: 'card-note' }, 'The assistant wants to save this so it knows how to do the task next time. ' +
+        'Lines with + are added, lines with - removed.') : null,
+      project ? diffView(t.detail) : h('div', { class: 'card-detail' }, t.detail),
       h('div', { class: 'card-actions' }, button('Allow', { kind: 'primary', icon: 'check', onclick: () => answer(true) }),
         button('Deny', { kind: 'danger', onclick: () => answer(false) }))));
   }
@@ -286,6 +299,30 @@ export class ChatView {
         'A to-do with the deadline was created. Fill in the form in the desktop app (Agent Hub › To-do), or ask here for the ' +
         'missing values to be drafted.'), h('div', { class: 'card-actions' },
         button('Open to-do', { onclick: () => { location.hash = '#/todo'; } }), button('Dismiss', { onclick: () => this.dropCard(c) }))));
+    }
+    if (c.kind === 'file') {
+      const f = { name: c.name, size: c.size, kind: c.file_kind || kindOf(c.name), path: c.path };
+      return card('', 'check', c.title || 'File ready', h('div', {},
+        fileCard(f, { meta: c.path, onOpen: () => this.openPath(c.path, c.name) }),
+        c.more ? h('p', { class: 'card-note' }, `and ${c.more} more file(s)`) : null,
+        h('div', { class: 'card-actions' }, button('Dismiss', { onclick: () => this.dropCard(c) }))));
+    }
+    if (c.kind === 'project_file' || c.kind === 'profile_saved') {
+      return card('', c.kind === 'profile_saved' ? 'user' : 'playbook', c.title || 'Saved', h('div', {},
+        h('p', { class: 'card-note' }, c.kind === 'profile_saved'
+          ? 'Saved privately on this computer (never shared, never pushed anywhere): ' + (c.keys || []).join(', ')
+          : `${c.path} is updated. It is used the next time.`),
+        h('div', { class: 'card-actions' },
+          button('Project files', { icon: 'folder', onclick: () => { location.hash = '#/project/' + (c.project || 'general'); } }),
+          button('Dismiss', { onclick: () => this.dropCard(c) }))));
+    }
+    if (c.kind === 'watch') {
+      return card('', 'inbox', c.title || 'Waiting for an e-mail', h('div', {},
+        h('p', { class: 'card-note' }, `${c.detail || ''} — until ${c.until || ''}. When it arrives, this chat continues by itself; ` +
+          'any e-mail it prepares still waits for your Send.'),
+        h('div', { class: 'card-actions' },
+          button('Stop waiting', { onclick: async () => { await api.del('/api/v1/watches/' + c.id).catch((e) => toast(e.message, 'error')); this.dropCard(c); } }),
+          button('Dismiss', { onclick: () => this.dropCard(c) }))));
     }
     if (['created_task', 'created_tasks', 'planned', 'event'].includes(c.kind) || c.uid) {
       return card('', c.kind && c.kind.includes('task') ? 'todo' : 'calendar', (c.title || 'Done'), h('div', {},
@@ -466,7 +503,7 @@ export class ChatView {
     const ctx = bridge() ? button('Attach the active scan', { icon: 'scan', iconOnly: true, kind: 'ghost', onclick: () => this.attachScan() }) : null;
     const wrap = h('div', { class: 'composer-wrap' }, h('div', { class: 'composer' }, this.attachEl, this.input,
       h('div', { class: 'composer-bar' },
-        button('Attach files', { icon: 'attach', iconOnly: true, kind: 'ghost', onclick: () => this.pickFiles() }), ctx, this.micBtn,
+        button('Attach files of any type (or drop them, or paste a file path)', { icon: 'attach', iconOnly: true, kind: 'ghost', onclick: () => this.pickFiles() }), ctx, this.micBtn,
         h('span', { class: 'spacer' }), this.modelSel.el, this.fileInput, this.sendBtn)));
     wrap.addEventListener('dragover', (e) => { e.preventDefault(); wrap.classList.add('drop-hint'); });
     wrap.addEventListener('dragleave', () => wrap.classList.remove('drop-hint'));
@@ -507,6 +544,14 @@ export class ChatView {
   async send() {
     const text = this.input.value.trim();
     if (!text && !this.attachments.length) return;
+    const pending = this.attachments.filter((a) => a.promise && ['uploading', 'reading'].includes(a.status));
+    if (pending.length) {
+      this.sendBtn.disabled = true;
+      await Promise.all(pending.map((a) => a.promise));
+      this.sendBtn.disabled = false;
+    }
+    const failed = this.attachments.filter((a) => a.status === 'error');
+    if (failed.length) { toast(`${failed[0].name}: ${failed[0].error || 'could not be attached'} — remove it or attach it again.`, 'error'); return; }
     if (!this.chatId) {
       const chat = await api.post('/api/v1/chats', { backend: this.modelSel.value || 'auto' });
       this.state.chats.unshift(chat);
@@ -515,13 +560,15 @@ export class ChatView {
       this.chat = await api.get(`/api/v1/chats/${chat.id}`);
       this.renderAll();
     }
-    const body = { text, attachments: this.attachments, backend: this.modelSel.value };
+    const attachments = this.attachments.map((a) => (a.id ? { id: a.id, name: a.name } : a.text !== undefined ? { name: a.name, text: a.text } : null)).filter(Boolean);
+    const body = { text, attachments, backend: this.modelSel.value };
+    const kept = this.attachments;
     this.input.value = '';
     this.attachments = [];
     this.renderAttachments();
     this.autosize();
     try { await api.post(`/api/v1/chats/${this.chatId}/send`, body); }
-    catch (e) { toast(e.message, 'error'); this.input.value = text; }
+    catch (e) { toast(e.message, 'error'); this.input.value = text; this.attachments = kept; this.renderAttachments(); }
   }
 
   stop() { api.post(`/api/v1/chats/${this.chatId}/stop`).catch(() => {}); }
@@ -547,29 +594,65 @@ export class ChatView {
     this.hooks.openChat(chat.id);
   }
 
-  // files
+  // files: any type; each one shows a card (uploading → reading → ready, or why it failed)
   async pickFiles() {
     if (bridge()) {
-      const files = await call('pickFiles');
-      try { for (const f of JSON.parse(files || '[]')) this.attachments.push(f); } catch {}
-      this.renderAttachments();
+      let picked = [];
+      try { picked = JSON.parse(await call('pickFiles') || '[]'); } catch {}
+      for (const f of picked) this.addPath(f.path, f.name, f.size);
       return;
     }
     this.fileInput.click();
   }
 
-  async addFiles(list) {
-    for (const f of list || []) {
-      if (f.size > 2_000_000) { toast(`${f.name}: too large (2 MB at most for text files)`, 'error'); continue; }
-      const text = await f.text().catch(() => '');
-      if (text.includes('\u0000')) { toast(`${f.name}: not a text file`, 'error'); continue; }
-      this.attachments.push({ name: f.name, text });
+  addFiles(list) {
+    for (const file of list || []) {
+      const entry = { name: file.name, size: file.size, kind: kindOf(file.name), status: 'uploading', progress: 0 };
+      this.attachments.push(entry);
+      entry.promise = upload(file, (fr) => { entry.progress = fr; this.renderAttachments(); })
+        .then((meta) => { Object.assign(entry, meta, { status: meta.error ? 'warn' : 'ready' }); })
+        .catch((e) => { entry.status = 'error'; entry.error = e.message; })
+        .finally(() => this.renderAttachments());
     }
     this.fileInput.value = '';
     this.renderAttachments();
   }
 
-  pasteFiles(e) { if (e.clipboardData && e.clipboardData.files.length) { e.preventDefault(); this.addFiles(e.clipboardData.files); } }
+  // a file on the engine's computer (picked in the app window, or a pasted path)
+  addPath(path, name = '', size = 0) {
+    const entry = { name: name || String(path).split(/[\\/]/).pop(), size, kind: kindOf(name || path), status: 'reading', path };
+    this.attachments.push(entry);
+    entry.promise = api.post('/api/v1/files/from-path', { path })
+      .then((meta) => { Object.assign(entry, meta, { status: meta.error ? 'warn' : 'ready' }); })
+      .catch(async (e) => {
+        if (bridge() && e.status === 404) {         // the engine runs elsewhere (a server): send the bytes instead
+          try {
+            const b64 = await call('readFile', path);
+            if (!b64) throw new Error(e.message);
+            const bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
+            const meta = await upload(new File([bytes], entry.name), (fr) => { entry.status = 'uploading'; entry.progress = fr; this.renderAttachments(); });
+            Object.assign(entry, meta, { status: meta.error ? 'warn' : 'ready' });
+            return;
+          } catch (err) { entry.error = err.message; }
+        } else entry.error = e.message;
+        entry.status = 'error';
+      })
+      .finally(() => this.renderAttachments());
+    this.renderAttachments();
+  }
+
+  pasteFiles(e) {
+    if (!e.clipboardData) return;
+    if (e.clipboardData.files.length) { e.preventDefault(); this.addFiles(e.clipboardData.files); return; }
+    const path = looksLikePath(e.clipboardData.getData('text'));
+    if (path && this.state.settings.attach_paths !== false) { e.preventDefault(); this.addPath(path); }
+  }
+
+  openPath(path, name) {
+    const lib = String(path || '').match(/[\\/]library[\\/]([^\\/]+)[\\/](.+)$/);
+    if (lib) openUrl(`/api/v1/projects/${lib[1]}/library/file?path=${encodeURIComponent(lib[2].replace(/\\/g, '/'))}`, name);
+    else toast(path);
+  }
 
   async attachScan() {
     const text = await call('scanContext');
@@ -578,9 +661,11 @@ export class ChatView {
   }
 
   renderAttachments() {
-    put(this.attachEl, this.attachments.map((a, i) => h('span', { class: 'pill' }, icon('attach'), a.name,
-      h('button', { class: 'btn ghost small', type: 'button', 'aria-label': 'Remove ' + a.name,
-        onclick: () => { this.attachments.splice(i, 1); this.renderAttachments(); } }, icon('close')))));
+    put(this.attachEl, this.attachments.map((a, i) => fileCard(a.text !== undefined && !a.status ? { ...a, kind: 'text', size: a.text.length } : a, {
+      status: a.status || 'ready', progress: a.progress, error: a.error,
+      meta: a.status === 'error' ? a.error : undefined,
+      onOpen: a.id ? () => openFile(a) : null,
+      onRemove: () => { this.attachments.splice(i, 1); this.renderAttachments(); } })));
   }
 
   // voice: browser microphone → 16 kHz PCM → the engine transcribes

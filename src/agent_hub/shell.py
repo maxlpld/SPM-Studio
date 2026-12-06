@@ -15,7 +15,7 @@ from PySide6.QtWidgets import QDockWidget, QFileDialog, QMainWindow, QMessageBox
 
 from .host import current as current_host
 
-MAX_ATTACH = 2_000_000
+MAX_ATTACH = 50_000_000
 
 
 def webengine_available() -> bool:
@@ -140,20 +140,30 @@ class Bridge(QObject):
 
     @Slot(result=str)
     def pickFiles(self) -> str:
+        """Files of any type: their paths (the page asks the engine to read them, or reads them with readFile
+        when the engine runs on another computer)."""
         files, _ = QFileDialog.getOpenFileNames(self.view, 'Attach files')
         out = []
-        for name in files[:10]:
+        for name in files[:20]:
             p = Path(name)
             try:
-                if p.stat().st_size > MAX_ATTACH:
-                    continue
-                data = p.read_bytes()
-                if b'\x00' in data[:4096]:
-                    continue
-                out.append({'name': p.name, 'text': data.decode('utf8', 'replace')})
+                out.append({'name': p.name, 'path': str(p), 'size': p.stat().st_size})
             except OSError:
                 continue
         return json.dumps(out)
+
+    @Slot(str, result=str)
+    def readFile(self, path: str) -> str:
+        """A file the user picked, base64-encoded (for an engine on a server)."""
+        import base64
+        from .files import is_sensitive
+        p = Path(path)
+        try:
+            if is_sensitive(p) or not p.is_file() or p.stat().st_size > MAX_ATTACH:
+                return ''
+            return base64.b64encode(p.read_bytes()).decode('ascii')
+        except OSError:
+            return ''
 
     @Slot(result=str)
     def scanContext(self) -> str:

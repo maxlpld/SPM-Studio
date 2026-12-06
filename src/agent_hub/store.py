@@ -256,7 +256,7 @@ class Store:
         idx = max((i for i, m in enumerate(chat['messages']) if m['role'] == 'user'), default=-1)
         if idx < 0:
             return ''
-        text = chat['messages'][idx]['content']
+        text = chat['messages'][idx].get('display', chat['messages'][idx]['content'])
         chat['messages'] = chat['messages'][:idx]
         chat['seen_by'] = {}
         self.save_chat(chat)
@@ -290,7 +290,9 @@ class Store:
         chat['messages'].append(message)
         chat['updated'] = _now()
         if role == 'user' and not chat.get('titled'):
-            chat['title'] = auto_title(content)
+            files = extra.get('files') or []
+            chat['title'] = auto_title(extra.get('display') or content) if (extra.get('display') or not files) \
+                else auto_title(files[0].get('name', 'File'))
             chat['titled'] = True
         self.save_chat(chat)
         return message

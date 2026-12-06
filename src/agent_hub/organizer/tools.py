@@ -32,13 +32,23 @@ BLOCK = re.compile(r'<hub-tool>\s*(\{.*?\})\s*</hub-tool>', re.S)
 MAX_ROUNDS = 4
 MAX_PER_REPLY = 12
 READ = {'calendar.list', 'calendar.search', 'calendar.free_time', 'todo.list', 'todo.plan_day', 'mail.list',
-        'mail.search', 'mail.read', 'mail.accounts', 'mail.outbox'}
+        'mail.search', 'mail.read', 'mail.accounts', 'mail.outbox', 'files.find', 'files.read', 'project.files',
+        'project.read', 'mail.watches'}
 CREATE = {'calendar.create', 'calendar.plan', 'calendar.remind', 'todo.create', 'todo.prepare_event',
-          'admin.check'}
+          'admin.check', 'project.keep', 'project.profile', 'project.output', 'fill.pdf', 'fill.cells', 'fill.doc',
+          'file.to_pdf', 'mail.save_attachment', 'mail.watch', 'mail.unwatch'}
+# changes to the project's shared instructions and playbooks: an approval card showing the change (full access: run)
+LIBRARY = {'project.write'}
+# tools that need the chat's project (Agent Hub's engine passes it; elsewhere they explain they are unavailable)
+CONTEXT = {'files.find', 'files.read', 'project.files', 'project.read', 'project.keep', 'project.profile',
+           'project.output', 'project.write', 'fill.pdf', 'fill.cells', 'fill.doc', 'file.to_pdf',
+           'mail.save_attachment', 'mail.watch', 'mail.unwatch', 'mail.watches'}
+FOLLOWUP = {'admin.check', 'calendar.plan', 'todo.plan_day', 'fill.pdf', 'fill.cells', 'fill.doc', 'file.to_pdf',
+            'mail.save_attachment', 'project.keep', 'project.output'}
 CHANGE = {'calendar.update', 'calendar.delete', 'todo.update', 'todo.complete', 'todo.delete'}
 MAIL_OUT = {'mail.send', 'mail.reply', 'mail.forward', 'mail.move', 'mail.draft'}
 NETWORK = {'mail.list', 'mail.search', 'mail.read', 'mail.reply', 'mail.forward', 'admin.check'}
-TOOLS = READ | CREATE | CHANGE | MAIL_OUT
+TOOLS = READ | CREATE | CHANGE | MAIL_OUT | LIBRARY
 
 
 def parse(reply: str) -> list[dict]:
@@ -74,6 +84,8 @@ def decision(request: dict, conf: dict, organizer) -> str:
         return 'run'
     if conf.get('full_access'):
         return 'run'
+    if tool in LIBRARY:
+        return 'ask'
     owner = _owner(tool, request, organizer)
     return 'run' if owner == 'assistant' else 'ask'
 
@@ -89,7 +101,7 @@ def _owner(tool: str, request: dict, organizer) -> str:
         return 'assistant'                           # nothing to protect: the call fails with "not found"
 
 
-def describe(request: dict, organizer=None) -> tuple[str, str]:
+def describe(request: dict, organizer=None, ctx=None) -> tuple[str, str]:
     """(title, detail) for the approval card."""
     tool = request.get('tool', '')
     if tool.startswith('calendar.'):
@@ -110,11 +122,33 @@ def describe(request: dict, organizer=None) -> tuple[str, str]:
         verb = {'todo.delete': 'Delete your to-do', 'todo.complete': 'Mark your to-do done'}.get(tool,
                                                                                                'Change your to-do')
         return verb, f"{t.get('title', request.get('id', ''))}" + (f'\n→ {changes}' if changes else '')
+    if tool == 'project.write':
+        return library_change(request, ctx)
     return 'Use ' + tool, json.dumps({k: v for k, v in request.items() if k != 'tool'})[:600]
 
 
+def library_change(request: dict, ctx=None) -> tuple[str, str]:
+    """Title and a line diff for the approval card of a change to instructions.md or a playbook."""
+    import difflib
+    rel = str(request.get('file', ''))
+    old = ''
+    lib = (ctx or {}).get('library')
+    if lib is not None:
+        try:
+            old = lib.read(_pid(ctx), rel)
+        except (OSError, ValueError):
+            old = ''
+    new = str(request.get('content', ''))
+    diff = '\n'.join(list(difflib.unified_diff(old.splitlines(), new.splitlines(), 'before', 'after', lineterm='',
+                                               n=2))[2:])
+    verb = 'Update' if old else 'Create'
+    why = f"\nWhy: {request['reason']}" if request.get('reason') else ''
+    return f'{verb} the project file {rel}', (diff or new)[:6000] + why
+
+
 # ------------------------------------------------------------------------------------------ dispatch
-def dispatch(request: dict, organizer, conf: dict | None = None, approved: bool = False, origin: str = 'assistant'):
+def dispatch(request: dict, organizer, conf: dict | None = None, approved: bool = False, origin: str = 'assistant',
+             ctx: dict | None = None):
     """Run one request after :func:`decision`. Returns ``{'ok', 'text', 'tool', 'card'?, 'pending'?}``.
 
     ``approved`` means the user answered an approval card for a change of their own event / to-do. It has no
@@ -125,14 +159,20 @@ def dispatch(request: dict, organizer, conf: dict | None = None, approved: bool 
         verdict = decision(request, conf, organizer)
         if verdict == 'refuse':
             raise ValueError(f'Unknown tool {tool!r}. Available: ' + ', '.join(sorted(TOOLS)))
+        if tool in CONTEXT and not ctx:
+            raise ValueError(f'{tool} is available in the web interface of Agent Hub (Settings › General › '
+                             'Interface), not in this window')
         if verdict == 'ask' and not approved:
-            title, detail = describe(request, organizer)
+            title, detail = describe(request, organizer, ctx)
             return {'ok': True, 'tool': tool, 'pending': 'approval', 'title': title, 'detail': detail,
                     'text': 'Waiting for the user to approve: ' + title}
         if verdict == 'outbox':
             return _mail_out(request, organizer, origin)
-        handler = HANDLERS[tool]
-        result = handler(request, organizer)
+        if tool in CONTEXT:
+            from . import project_tools
+            result = project_tools.HANDLERS[tool](request, organizer, ctx)
+        else:
+            result = HANDLERS[tool](request, organizer)
         if isinstance(result, str):
             result = {'text': result}
         return {'ok': True, 'tool': tool, **result}
@@ -142,8 +182,11 @@ def dispatch(request: dict, organizer, conf: dict | None = None, approved: bool 
 
 
 def needs_followup(results: list[dict]) -> bool:
-    return any(r['tool'] in READ or not r['ok'] or r['tool'] in ('admin.check', 'calendar.plan', 'todo.plan_day')
-               for r in results)
+    return any(r['tool'] in READ or not r['ok'] or r['tool'] in FOLLOWUP for r in results)
+
+
+def _pid(ctx) -> str:
+    return ((ctx or {}).get('project') or {}).get('id', '') or 'general'
 
 
 def result_message(results: list[dict]) -> str:
@@ -606,7 +649,18 @@ Agent Hub runs them after your reply and sends you the results of reads; then co
 - todo.prepare_event {{uid, tasks: [{{purpose: prep|follow-up|…, title, due?}}]}} — preparation / follow-up to-dos for a
   meeting, presentation or deadline, linked to the event (never duplicated)
 - todo.update {{id, …}} · todo.complete {{id, done?}} · todo.delete {{id}}
-A to-do with a due date appears in the calendar automatically (linked both ways): do not create a second event for it."""
+A to-do with a due date appears in the calendar automatically (linked both ways): do not create a second event for it.
+Files and project files (the project's instructions, playbooks, templates and private values):
+- files.find {{query, where?: folder, kind?: pdf|sheet|doc|image|…}} — find a file on this computer by name ("the
+  newest invoice in Downloads": query "invoice", where "~/Downloads"); files.read {{path}} — read any file type
+- project.files {{}} · project.read {{file}} · project.write {{file, content, reason}} — instructions.md and
+  playbooks/*.md (the user approves the change) · project.keep {{path, as?, section?: templates}} — keep a file in the
+  project; a newer version replaces the old one (archived) · project.profile {{values: {{"me.name": "…",
+  "supervisor.email": "…"}}}} — save the user's private values (me.* = used by every project) · project.output {{name}}
+- fill.pdf {{template, values: {{field name: value}}, output?}} · fill.cells {{template, cells: {{"Sheet!C14": value}},
+  output?}} (ODS / XLSX) · fill.doc {{template, values: {{placeholder: value}}, items?: [{{…}}], output?}} (ODT / DOCX /
+  ODS / XLSX with {{{{placeholders}}}}; a table row with {{{{item.x}}}} repeats per item) · file.to_pdf {{path}} — filled
+  copies go to the project's outputs/ folder; templates are never changed"""
     if accounts:
         names = ', '.join(f"{a['label']} (id {a['id']})" for a in accounts)
         text += f"""
@@ -616,6 +670,10 @@ E-mail accounts: {names}.
   mail.forward {{uid, to, body?}} · mail.move {{uid, folder, target}}
 - admin.check {{uid, folder?}} — an e-mail asking the user to fill something in (home-office days, a form, a timesheet):
   creates the to-do with the deadline, gathers values from the calendar and earlier answers, and shows a form card
+- mail.save_attachment {{uid, folder?, account?, index?}} — save an e-mail's attachments into the project (inbox/)
+- mail.watch {{from?, subject?, contains?, then, days?: 60}} — when an e-mail matching it arrives (an answer you wait
+  for: a signed form, an offer), Agent Hub saves its attachments and continues THIS chat with `then` (the next step,
+  e.g. "draft the reply to HR with the signed form attached"); mail.watches {{}} · mail.unwatch {{id}}
 SENDING RULE: you never send, reply, forward or move e-mail yourself. These requests only put a proposal in the outbox;
 the user reads the full message and presses Send (or edits / discards it). Never claim a message was sent."""
     return text

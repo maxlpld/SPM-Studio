@@ -23,7 +23,7 @@ const SERVER_SUMMARY = ['Your server runs the agents, so they keep working when 
   'Your phone and PC reach it through Tailscale, a private network.', 'Nothing is open to the internet.'];
 // each page: [section title ('' = none), builder]
 const SECTIONS = {
-  general: [['Interface', 'page_general'], ['Start', 'sec_start'], ['Notifications', 'page_notifications'],
+  general: [['Interface', 'page_general'], ['Start', 'sec_start'], ['Files', 'sec_files'], ['Notifications', 'page_notifications'],
     ['Back up and move', 'sec_backup'], ['Share a profile', 'page_profile']],
   accounts: [['Cloud subscriptions', 'sec_subscriptions'], ['API keys and local models', 'page_models']],
   agents: [['', 'sec_agents'], ['', 'sec_worktrees_advanced']],
@@ -165,6 +165,17 @@ export class SettingsView {
         h('small', {}, 'Starts the engine when you log in.')),
       h('div', { class: 'row' }, button('Run first-run setup again', { icon: 'sparkle', onclick: async () => {
         await this.save({ first_run_done: false }); location.reload(); } }))));
+  }
+
+  sec_files(p) {
+    const c = this.conf;
+    const roots = h('textarea', { rows: 3, placeholder: 'One folder per line, e.g. ~/Downloads' }, (c.file_search_roots || []).join('\n'));
+    p.append(h('div', { class: 'section' },
+      toggle('Attach file paths', c.attach_paths !== false, (v) => this.save({ attach_paths: v }),
+        'A file path written in a message is attached to it.'),
+      h('label', { class: 'field' }, h('span', {}, 'Search folders'), roots,
+        h('small', {}, 'Where the assistant looks for a file you name. Empty: Downloads, Desktop, Documents, then your home folder. Key and password files are never read.')),
+      h('div', { class: 'row' }, button('Save folders', { onclick: () => this.save({ file_search_roots: roots.value.split('\n').map((s) => s.trim()).filter(Boolean) }) }))));
   }
 
   sec_backup(p) {
@@ -643,7 +654,8 @@ export class SettingsView {
       toggle('Check in background', c.mail_poll !== false, (v) => this.save({ mail_poll: v }), 'Look for new mail while an account is connected.')),
     h('div', { class: 'section' }, h('h3', {}, 'Assistant'),
       toggle('Assistant drafts mail', c.assistant_mail !== false, (v) => this.save({ assistant_mail: v }), 'Drafts wait in the outbox; nothing is sent without your click.'),
-      toggle('Spot admin e-mails', c.admin_mail_detection !== false, (v) => this.save({ admin_mail_detection: v }), 'A form or deadline in an e-mail becomes a to-do with a form card.')));
+      toggle('Spot admin e-mails', c.admin_mail_detection !== false, (v) => this.save({ admin_mail_detection: v }), 'A form or deadline in an e-mail becomes a to-do with a form card.'),
+      toggle('Wait for answers', c.mail_watches !== false, (v) => this.save({ mail_watches: v }), 'A chat waiting for an e-mail (a signed form, an offer) goes on by itself when it arrives.')));
   }
 
   // before 0.7 one page held the calendar, the to-do list and e-mail

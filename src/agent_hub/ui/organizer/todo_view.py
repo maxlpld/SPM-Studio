@@ -433,6 +433,15 @@ class Details(QScrollArea):
         self.new_sub.returnPressed.connect(self._add_sub)
         self.subs.itemChanged.connect(self._sub_changed)
         self.setEnabled(False)
+        self.fit_width()
+
+    def fit_width(self):
+        """Never narrower than the content needs (fonts and styles differ per system), so nothing sticks out of
+        the viewport: room for the content, the frame and the vertical scroll bar."""
+        need = (self.widget().minimumSizeHint().width() + 2 * self.frameWidth()
+                + self.verticalScrollBar().sizeHint().width())
+        self.setMinimumWidth(max(DETAILS_MIN, need))
+        return self.minimumWidth()
 
     def show_task(self, tid: str):
         task = self.org.todo.get(tid) if tid else None
@@ -844,14 +853,25 @@ class TodoWindow(QMainWindow):
             self.details.show()
             if self.compact_mode:
                 self.split.widget(1).hide()
-            sizes = self.split.sizes()
-            total = sum(sizes)
-            width = min(self.panel_width, max(DETAILS_MIN, total - (sizes[0] if self.side.isVisible() else 0) - 260))
-            self.split.setSizes([sizes[0], max(0, total - sizes[0] - width), width])
+            self._apply_panel_width()
+            QTimer.singleShot(0, self._apply_panel_width)  # again once the window's layout has settled
         if focus_title:
             self.details.title.setFocus()
             self.details.title.selectAll()
         return True
+
+    def _apply_panel_width(self):
+        if not self.details.isVisible():
+            return
+        minimum = self.details.fit_width()
+        sizes = self.split.sizes()
+        total = sum(sizes)
+        center = self.split.widget(1)
+        room = center.minimumWidth() or center.minimumSizeHint().width()   # what the list itself needs
+        width = min(max(self.panel_width, minimum),
+                    max(minimum, total - (sizes[0] if self.side.isVisible() else 0) - room))
+        if sizes[2] != width:
+            self.split.setSizes([sizes[0], max(0, total - sizes[0] - width), width])
 
     def close_details(self):
         if not self.details.isVisible():
@@ -865,7 +885,7 @@ class TodoWindow(QMainWindow):
         if not self.details.isVisible():
             return
         width = self.split.sizes()[2]
-        if width >= DETAILS_MIN and width != self.panel_width:
+        if width >= self.details.minimumWidth() and width != self.panel_width:
             self.panel_width = width
             self._save_width.start()
 

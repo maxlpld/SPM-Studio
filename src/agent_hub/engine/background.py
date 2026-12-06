@@ -38,6 +38,7 @@ class Ticker(Owner):
         self._sync_next = 0.0
         self._workers = []
         self.summary = {}
+        self._arrived = []                  # watched e-mails waiting for their chat to be free
 
     def start(self):
         from ..organizer import reminders
@@ -72,6 +73,7 @@ class Ticker(Owner):
             if time.time() >= self._sync_next:
                 self._sync_next = time.time() + 300
                 self._sync()
+            self._deliver_arrivals()
             accounts = org.mail.connected() if conf.get('mail_poll', True) else []
             if accounts and time.time() >= self._mail_next:
                 self._mail_next = time.time() + 60 * min(int(a.get('poll_minutes') or 5) for a in accounts)
@@ -106,6 +108,7 @@ class Ticker(Owner):
     def _check_mail(self, accounts, conf):
         from ..organizer import admin
         org = self.engine.organizer
+        watches = getattr(self.engine, 'watches', None) if conf.get('mail_watches', True) else None
 
         def work():
             found = []
@@ -114,6 +117,8 @@ class Ticker(Owner):
                 for folder in acc.get('folders') or ['INBOX']:
                     msgs = client.recent(folder, days=3, limit=40)
                     org.mail.remember(msgs)
+                    if watches is not None and watches.items():
+                        found.extend(self._watched(watches, msgs, acc, folder))
                     if not (conf.get('admin_mail_detection', True) and acc.get('admin_detection', True)):
                         continue
                     for m in msgs:
@@ -132,9 +137,57 @@ class Ticker(Owner):
             return found
         self._run('mail', work)
 
+    def _watched(self, watches, msgs, acc, folder) -> list[dict]:
+        """Messages answering a watch: their attachments are saved into the watch's project (worker thread)."""
+        from ..organizer.project_tools import save_attachments
+        out, seen = [], []
+        for m in msgs:
+            key = 'watch|' + (m.get('message_id') or f"{m['account']}|{folder}|{m['uid']}")
+            if watches.seen(key):
+                continue
+            seen.append(key)
+            w = watches.first_match(m)
+            if w is None:
+                continue
+            full = m
+            try:
+                full = org_message = self.engine.organizer.mail.client(acc['id']).message(str(m['uid']), folder)
+                ctx = {'library': self.engine.library, 'project': {'id': w.get('project') or 'general'}}
+                saved = save_attachments(self.engine.organizer, ctx, acc['id'], str(m['uid']), folder) \
+                    if org_message.get('attachments') else []
+            except Exception as exc:                       # the chat still continues and can retry the download
+                saved = [f'(could not save the attachments: {str(exc)[:160]})']
+            watches.mark_done(w['id'], key)
+            out.append({'kind': 'watch', 'watch': w, 'message': dict(full, folder=folder), 'saved': saved})
+        watches.mark_seen(seen)
+        return out
+
+    def _deliver_arrivals(self):
+        from ..organizer.watches import arrival_text
+        waiting, self._arrived = self._arrived, []
+        for hit in waiting:
+            w = hit['watch']
+            chat = self.engine.store.get_chat(w.get('chat', ''))
+            if chat is None:
+                continue
+            run = self.engine.run_for(chat['id'])
+            if run.state == 'interrupted':
+                run.set_state('idle')
+            text = arrival_text(w, hit['message'], hit['saved'])
+            if run.send(text, chat.get('backend') or 'auto', kind='watch'):
+                self.engine.notify('reminder', 'The answer arrived', hit['message'].get('subject', '') or
+                                   w.get('label', ''), chat=chat['id'])
+            else:
+                self._arrived.append(hit)                 # the chat is busy: next tick
+
     def _done(self, kind, result):
         self.engine.events.publish('organizer.changed', kind=kind)
         if kind == 'mail':
+            watched = [c for c in result or [] if c.get('kind') == 'watch']
+            if watched:
+                self._arrived.extend(watched)
+                self._deliver_arrivals()
+            result = [c for c in result or [] if c.get('kind') != 'watch']
             for card in result or []:
                 self.engine.events.publish('admin.found', card=card)
                 self.engine.notify('reminder', 'Administrative e-mail', card.get('subject', ''), item={
