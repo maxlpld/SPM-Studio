@@ -5,7 +5,7 @@ import { h, icon, button, clear, toast, menu, markdown, dialog, confirmDialog, p
 import { ModelPicker, mentionMenu } from './picker.js';
 import { bridge, call } from './bridge.js';
 import { Recorder } from './voice.js';
-import { providerColor } from './usage.js';
+import { providerColor, providerIcon } from './usage.js';
 import { fileCard, upload, openFile, openUrl, looksLikePath, kindOf } from './files.js';
 
 export class ChatView {
@@ -37,6 +37,7 @@ export class ChatView {
     container.append(h('div', { class: 'chat' }, top, this.messagesEl, this.composer));
     if (!chatId) { this.renderEmpty(); this.syncComposer(); return; }
     let chat;
+    const seen = runEvents(this.state, chatId);
     try {
       chat = await api.get(`/api/v1/chats/${chatId}`);
     } catch (err) {
@@ -45,7 +46,7 @@ export class ChatView {
     }
     if (this.chatId !== chatId || this.container !== container) return;      // another chat was opened meanwhile
     this.chat = chat;
-    if (this.chat.run) this.state.runs[chatId] = this.chat.run;
+    keepRun(this.state, chatId, this.chat.run, seen);
     this.renderAll();
     this.input.focus();
     if (this.state.pendingAsk && this.state.pendingAsk.chat === chatId) {     // asked by the host application
@@ -67,8 +68,12 @@ export class ChatView {
 
   async reload() {
     if (!this.chatId) return;
-    try { this.chat = await api.get(`/api/v1/chats/${this.chatId}`); } catch { return; }
-    if (this.chat.run) this.state.runs[this.chatId] = this.chat.run;
+    const chatId = this.chatId, seen = runEvents(this.state, chatId);
+    let chat;
+    try { chat = await api.get(`/api/v1/chats/${chatId}`); } catch { return; }
+    if (this.chatId !== chatId) return;
+    this.chat = chat;
+    keepRun(this.state, chatId, chat.run, seen);
     this.renderAll();
   }
 
@@ -189,12 +194,16 @@ export class ChatView {
       const u = m.usage || {};
       const tokens = (u.input_tokens || 0) + (u.output_tokens || 0);
       const meta = h('div', { class: 'meta' },
-        m.group ? h('span', { class: 'prov', style: { background: providerColor(m.group, (m.backend || '').split(':')[1]) } }) : null,
+        m.group ? providerIcon(m.group, (m.backend || '').split(':')[1] || '', m.local) : null,
         m.model ? h('span', { class: 'answered-by', title: 'Answered by ' + m.model + (m.actual_model ? ' · ' + m.actual_model : '') },
           m.model + (m.actual_model && !String(m.model).includes(m.actual_model) ? ' · ' + m.actual_model : ''))
           : m.actual_model ? h('span', {}, m.actual_model) : null,
         tokens ? h('span', {}, `${tokens.toLocaleString()} tokens${u.source ? '' : ' (estimated)'}`) : null,
-        u.cost_usd ? h('span', {}, `$${Number(u.cost_usd).toFixed(4)}`) : null,
+        // 0.11: a subscription (Claude Code, Codex) costs nothing extra: no price. Claude Code reports what the
+        // turn would cost on the API; that stays in the tooltip only. A price is shown for API keys, which bill.
+        subscription(m) ? h('span', { class: 'plan', title: u.cost_usd ? `Included in your subscription (on the API it would cost $${Number(u.cost_usd).toFixed(4)})` : 'Included in your subscription' }, 'included in your plan')
+          : u.cost_usd ? h('span', { title: 'Billed to your API key' }, `$${Number(u.cost_usd).toFixed(4)}`) : null,
+        (m.route || []).length ? h('span', { class: 'route', title: m.route.join(' · ') }, m.route[m.route.length - 1]) : null,
         m.duration_s ? h('span', {}, `${m.duration_s} s`) : null,
         h('span', { class: 'msg-actions' },
           button('Copy', { icon: 'copy', iconOnly: true, kind: 'ghost small', onclick: () => { navigator.clipboard.writeText(m.content); toast('Copied'); } })));
@@ -775,4 +784,26 @@ export async function editDraft(item) {
 
 function notifyLocal(title) {
   try { if (Notification.permission === 'granted') new Notification('Mona: approval needed', { body: title }); } catch {}
+}
+
+// Answered through a subscription (no extra cost): Claude Code, Codex, Pi signed in with an account, or any agent
+// whose account group is a subscription. API keys bill per token; local models are free.
+function subscription(m) {
+  const kind = m.connection || '';
+  if (kind === 'api' || kind === 'ollama' || m.local) return false;
+  return ['claude-code', 'codex', 'pi'].includes(kind) || ['anthropic', 'openai'].includes(m.group || '');
+}
+
+// 0.11: a chat fetched while its run was changing must not overwrite the newer state the live events brought
+// (a reply that finished during the fetch stayed "running" and the composer kept its Stop button).
+function runEvents(state, chatId) { return (state.runSeq || {})[chatId] || 0; }
+function keepRun(state, chatId, run, seen) {
+  if (!run) return;
+  const now = state.runs[chatId];
+  if (now && runEvents(state, chatId) !== seen) {          // events arrived meanwhile: keep their state and text
+    state.runs[chatId] = { ...run, state: now.state, partial: now.partial, info: now.info, model: now.model,
+      activity: now.activity };
+    return;
+  }
+  state.runs[chatId] = run;
 }

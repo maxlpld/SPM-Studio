@@ -95,7 +95,8 @@ class Api(NewspaperRoutes):
         r('GET', '/api/v1/accounts', self.accounts)
         r('POST', '/api/v1/accounts/refresh', self.refresh_accounts)
         r('GET', '/api/v1/updates/check', self.updates_check)
-        r('POST', '/api/v1/updates/install', self.updates_install)    # 0.9.1: any paired device; runs on the engine
+        r('POST', '/api/v1/updates/install', self.updates_install)
+        r('GET', '/api/v1/updates/progress', self.updates_progress)    # 0.9.1: any paired device; runs on the engine
         r('POST', '/api/v1/engine/handoff', self.engine_handoff, local=True)
         r('PUT', '/api/v1/settings', self.put_settings)
         r('GET', '/api/v1/providers', self.providers)
@@ -132,11 +133,24 @@ class Api(NewspaperRoutes):
         r('POST', '/api/v1/todo/quick', self.todo_quick)
         r('PATCH', '/api/v1/todo/tasks/{id}', self.todo_update)
         r('DELETE', '/api/v1/todo/tasks/{id}', self.todo_delete)
+        # 0.11: several notes, with projects, tags and pins
+        r('GET', '/api/v1/notes', self.notes_list)
+        r('POST', '/api/v1/notes', self.notes_create)
+        r('GET', '/api/v1/notes/{id}', lambda q: self.org_call(lambda o: o.notes.get(q.params['id'])))
+        r('PUT', '/api/v1/notes/{id}', self.notes_update)
+        r('DELETE', '/api/v1/notes/{id}', self.notes_delete)
         r('GET', '/api/v1/todo/notes', self.todo_notes)                 # 0.9.2: the Notes page on every device
         r('PUT', '/api/v1/todo/notes', self.todo_set_notes)
         r('GET', '/api/v1/mail/accounts', lambda q: {'accounts': self.org_call(
             lambda o: [self._account(a) for a in o.mail.accounts()])})
         r('GET', '/api/v1/mail/messages', self.mail_messages)
+        # 0.11: mail accounts from any device (the web interface is the app everywhere); passwords go to the keyring
+        # or the engine's encrypted vault, never to a file in plain text, and are never sent back
+        r('GET', '/api/v1/mail/presets', self.mail_presets)
+        r('POST', '/api/v1/mail/accounts', self.mail_add_account)
+        r('POST', '/api/v1/mail/accounts/test', self.mail_test_account)
+        r('PATCH', '/api/v1/mail/accounts/{id}', self.mail_update_account)
+        r('DELETE', '/api/v1/mail/accounts/{id}', self.mail_remove_account)
         r('GET', '/api/v1/outbox', lambda q: {'items': self.org_call(lambda o: o.mail.outbox.items())})
         r('POST', '/api/v1/outbox/{id}/send', self.outbox_send)
         r('PATCH', '/api/v1/outbox/{id}', self.outbox_edit)
@@ -740,7 +754,14 @@ class Api(NewspaperRoutes):
                 return {'ok': False, 'error': str(exc), 'version': release['version']}
             return {'ok': True, 'error': '', 'version': info['version'], 'hosted': True}
         from . import selfupdate
+        if q.get('background'):                     # 0.11: the page follows /api/v1/updates/progress
+            return selfupdate.start(self.engine, release, self.engine.root / 'updates')
         return selfupdate.apply(self.engine, release, self.engine.root / 'updates')
+
+    def updates_progress(self, q):
+        from . import selfupdate
+        from .. import __version__
+        return dict(selfupdate.progress(), current=__version__)
 
     def badges(self, q):
         """Sidebar badges: events left today, tasks due today or overdue, unread mail and drafts waiting."""
@@ -987,6 +1008,40 @@ class Api(NewspaperRoutes):
         self.engine.events.publish('organizer.changed', kind='todo')
         return task
 
+    def notes_list(self, q):
+        project = q.q('project', None) if 'project' in (q.query or {}) else None
+        links = {k: q.q(k) for k in ('task', 'event', 'chat') if q.q(k)}
+        return self.org_call(lambda o: {'notes': o.notes.list(project=project, query=q.q('q', ''),
+                                                              archived=q.q('archived', '') == '1', tag=q.q('tag', ''),
+                                                              links=links or None),
+                                        'tags': o.notes.tags()})
+
+    def notes_create(self, q):
+        note = self.org_call(lambda o: o.notes.create(q.body if isinstance(q.body, dict) else {}))
+        self.engine.events.publish('organizer.changed', kind='notes', note=note['id'])
+        return note
+
+    def notes_update(self, q):
+        from ..organizer.notes import Conflict
+        fields = {k: v for k, v in (q.body or {}).items() if k != 'base'}
+        def go(o):
+            note = o.notes.update(q.params['id'], fields, q.get('base'))
+            if note.get('from') == 'to-do notes' and 'body' in fields:
+                o.todo.set_notes(note['body'])        # the to-do window's Notes page stays the same text
+            return note
+        try:
+            note = self.org_call(go)
+        except Conflict as exc:
+            raise ApiError(409, json.dumps(exc.note))
+        self.engine.events.publish('organizer.changed', kind='notes', note=note['id'])
+        return note
+
+    def notes_delete(self, q):
+        if not self.org_call(lambda o: o.notes.delete(q.params['id'])):
+            raise KeyError('no such note')
+        self.engine.events.publish('organizer.changed', kind='notes', note=q.params['id'])
+        return {'ok': True}
+
     @staticmethod
     def _notes_version(text: str) -> str:
         import hashlib
@@ -1027,6 +1082,74 @@ class Api(NewspaperRoutes):
     @staticmethod
     def _account(a: dict) -> dict:
         return {k: v for k, v in a.items() if not re.search(r'(?i)password|secret|token', k)}
+
+    def mail_presets(self, q):
+        from ..organizer import secrets
+        from ..organizer.mail import PRESETS
+        return {'presets': [dict(v, key=k) for k, v in PRESETS.items()], 'secure': secrets.secure()}
+
+    @staticmethod
+    def _mail_fields(q) -> dict:
+        allowed = ('label', 'address', 'preset', 'kind', 'imap', 'smtp', 'username', 'folders', 'poll_minutes', 'idle',
+                   'enabled', 'sent_folder', 'admin_detection', 'aliases', 'display_name')
+        fields = {k: q.get(k) for k in allowed if q.get(k) is not None}
+        for side in ('imap', 'smtp'):
+            if isinstance(fields.get(side), dict):
+                v = fields[side]
+                fields[side] = {'host': str(v.get('host', '')).strip()[:200], 'port': int(v.get('port') or 0) or
+                                (993 if side == 'imap' else 587),
+                                'security': v.get('security') if v.get('security') in ('ssl', 'starttls', 'none')
+                                else 'ssl'}
+        if fields.get('kind') not in (None, 'imap'):
+            raise ValueError('From the web pages, accounts connect with IMAP and an (app) password; '
+                             'Google and Microsoft sign-in work in the desktop app on the engine computer.')
+        return fields
+
+    def mail_add_account(self, q):
+        from ..organizer import secrets
+        fields = dict(self._mail_fields(q), kind='imap')
+        password = str(q.get('password') or '')
+        acc = self.org_call(lambda o: o.mail.add_account(fields, password))
+        self.engine.events.publish('organizer.changed', kind='mail')
+        where = 'keyring' if secrets._keyring() is not None else 'vault' if secrets.VAULT is not None else 'session'
+        return {'account': self._account(acc), 'stored': where if password else ''}
+
+    def mail_update_account(self, q):
+        fields = {k: v for k, v in self._mail_fields(q).items() if k not in ('address', 'preset', 'kind')}
+        password = str(q.get('password') or '')
+
+        def go(o):
+            acc = o.mail.update_account(q.params['id'], **fields)
+            if password:
+                o.mail.set_secret(acc['id'], password)
+            return acc
+        acc = self.org_call(go)
+        self.engine.events.publish('organizer.changed', kind='mail')
+        return {'account': self._account(acc)}
+
+    def mail_remove_account(self, q):
+        self.org_call(lambda o: o.mail.remove_account(q.params['id']))
+        self.engine.events.publish('organizer.changed', kind='mail')
+        return {'ok': True}
+
+    def mail_test_account(self, q):
+        """Connect with the fields as typed (and the password typed, or the stored one): the folders, or why not."""
+        from ..organizer.mail import PRESETS, ImapClient
+        from ..organizer.secrets import redact
+        fields = self._mail_fields(q)
+        preset = PRESETS.get(fields.get('preset') or 'custom', PRESETS['custom'])
+        acc = {'id': str(q.get('id') or 'test'), 'kind': 'imap', 'address': str(fields.get('address', '')).strip(),
+               'imap': fields.get('imap') or dict(preset['imap']), 'smtp': fields.get('smtp') or dict(preset['smtp']),
+               'username': fields.get('username') or str(fields.get('address', '')).strip(), 'oauth': {}}
+        password = str(q.get('password') or '')
+        client = ImapClient(acc)
+        if password:
+            client.secret = lambda: password
+        try:
+            folders = client.folders()                       # network: this request's own thread
+        except Exception as exc:
+            return {'ok': False, 'error': redact(str(exc), password)[:300] or exc.__class__.__name__}
+        return {'ok': True, 'folders': folders[:40]}
 
     def mail_messages(self, q):
         account, folder = q.q('account'), q.q('folder', 'INBOX')

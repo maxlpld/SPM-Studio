@@ -205,7 +205,7 @@ function layout() {
   views.chat = new ChatView(state, { openChat, newChat, refreshList: renderChatList, menuButton });
   views.calendar = new CalendarView(state, { menuButton });
   views.todo = new TodoView(state, { menuButton });
-  views.notes = new NotesView(state, { menuButton });
+  views.notes = new NotesView(state, { menuButton, newChat: (text) => newChat('', '', { text, send: false }) });
   views.mail = new MailView(state, { menuButton });
   views.project = new ProjectView(state, { menuButton, newChat });
   views.paper = new NewspaperView(state, { menuButton, refreshBadges: loadBadges });
@@ -384,7 +384,7 @@ function route() {
   state.view = view;
   if (view === 'chat') state.chatId = parts[1] || state.chatId || (state.chats.find((c) => !c.archived) || {}).id || '';
   if (view === 'chat' && state.chatId) delete state.unread[state.chatId];
-  state.page = view === 'settings' || view === 'project' ? (parts[1] || '') : view === 'paper' ? (parts[1] || '') : '';
+  state.page = view === 'settings' || view === 'project' ? (parts[1] || '') : view === 'paper' || view === 'notes' ? (parts[1] || '') : '';
   els.app.classList.remove('drawer');
   document.querySelectorAll('.popover, .menu').forEach((p) => (p.close ? p.close() : p.remove()));   // nothing stays over the new page
   renderNav();
@@ -425,6 +425,7 @@ function onEvent(e) {
   const chat = e.chat;
   if (chat && e.type.startsWith('run.')) {
     const run = state.runs[chat] ||= { chat, state: 'idle', partial: '', approvals: [], tool_approvals: [], cards: [] };
+    (state.runSeq ||= {})[chat] = (state.runSeq[chat] || 0) + 1;     // chat.js keeps this newer state over a fetch
     if (e.type === 'run.state') {
       run.state = e.state;
       if (e.state === 'running') run.partial = '';

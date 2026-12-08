@@ -4,7 +4,7 @@
 // About, and the host app's own pages (named by what they contain, e.g. Literature) when running inside a host app.
 // Older page addresses still open the right page.
 import { api, Client } from './api.js';
-import { h, icon, button, clear, toast, dialog, confirmDialog, toggle, select, field, put } from './ui.js';
+import { h, icon, button, clear, toast, dialog, confirmDialog, toggle, select, field, put, markdown } from './ui.js';
 import { bridge, call } from './bridge.js';
 import { THEMES, findTheme, applyTheme } from './themes.js';
 import { subscribePush, unsubscribePush, pushState } from './push.js';
@@ -304,32 +304,93 @@ export class SettingsView {
     const notes = h('div', { class: 'release-notes' });
     const local = this.state.device && this.state.device.kind === 'local';
     const remote = !local && !hosted;              // a phone or a PC connected to a server: the server is updated
-    const install = button(remote ? 'Update the server' : 'Update now', { kind: 'primary', icon: 'download', disabled: true, onclick: async () => {
+    // 0.11: one button updates everything this device uses — the server (or the engine here) and, in the desktop
+    // app connected to a server, the app itself — with a progress bar for each
+    let appInfo = null;
+    if (bridge() && remote) { try { appInfo = JSON.parse(await call('appUpdateInfo')); } catch {} }
+    const withApp = !!(appInfo && appInfo.can);
+    const bars = h('div', { class: 'update-bars' });
+    const bar = (label) => {
+      const fill = h('div', { class: 'update-fill' });
+      const text = h('span', { class: 'muted small-text' }, 'Waiting');
+      const row = h('div', { class: 'update-bar' }, h('div', { class: 'update-head' }, h('strong', {}, label), text),
+        h('div', { class: 'update-track', role: 'progressbar', 'aria-label': label + ' update', 'aria-valuemin': 0, 'aria-valuemax': 100 }, fill));
+      bars.append(row);
+      return (pct, msg, failed = false) => {
+        fill.style.width = Math.max(0, Math.min(100, pct)) + '%';
+        fill.classList.toggle('failed', failed);
+        row.querySelector('.update-track').setAttribute('aria-valuenow', String(pct));
+        text.textContent = msg + (failed ? '' : ` · ${Math.round(pct)} %`);
+      };
+    };
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const updateServer = async (show) => {
+      const before = (this.state.hello || {}).version;
+      const r = await api.post('/api/v1/updates/install', { background: true });
+      if (!r.ok) { show(0, r.error || 'Not installed', true); return { ok: false }; }
+      if (!r.started && !r.restarting) { show(100, 'Installed'); return { ok: true, restartApp: !!bridge() && !remote }; }
+      for (;r.started;) {                         // follow the engine's progress, then wait for it to come back
+        await sleep(700);
+        let pr;
+        try { pr = await api.get('/api/v1/updates/progress'); } catch { pr = { state: 'restarting' }; }
+        if (pr.state === 'failed') { show(0, 'Not installed: ' + (pr.error || ''), true); return { ok: false }; }
+        if (pr.state === 'done') { show(100, 'Installed'); return { ok: true, restartApp: !!bridge() && !remote }; }
+        if (pr.state === 'restarting') break;
+        show(pr.percent || 5, pr.message || 'Working');
+      }
+      show(96, 'Restarting');
+      for (let i = 0; i < 180; i++) {              // up to about three minutes
+        await sleep(1000);
+        try { const hi = await api.get('/api/v1/hello'); if (hi.version && hi.version !== before) { show(100, `Mona ${hi.version} is running`); return { ok: true, reload: true }; } } catch {}
+      }
+      show(96, 'Restarting is taking long: reload the page in a moment', true);
+      return { ok: false };
+    };
+    const updateApp = (show) => new Promise((resolve) => {
+      const b = bridge();
+      const onProgress = (json) => {
+        let pr = {};
+        try { pr = JSON.parse(json); } catch {}
+        if (pr.state === 'failed') { show(0, 'Not installed: ' + (pr.error || ''), true); done({ ok: false }); }
+        else if (pr.state === 'done') { show(100, pr.message || 'Installed'); done({ ok: true, restartApp: pr.message !== 'Already up to date' }); }
+        else show(pr.percent || 3, pr.message || 'Working');
+      };
+      const done = (v) => { try { b.updateProgress.disconnect(onProgress); } catch {} resolve(v); };
+      b.updateProgress.connect(onProgress);
+      call('updateApp').then((started) => { if (!started) { show(0, 'Already updating', true); done({ ok: false }); } });
+    });
+    const install = button(remote && !withApp ? 'Update the server' : 'Update Mona', { kind: 'primary', icon: 'download', disabled: true, onclick: async () => {
       install.disabled = true;
-      status.textContent = 'Downloading and checking the SHA-256 checksum…';
-      try {
-        const r = await api.post('/api/v1/updates/install', hosted ? { hosted: true, needs: hosted.needs } : {});
-        if (!r.ok) { status.textContent = 'Not installed: ' + r.error; install.disabled = false; return; }
-        if (hosted) {
-          status.textContent = `Installed Mona ${r.version} (checksum, wheel and files verified) in your user folder. ${host.host} uses it from its next start.`;
-        } else if (r.restarting) {
-          status.textContent = `Installed Mona ${r.version} (checksum verified). Mona restarts now; this page reloads by itself when it is back.`;
-        } else if (bridge()) {
-          status.textContent = `Installed Mona ${r.version} (checksum verified). Restarting the app…`;
-          setTimeout(() => call('restartApp').catch(() => { status.textContent = `Installed Mona ${r.version}. Close and open the app to use it.`; }), 800);
-        } else {
-          status.textContent = `Installed Mona ${r.version} (checksum verified). Restart Mona to use it.`;
-        }
-      } catch (e) { status.textContent = 'Not installed: ' + e.message; install.disabled = false; }
+      if (hosted) {                               // inside a host app: into the user versions folder (as before)
+        status.textContent = 'Downloading and checking the SHA-256 checksum…';
+        try {
+          const r = await api.post('/api/v1/updates/install', { hosted: true, needs: hosted.needs });
+          status.textContent = r.ok ? `Installed Mona ${r.version} (checksum, wheel and files verified) in your user folder. ${host.host} uses it from its next start.` : 'Not installed: ' + r.error;
+          if (!r.ok) install.disabled = false;
+        } catch (e) { status.textContent = 'Not installed: ' + e.message; install.disabled = false; }
+        return;
+      }
+      clear(bars);
+      status.textContent = 'Updating… you can keep this page open; it reloads by itself at the end.';
+      const jobs = [updateServer(bar(remote ? 'Server' : 'Mona'))];
+      if (withApp) jobs.push(updateApp(bar('This app')));
+      const results = await Promise.all(jobs.map((j) => j.catch((e) => ({ ok: false, error: e.message }))));
+      if (results.some((r) => !r.ok)) { status.textContent = 'Not everything was updated: see above, then try again.'; install.disabled = false; return; }
+      status.textContent = 'Everything is up to date.';
+      if (results.some((r) => r.restartApp) && bridge()) { status.textContent = 'Restarting the app…'; setTimeout(() => call('restartApp'), 800); }
+      else if (results.some((r) => r.reload)) setTimeout(() => location.reload(), 1200);
     } });
     const check = async () => {
       status.textContent = 'Checking the Mona releases on GitHub…';
       try {
         const r = await api.get('/api/v1/updates/check');
         if (r.error) { status.textContent = r.error; return; }
-        status.textContent = r.newer ? `Mona ${r.version} is available (you have ${r.current}).` : `You have the latest version (${r.current}).`;
-        install.disabled = !(r.newer && r.wheel);
-        put(notes, r.notes ? h('div', { class: 'section' }, h('h3', {}, `What's new in ${r.version}`), h('pre', { class: 'notes-text' }, r.notes)) : null);
+        const appOld = withApp && appInfo.version && appInfo.version !== r.version;
+        status.textContent = r.newer || appOld ? `Mona ${r.version} is available (${remote ? 'server' : 'you have'} ${r.current}${withApp ? ', this app ' + appInfo.version : ''}).` : `You have the latest version (${r.current}).`;
+        install.disabled = !((r.newer || appOld) && r.wheel);
+        // 0.11: the release notes as text (Markdown with its line breaks joined), not raw source
+        const prose = String(r.notes || '').replace(/\n(?=[ \t]{2,}\S)/g, ' ').replace(/[ \t]{2,}/g, ' ');
+        put(notes, r.notes ? h('div', { class: 'section release-notes-body' }, h('h3', {}, `What's new in ${r.version}`), h('div', { class: 'body', html: markdown(prose) })) : null);
       } catch (e) { status.textContent = e.message; }
     };
     const source = hosted ? { bundled: `the version that comes with ${host.host}`, user: 'installed from the Updates page',
@@ -342,11 +403,12 @@ export class SettingsView {
     p.append(h('div', { class: 'section' }, h('p', {}, h('strong', {}, `Mona ${hosted ? hosted.active : hello.version || ''}`), source ? ' — ' + source : ''),
       hosted ? h('p', { class: 'muted small-text' }, `Comes with ${host.host} ${hosted.host_version || ''}: Mona ${hosted.bundled}. Mona can also be updated on its own; ${host.host} then uses the newest version that fits it.`) : null,
       hosted && hosted.note ? h('p', { class: 'warn-text small-text' }, hosted.note) : null,
-      h('div', { class: 'row' }, button(hosted ? 'Check for Mona updates' : 'Check now', { icon: 'refresh', onclick: check }), install),
+      h('div', { class: 'row' }, button(hosted ? 'Check for Mona updates' : 'Check now', { icon: 'refresh', onclick: check }), install), bars,
       back,
       toggle('Check at start', this.conf.update_check_at_start !== false, (v) => this.save({ update_check_at_start: v }),
         'Look for a new release once when the app opens.'),
-      status, remote ? h('p', { class: 'muted small-text' }, 'The update is installed on your server, whichever device you press it on; nothing to type there.') : null), notes, hostButton);
+      status, remote ? h('p', { class: 'muted small-text' }, withApp ? 'Updates your server and this app together; nothing to type anywhere.' : 'The update is installed on your server, whichever device you press it on; nothing to type there.') : null), notes, hostButton);
+    if (!hosted) check();                          // 0.11: check at once, so the button is ready
   }
 
   // one of the host app's own pages (its widgets are Qt: they open in their own window)
@@ -959,15 +1021,89 @@ export class SettingsView {
     h('p', { class: 'muted small-text' }, 'Quick add understands dates, #tags, !priority and @List.'));
   }
 
-  page_email(p) {
+  async page_email(p) {
     const c = this.conf;
-    p.append(h('div', { class: 'section' }, h('h3', {}, 'Accounts'),
-      h('p', { class: 'muted small-text' }, 'Add mail accounts in the desktop app, where the password goes straight to the keyring.'),
+    // 0.11: accounts from any device (also on a server); several accounts; aliases reply from the right address
+    let accounts = [];
+    let presets = { presets: [], secure: true };
+    try { accounts = (await api.get('/api/v1/mail/accounts')).accounts || []; } catch {}
+    try { presets = await api.get('/api/v1/mail/presets'); } catch {}
+    const box = h('div', {});
+    const list = h('div', {}, accounts.length ? accounts.map((a) => h('div', { class: 'list-row' }, icon('mail'),
+      h('div', { class: 'grow' }, a.label || a.address, h('small', {}, [a.address].concat(a.aliases || []).join(' · ') +
+        (a.enabled === false ? ' · paused' : ''))),
+      button('Edit', { kind: 'small', onclick: () => put(box, this.mailForm(presets, a)) }),
+      button('Remove', { kind: 'danger small', onclick: async () => {
+        if (!(await confirmDialog('Remove account', `Remove ${a.address}? Its password is deleted too; no mail is deleted on the server.`, 'Remove', 'danger solid'))) return;
+        await api.del('/api/v1/mail/accounts/' + a.id); this.render(); } })))
+      : h('p', { class: 'muted' }, 'No account yet.'));
+    p.append(h('div', { class: 'section' }, h('h3', {}, 'Accounts'), list,
+      h('div', { class: 'row' }, button('Add an account', { kind: 'primary', icon: 'plus', onclick: () => put(box, this.mailForm(presets, null)) })),
+      box,
+      presets.secure ? null : h('p', { class: 'warn-text small-text' }, 'No secure keyring here: passwords are kept for this session only.'),
       toggle('Check in background', c.mail_poll !== false, (v) => this.save({ mail_poll: v }), 'Look for new mail while an account is connected.')),
     h('div', { class: 'section' }, h('h3', {}, 'Assistant'),
       toggle('Assistant drafts mail', c.assistant_mail !== false, (v) => this.save({ assistant_mail: v }), 'Drafts wait in the outbox; nothing is sent without your click.'),
       toggle('Spot admin e-mails', c.admin_mail_detection !== false, (v) => this.save({ admin_mail_detection: v }), 'A form or deadline in an e-mail becomes a to-do with a form card.'),
       toggle('Wait for answers', c.mail_watches !== false, (v) => this.save({ mail_watches: v }), 'A chat waiting for an e-mail (a signed form, an offer) goes on by itself when it arrives.')));
+  }
+
+  mailForm(presets, acc) {
+    const list = presets.presets || [];
+    const pick = (key) => list.find((x) => x.key === key) || list.find((x) => x.key === 'custom') || { imap: {}, smtp: {} };
+    let preset = pick(acc ? acc.preset || 'custom' : 'gmail');
+    const input = (value, attrs = {}) => h('input', { value: value ?? '', ...attrs });
+    const address = input(acc && acc.address, { type: 'email', placeholder: 'you@example.org', disabled: !!acc, autocomplete: 'email' });
+    const name = input(acc && acc.display_name, { placeholder: 'Your name, as recipients see it' });
+    const password = input('', { type: 'password', autocomplete: 'new-password', placeholder: acc ? 'unchanged' : 'app password' });
+    const aliases = input(((acc && acc.aliases) || []).join(', '), { placeholder: 'other@example.org, alias@example.org' });
+    const imapHost = input((acc ? acc.imap : preset.imap).host, { placeholder: 'imap.example.org' });
+    const imapPort = input((acc ? acc.imap : preset.imap).port, { type: 'number', style: { width: '90px' } });
+    const smtpHost = input((acc ? acc.smtp : preset.smtp).host, { placeholder: 'smtp.example.org' });
+    const smtpPort = input((acc ? acc.smtp : preset.smtp).port, { type: 'number', style: { width: '90px' } });
+    const security = (v) => select([['ssl', 'SSL'], ['starttls', 'STARTTLS'], ['none', 'None']], v || 'ssl', () => {});
+    let imapSec = security((acc ? acc.imap : preset.imap).security);
+    let smtpSec = security((acc ? acc.smtp : preset.smtp).security);
+    const username = input(acc && acc.username, { placeholder: 'usually the e-mail address' });
+    const hint = h('p', { class: 'muted small-text' }, preset.hint || '');
+    const servers = h('div', { class: 'grid2' },
+      field('IMAP server', h('div', { class: 'row' }, imapHost, imapPort, imapSec)),
+      field('SMTP server', h('div', { class: 'row' }, smtpHost, smtpPort, smtpSec)),
+      field('User name', username));
+    const status = h('p', { class: 'muted small-text', role: 'status' });
+    const providers = select(list.map((x) => [x.key, x.label]), preset.key || 'custom', (v) => {
+      preset = pick(v);
+      imapHost.value = preset.imap.host || ''; imapPort.value = preset.imap.port || 993;
+      smtpHost.value = preset.smtp.host || ''; smtpPort.value = preset.smtp.port || 587;
+      imapSec.value = preset.imap.security || 'ssl'; smtpSec.value = preset.smtp.security || 'starttls';
+      hint.textContent = preset.hint || '';
+    });
+    const fields = () => ({ address: address.value.trim(), display_name: name.value.trim(), preset: providers.value,
+      label: address.value.trim(), aliases: aliases.value, username: username.value.trim(),
+      imap: { host: imapHost.value.trim(), port: Number(imapPort.value) || 993, security: imapSec.value },
+      smtp: { host: smtpHost.value.trim(), port: Number(smtpPort.value) || 587, security: smtpSec.value } });
+    const test = button('Test the connection', { icon: 'refresh', onclick: async () => {
+      status.textContent = 'Connecting…';
+      try {
+        const r = await api.post('/api/v1/mail/accounts/test', { ...fields(), id: acc ? acc.id : '', password: password.value });
+        status.textContent = r.ok ? `Connected: ${r.folders.length} folder(s).` : 'Could not connect: ' + r.error;
+      } catch (e) { status.textContent = 'Could not connect: ' + e.message; }
+    } });
+    const save = button(acc ? 'Save' : 'Add the account', { kind: 'primary', onclick: async () => {
+      try {
+        if (acc) await api.patch('/api/v1/mail/accounts/' + acc.id, { ...fields(), password: password.value });
+        else await api.post('/api/v1/mail/accounts', { ...fields(), password: password.value });
+        password.value = '';
+        toast(acc ? 'Saved' : 'Account added');
+        this.render();
+      } catch (e) { status.textContent = e.message; }
+    } });
+    return h('div', { class: 'section mail-form' }, h('h3', {}, acc ? 'Edit ' + acc.address : 'New account'),
+      field('Provider', providers), hint,
+      field('E-mail address', address), field('Your name', name),
+      field('Password', password, 'For Gmail, iCloud, Yahoo and others: an app password, made in the account\'s security settings.'),
+      field('Other addresses of this account', aliases, 'Replies go out from the address the e-mail was written to.'),
+      servers, h('div', { class: 'row' }, test, save, button('Cancel', { onclick: () => this.render() })), status);
   }
 
   // before 0.7 one page held the calendar, the to-do list and e-mail

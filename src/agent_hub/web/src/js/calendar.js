@@ -2,6 +2,7 @@
 // move by drag (week / day), edit with repeat rules and reminders, .ics import / export. Keys: d w m a t j k c.
 import { api } from './api.js';
 import { h, icon, button, clear, toast, actionToast, dialog, confirmDialog, put } from './ui.js';
+import { openLinkedNote } from './notes.js';
 
 const DAY = 86400000;
 const pad = (n) => String(n).padStart(2, '0');
@@ -38,7 +39,19 @@ export class CalendarView {
       modeBtn('month', 'Month', 'm'), modeBtn('schedule', 'Schedule', 'a'));
     this.body = h('div', { class: 'cal-body' });
     this.calList = h('div', { class: 'row', style: { padding: '4px 14px', borderBottom: '1px solid var(--border)' } });
-    container.append(h('div', { class: 'cal' }, this.bar, this.calList, this.body));
+    container.append(h('div', { class: 'cal' }, this.bar, this.calList, this.body,
+      h('button', { class: 'fab only-phone', type: 'button', 'aria-label': 'New event', onclick: () => this.edit(null, this.defaultStart()) }, icon('plus'))));
+    // 0.11: on the phone, swipe left / right for the next / previous day, week or month
+    let x0 = null;
+    let y0 = null;
+    this.body.addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }, { passive: true });
+    this.body.addEventListener('touchend', (e) => {
+      if (x0 === null) return;
+      const dx = e.changedTouches[0].clientX - x0;
+      const dy = e.changedTouches[0].clientY - y0;
+      x0 = null;
+      if (Math.abs(dx) > 70 && Math.abs(dx) > 2 * Math.abs(dy)) this.step(dx < 0 ? 1 : -1);
+    }, { passive: true });
     await this.load();
   }
 
@@ -305,9 +318,15 @@ export class CalendarView {
       ro ? h('p', { class: 'muted' }, 'This calendar is read-only (a subscription).') : null);
     showKind();
     const actions = [{ label: 'Cancel' }];
+    if (o) actions.unshift({ label: 'Notes', value: () => 'note' });          // 0.11: meeting notes, linked
     if (o && !ro) actions.unshift({ label: 'Delete', kind: 'danger', value: () => 'delete' });
     if (!ro) actions.push({ label: 'Save', kind: 'primary', value: () => 'save' });
     const r = await dialog(isNew ? 'New event' : 'Event', body, actions);
+    if (r === 'note') {
+      const when = parse(o.start).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+      await openLinkedNote('event', o.uid + (o.recurring ? '@' + (o.instance || '') : ''), `${o.title} — ${when}`);
+      return;
+    }
     const fields = () => {
       const x = { title: title.value || '(no title)', all_day: allDay.checked, calendar: cal.value, location: loc.value,
         description: desc.value, reminders: rem.value.split(/[ ,;]+/).filter(Boolean).map(Number).filter((n) => n >= 0),

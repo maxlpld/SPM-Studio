@@ -106,9 +106,9 @@ class MailStore:
         acc = {'id': new_id('m'), 'label': '', 'address': '', 'kind': 'imap', 'preset': fields.get('preset', 'custom'),
                'imap': dict(preset['imap']), 'smtp': dict(preset['smtp']), 'username': '',
                'folders': ['INBOX'], 'poll_minutes': 5, 'idle': True, 'enabled': True, 'oauth': {},
-               'sent_folder': '', 'admin_detection': True}
+               'sent_folder': '', 'admin_detection': True, 'aliases': [], 'display_name': ''}
         for key in ('label', 'address', 'kind', 'imap', 'smtp', 'username', 'folders', 'poll_minutes', 'idle',
-                    'enabled', 'oauth', 'sent_folder', 'admin_detection'):
+                    'enabled', 'oauth', 'sent_folder', 'admin_detection', 'aliases', 'display_name'):
             if key in fields and fields[key] not in (None, ''):
                 acc[key] = fields[key]
         acc['address'] = str(acc['address']).strip()
@@ -117,6 +117,7 @@ class MailStore:
         acc['label'] = acc['label'] or acc['address']
         acc['username'] = acc['username'] or acc['address']
         acc['poll_minutes'] = max(1, min(240, int(acc['poll_minutes'])))
+        acc['aliases'] = clean_aliases(acc.get('aliases'), acc['address'])
         if acc['kind'] == 'imap' and not (acc['imap'].get('host') and acc['smtp'].get('host')):
             raise ValueError('Enter the IMAP and SMTP servers (or choose a provider)')
         accounts = self.accounts() + [acc]
@@ -130,9 +131,10 @@ class MailStore:
         for a in accounts:
             if a['id'] == aid:
                 for key in ('label', 'imap', 'smtp', 'username', 'folders', 'poll_minutes', 'idle', 'enabled',
-                            'oauth', 'sent_folder', 'admin_detection'):
+                            'oauth', 'sent_folder', 'admin_detection', 'aliases', 'display_name'):
                     if key in fields:
                         a[key] = fields[key]
+                a['aliases'] = clean_aliases(a.get('aliases'), a.get('address', ''))
                 self._save_accounts(accounts)
                 return a
         raise KeyError(aid)
@@ -222,6 +224,8 @@ def parse_message(raw: bytes, account: str = '', folder: str = '', uid: str = ''
             'from': str(msg.get('From', '')), 'to': str(msg.get('To', '')), 'cc': str(msg.get('Cc', '')),
             'reply_to': str(msg.get('Reply-To', '')), 'subject': str(msg.get('Subject', '')), 'date': date,
             'references': str(msg.get('References', '')), 'body': body[:200000], 'html': bool(html_body),
+            'delivered_to': ', '.join(str(v) for v in (msg.get_all('Delivered-To') or []) +
+                                      (msg.get_all('X-Original-To') or [])),
             'snippet': re.sub(r'\s+', ' ', body)[:240], 'attachments': attachments, 'flags': list(flags)}
 
 
@@ -332,7 +336,9 @@ class Outbox:
     @staticmethod
     def _clean_draft(action: str, draft: dict) -> dict:
         d = {k: draft.get(k) for k in ('to', 'cc', 'bcc', 'subject', 'body', 'attachments', 'in_reply_to',
-                                       'references', 'folder', 'uid', 'source_folder', 'quoted') if k in draft}
+                                       'references', 'folder', 'uid', 'source_folder', 'quoted', 'from') if k in draft}
+        if 'from' in d:
+            d['from'] = str(d['from'] or '').strip()[:320]
         for key in ('to', 'cc', 'bcc'):
             value = d.get(key) or []
             if isinstance(value, str):
@@ -428,7 +434,7 @@ class Outbox:
 def build_mime(account: dict, item: dict) -> EmailMessage:
     d = item['draft']
     msg = EmailMessage()
-    msg['From'] = formataddr((account.get('display_name') or '', account['address']))
+    msg['From'] = formataddr((account.get('display_name') or '', sender_address(account, d.get('from', ''))))
     if d.get('to'):
         msg['To'] = ', '.join(d['to'])
     if d.get('cc'):
@@ -700,20 +706,58 @@ def _logout(conn):
         pass
 
 
+def clean_aliases(value, address: str = '') -> list[str]:
+    """The other addresses that arrive in this account (forwarding, aliases), checked and without duplicates."""
+    if isinstance(value, str):
+        value = re.split(r'[,;\s]+', value)
+    out = []
+    for a in value or []:
+        a = str(a).strip().lower()
+        if re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', a) and a != str(address).lower() and a not in out:
+            out.append(a)
+    return out[:30]
+
+
+def own_addresses(account: dict) -> list[str]:
+    return [str(account.get('address', '')).lower()] + [a.lower() for a in account.get('aliases') or []]
+
+
+def sender_address(account: dict, wanted: str = '') -> str:
+    """The From address of a message: the one asked for when it belongs to the account (its address or an
+    alias), else the account's address."""
+    found = addresses(wanted)
+    if found and found[0].lower() in own_addresses(account):
+        return found[0]
+    return account['address']
+
+
+def reply_address(message: dict, account: dict) -> str:
+    """0.11: a reply goes out from the address the message was sent to (an alias or forwarded address of the
+    account), not always from the account's main address."""
+    mine = own_addresses(account)
+    for a in addresses(', '.join(str(message.get(k) or '') for k in ('to', 'cc', 'delivered_to')
+                                 if str(message.get(k) or '').strip())):
+        if a.lower() in mine:
+            return a
+    return account.get('address', '')
+
+
 def reply_draft(message: dict, body: str, account: dict, all_recipients: bool = False) -> dict:
-    """Draft fields of a reply to ``message`` (quoted original below)."""
+    """Draft fields of a reply to ``message`` (quoted original below), sent from the address it was written to."""
     to = addresses(message.get('reply_to') or message.get('from'))
     cc = []
     if all_recipients:
-        mine = account.get('address', '').lower()
-        cc = [a for a in addresses(message.get('to', '') + ',' + message.get('cc', '')) if a.lower() != mine]
+        mine = own_addresses(account)
+        cc = [a for a in addresses(', '.join(x for x in (message.get('to', ''), message.get('cc', '')) if x))
+              if a.lower() not in mine]
     subject = message.get('subject', '')
     if not re.match(r'(?i)^(re|aw|sv|antw)\s*:', subject):
         subject = 'Re: ' + subject
     quoted = '\n'.join('> ' + line for line in str(message.get('body', '')).splitlines()[:200])
     head = f"On {message.get('date', '')}, {message.get('from', '')} wrote:"
     return {'to': to, 'cc': cc, 'subject': subject, 'body': f'{body.rstrip()}\n\n{head}\n{quoted}\n',
-            'in_reply_to': message.get('message_id', ''), 'references': message.get('references', '')}
+            'in_reply_to': message.get('message_id', ''), 'references': message.get('references', ''),
+            'from': reply_address(message, account)}
 
 
 def forward_draft(message: dict, to, note: str = '') -> dict:

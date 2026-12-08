@@ -319,6 +319,7 @@ class Run(Owner):
         self.backend_info = info
         if hasattr(self.backend, 'tier_args'):
             self.backend.tier_args = engine_backends.tier_args(info['kind'], tier, conf)
+        chosen_tier = list(getattr(self.backend, 'tier_args', []) or [])
         self.partial = ''
         self.error_text = ''
         self.started_at = time.monotonic()
@@ -326,6 +327,9 @@ class Run(Owner):
                      'kind': messages[-1].get('kind', '')}
         if note:
             self.turn['route'].append(note)
+        if chosen_tier:                             # 0.11: which strength Auto chose, shown under the reply
+            what = chosen_tier[-1].replace('model_reasoning_effort=', '').strip('"')
+            self.turn['route'].append(('quick' if tier == 'fast' else 'strongest') + ' · ' + what)
         self.tool_calls = 0
         self._talking = False
         self.set_state('running')

@@ -1,5 +1,5 @@
 {
- "title": "Agent Hub on a home server or a VPS",
+ "title": "Mona on a home server or a VPS",
  "summary": [
   "Your server runs the agents, so they keep working when your PC is off.",
   "Your phone and PC reach it through Tailscale, a private network.",
@@ -7,12 +7,12 @@
  ],
  "files_title": "What happens where",
  "files": [
-  "The Agent Hub engine runs on the server: the agents (Claude Code, Codex, Pi), your chats and your skills live there, and the server talks to the cloud AIs with your own accounts.",
+  "The Mona engine runs on the server: the agents (Claude Code, Codex, Pi), your chats and your skills live there, and the server talks to the cloud AIs with your own accounts.",
   "Closing your PC changes nothing: runs continue on the server, and you can follow them and approve from the iPhone.",
   "Nothing is exposed to the internet: the engine listens only on the server itself, and your devices reach it through Tailscale, a private network that only your own paired devices can join.",
   "In mode 3 the agents work on the server's files: repositories are cloned on the server under `~/github`, and each chat that changes one works in its own worktree there.",
   "From your PC or phone only what you send travels to the server: your messages, attached files, the active scan's metadata when you attach it from SPM Studio, voice recordings for transcription, and your clicks on approval cards.",
-  "Your API keys and mail passwords are stored on the server in its keyring, or, on a server without one, in an encrypted file readable only by the Agent Hub user."
+  "Your API keys and mail passwords are stored on the server in its keyring, or, on a server without one, in an encrypted file readable only by the Mona user."
  ],
  "tabs": {
   "home": {
@@ -62,7 +62,7 @@
      "title": "3. Sign in to Claude Code, Codex and Pi on the server",
      "body": [
       {
-       "text": "The agents use their own sign-in, on the machine where they run. Sign in once as the Agent Hub user; each command prints a link you open on your PC."
+       "text": "The agents use their own sign-in, on the machine where they run. Sign in once as the Mona user; each command prints a link you open on your PC."
       },
       {
        "code": "sudo -iu agenthub npm install -g @anthropic-ai/claude-code @openai/codex @mariozechner/pi-coding-agent\nsudo -iu agenthub claude          # then /login\nsudo -iu agenthub codex login --device-auth\nsudo -iu agenthub pi              # then /login"
@@ -101,7 +101,7 @@
        "code": "sudo -iu agenthub agent-hub pair --qr"
       },
       {
-       "text": "PC: in the Agent Hub app or SPM Studio, Settings › Mode & server: choose My server, give the address (https://<server>.<tailnet>.ts.net), press Connect and type the code."
+       "text": "PC: in the Mona app or SPM Studio, Settings › Mode & server: choose My server, give the address (https://<server>.<tailnet>.ts.net), press Connect and type the code."
       },
       {
        "text": "iPhone: with the Tailscale app connected, scan the QR code (or open the address and type the code), then Share › Add to Home Screen. Open it from the home screen and turn on Settings › Notifications."
@@ -120,7 +120,7 @@
      "title": "8. Backups",
      "body": [
       {
-       "text": "Everything is in the Agent Hub user's data folder. Keep the backup private: it contains your chats and the encrypted secrets file with its key."
+       "text": "Everything is in the Mona user's data folder. Keep the backup private: it contains your chats and the encrypted secrets file with its key."
       },
       {
        "code": "sudo tar czf agent-hub-backup.tgz -C /home/agenthub .local/share/agent-hub"

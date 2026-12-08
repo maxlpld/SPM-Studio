@@ -13,7 +13,7 @@ from __future__ import annotations
 
 PAGES = [
     {'key': 'general', 'title': 'General', 'icon': 'settings',
-     'intro': 'How Agent Hub looks, starts and notifies you.'},
+     'intro': 'How Mona looks, starts and notifies you.'},
     {'key': 'accounts', 'title': 'AI accounts', 'icon': 'key',
      'intro': 'The AI subscriptions, API keys and local models you can use.'},
     {'key': 'agents', 'title': 'Agents', 'icon': 'ai',
@@ -41,7 +41,7 @@ PAGES = [
     {'key': 'devices', 'title': 'Devices', 'icon': 'devices',
      'intro': 'Your paired phones and computers; add another one here.'},
     {'key': 'updates', 'title': 'Updates', 'icon': 'download',
-     'intro': 'Your Agent Hub version and new releases.'},
+     'intro': 'Your Mona version and new releases.'},
     {'key': 'about', 'title': 'About', 'icon': 'info',
      'intro': 'Version, data folder, diagnostics and licence.'},
 ]
@@ -77,11 +77,11 @@ SETTINGS = {
                    'on every device.'),
     'usage_icons': ('personalization', 'Usage', 'Usage icons', 'The fish, the kibble bowl and the yarn empty as a '
                     'limit is used; or rings.'),
-    'interface': ('general', 'Interface', 'Interface', 'Native window or web pages; applies the next time Agent Hub '
+    'interface': ('general', 'Interface', 'Interface', 'Native window or web pages; applies the next time Mona '
                                                        'starts.'),
     'standalone_theme': ('general', 'Interface', 'Theme', 'Light, dark or a theme file. Inside a host app, its theme '
                                                           'is used.'),
-    'font_scale': ('general', 'Interface', 'Text size', 'Size of all text in Agent Hub, in percent.'),
+    'font_scale': ('general', 'Interface', 'Text size', 'Size of all text in Mona, in percent.'),
     'send_with_enter': ('general', 'Interface', 'Enter sends', 'Shift+Enter adds a line. When off, Ctrl+Enter sends.'),
     'layout': ('general', 'Interface', 'Chat layout', 'One chat, columns or a grid. Also on the toolbar.', 'toolbar'),
     'sidebar': ('general', 'Interface', 'Chat list', 'Show or hide the chat list. Also Ctrl+B.', 'toolbar'),
@@ -93,7 +93,7 @@ SETTINGS = {
                                                                'Downloads, Desktop, Documents, then your home folder.'),
     'first_run_done': ('general', 'Start', 'First-run setup', 'Walk through mode, accounts and models again.'),
     'replace_classic': ('general', 'Start', 'Replace old assistant',
-                        'In a host app with its own assistant panel, Agent Hub takes its place.'),
+                        'In a host app with its own assistant panel, Mona takes its place.'),
     'auto_sort': ('general', 'Chats and projects', 'Sort new chats', 'Suggest a project for a new chat, move it there, '
                                                                      'or never.'),
     'monitor': ('general', 'Local monitoring', 'Local model monitor',
@@ -183,7 +183,7 @@ SETTINGS = {
     'calendar_default_view': ('calendar', 'Display', 'Opens in', 'Day, week, month or schedule.'),
     'calendar_default_reminder': ('calendar', 'Reminders', 'Default notification',
                                   'Added to new events; each event can change it.'),
-    'calendar_notifications': ('calendar', 'Reminders', 'Desktop notifications', 'Show reminders while Agent Hub '
+    'calendar_notifications': ('calendar', 'Reminders', 'Desktop notifications', 'Show reminders while Mona '
                                                                                  'runs.'),
     'calendar_start_summary': ('calendar', 'Reminders', 'Summary at start', 'Missed and upcoming reminders when Agent '
                                                                             'Hub opens.'),
@@ -300,7 +300,7 @@ ACTIONS = [
     ('general', 'Start', 'Add to applications menu', 'A launcher and the agent-hub command.'),
     ('general', 'Start', 'Start with the system', 'Starts the engine when you log in.'),
     ('general', 'Interface', 'Keyboard shortcuts', 'F1 lists every shortcut.'),
-    ('general', 'Chats and projects', 'Restore built-in projects', 'Brings back the projects Agent Hub starts with.'),
+    ('general', 'Chats and projects', 'Restore built-in projects', 'Brings back the projects Mona starts with.'),
     ('general', 'Chats and projects', 'Export chats', 'All chats and projects as JSON, without keys.'),
     ('general', 'Back up and move', 'Export or import setup', 'Move your settings to another computer, without '
                                                               'secrets.'),
@@ -370,7 +370,7 @@ def search(text: str, host_label: str = '') -> list[dict]:
 
 
 def layout(host_label: str = '', host_page: bool = False, host_pages=None) -> dict:
-    """The structure for an interface: Agent Hub's pages, plus the host's own pages (``host_pages``, see
+    """The structure for an interface: Mona's pages, plus the host's own pages (``host_pages``, see
     ``host_page_specs``) before Updates when running inside a host. ``host_label`` / ``host_page`` are accepted for
     older callers; a page is never named after the host."""
     pages = [dict(p) for p in PAGES]

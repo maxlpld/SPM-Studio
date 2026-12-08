@@ -2,6 +2,7 @@
 // priority, deadline, repeat, subtasks, notes, tags, search. A task with a deadline also shows in the calendar.
 import { api } from './api.js';
 import { h, icon, button, clear, toast, dialog, confirmDialog, promptDialog, put } from './ui.js';
+import { openLinkedNote } from './notes.js';
 
 const PRIO = ['', 'low', 'medium', 'high'];
 
@@ -24,8 +25,9 @@ export class TodoView {
     container.append(h('div', { class: 'chat' }, h('div', { class: 'topbar' }, this.hooks.menuButton(),
       h('div', { class: 'titles' }, this.titleEl), h('div', { style: { width: '220px' }, class: 'hide-phone' }, this.search)),
     h('div', { class: 'todo', style: { flex: 1, minHeight: 0 } }, this.listsEl,
-      h('div', { class: 'todo-main' }, h('div', { class: 'row' }, h('div', { style: { flex: 1 } }, this.quick),
-        button('Add', { kind: 'primary', icon: 'plus', onclick: () => this.add() })), this.tasksEl))));
+      h('div', { class: 'todo-main' }, h('div', { class: 'row todo-quick' }, h('div', { style: { flex: 1 } }, this.quick),
+        button('Add', { kind: 'primary', icon: 'plus', onclick: () => this.add() })), this.tasksEl)),
+    h('button', { class: 'fab only-phone', type: 'button', 'aria-label': 'New task', onclick: () => { this.quick.focus(); this.quick.scrollIntoView({ block: 'center' }); } }, icon('plus'))));
     await this.refresh();
   }
 
@@ -67,8 +69,22 @@ export class TodoView {
     try { tasks = (await api.get(`/api/v1/todo/tasks?view=${encodeURIComponent(this.current)}&q=${encodeURIComponent(this.query)}`)).tasks; }
     catch (e) { toast(e.message, 'error'); }
     clear(this.tasksEl);
-    if (!tasks.length) this.tasksEl.append(h('p', { class: 'muted', style: { marginTop: '18px' } }, 'Nothing here.'));
-    for (const t of tasks) this.tasksEl.append(this.taskRow(t));
+    if (!tasks.length) this.tasksEl.append(h('div', { class: 'todo-empty' }, h('img', { class: 'mona-mascot', src: 'img/mona-mascot.svg', alt: '', width: 56, height: 56 }),
+      h('p', { class: 'muted' }, this.current === 'today' ? 'Nothing left for today.' : 'Nothing here.')));
+    // 0.11: Upcoming and All open are grouped by day, so a long list reads like a plan
+    const grouped = ['upcoming', 'open'].includes(this.current) || this.current.startsWith('list:');
+    let last = null;
+    for (const t of tasks) {
+      if (grouped) {
+        const key = t.due ? t.due.slice(0, 10) : '';
+        if (key !== last) {
+          const label = !key ? 'No date' : new Date(key + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+          this.tasksEl.append(h('div', { class: 'todo-day' }, label));
+          last = key;
+        }
+      }
+      this.tasksEl.append(this.taskRow(t));
+    }
   }
 
   taskRow(t) {
@@ -126,7 +142,9 @@ export class TodoView {
         h('label', { class: 'field', style: { flex: 1 } }, h('span', {}, 'List'), list)),
       h('label', { class: 'field' }, h('span', {}, 'Tags'), tags), h('div', { class: 'field' }, h('span', {}, 'Subtasks'), subsEl),
       h('label', { class: 'field' }, h('span', {}, 'Notes'), notes)),
-    [{ label: 'Delete', kind: 'danger', value: () => 'delete' }, { label: 'Cancel' }, { label: 'Save', kind: 'primary', value: () => 'save' }]);
+    [{ label: 'Delete', kind: 'danger', value: () => 'delete' }, { label: 'Note', value: () => 'note' }, { label: 'Cancel' },
+      { label: 'Save', kind: 'primary', value: () => 'save' }]);
+    if (r === 'note') { await openLinkedNote('task', t.id, t.title); return; }    // 0.11: a note for this task
     try {
       if (r === 'save') {
         await api.patch(`/api/v1/todo/tasks/${t.id}`, { title: title.value, priority: Number(prio.value), list: list.value,

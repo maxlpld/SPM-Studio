@@ -28,6 +28,7 @@ class Organizer:
         self.calendar = CalendarStore(self.root)
         self.todo = TodoStore(self.root)
         self._mail = None
+        self._notes = None
         self.listeners = []                 # callables(kind) — 'calendar' · 'todo' · 'mail'
         self.options = {'todo_on_calendar': True}
 
@@ -37,6 +38,14 @@ class Organizer:
             from .mail import MailStore
             self._mail = MailStore(self.root)
         return self._mail
+
+    @property
+    def notes(self):
+        """0.11: several notes (the to-do list's single Notes page becomes the first one)."""
+        if self._notes is None:
+            from .notes import NoteStore
+            self._notes = NoteStore(self.root, legacy_text=lambda: self.todo.notes())
+        return self._notes
 
     def changed(self, kind: str):
         for fn in list(self.listeners):

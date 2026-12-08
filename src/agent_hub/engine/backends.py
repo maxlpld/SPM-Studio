@@ -47,6 +47,7 @@ class CliBackend(_Base):
         self.read_only = read_only
         self.mcp_config = str(mcp_config)
         self.system_text = ''
+        self.system_path = Path(system_append) if system_append else None
         if system_append:
             try:
                 self.system_text = Path(system_append).read_text(encoding='utf8')
@@ -96,6 +97,11 @@ class CliBackend(_Base):
             self.model.emit('Codex · model from your Codex settings')
 
     def build(self) -> list[str]:
+        if self.system_path is not None:            # 0.11: the context as it is now (settings may have changed)
+            try:
+                self.system_text = self.system_path.read_text(encoding='utf8')
+            except OSError:
+                pass
         if self.agent == 'claude-code':
             args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages']
             if self.read_only:
