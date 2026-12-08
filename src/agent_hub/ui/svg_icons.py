@@ -87,6 +87,8 @@ ICONS = {
     'star': '<path d="M12 4l2.5 5.1 5.6.8-4 4 .9 5.6-5-2.7-5 2.7.9-5.6-4-4 5.6-.8z"/>',
     'briefcase': '<rect x="3.5" y="7.5" width="17" height="12" rx="1.5"/><path d="M9 7.5V5.5h6v2"/><path d="M3.5 12.5h17"/>',
     'home': '<path d="M4 11 12 4.5l8 6.5"/><path d="M6 9.5v10h12v-10"/><path d="M10 19.5v-5h4v5"/>',
+    # 0.9: the Daily Paper — a folded newspaper: a page with a small back page on the right, a headline, three lines
+    'newspaper': '<path d="M5 4.5h11a1 1 0 0 1 1 1V18a1.5 1.5 0 0 0 1.5 1.5H6.5A1.5 1.5 0 0 1 5 18z"/><path d="M17 8.5h2a.5.5 0 0 1 .5.5v9a1.5 1.5 0 0 1-3 0"/><path d="M8 8h6M8 11.5h6M8 15h3.5"/>',
     'book': '<path d="M5 4.5h10.5A2.5 2.5 0 0 1 18 7v13H7.5A2.5 2.5 0 0 1 5 17.5z"/><path d="M5 17.5A2.5 2.5 0 0 1 7.5 15H18"/>',
     'code': '<path d="M8.5 7.5 4 12l4.5 4.5M15.5 7.5 20 12l-4.5 4.5"/><path d="M13.5 5.5l-3 13"/>',
     'chart': '<path d="M4 19.5h16"/><path d="M5 15.5l4.5-5 3.5 3 6-7"/>',

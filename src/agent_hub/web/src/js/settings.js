@@ -6,6 +6,7 @@
 import { api, Client } from './api.js';
 import { h, icon, button, clear, toast, dialog, confirmDialog, toggle, select, field, put } from './ui.js';
 import { bridge, call } from './bridge.js';
+import { THEMES, findTheme, applyTheme } from './themes.js';
 import { subscribePush, unsubscribePush, pushState } from './push.js';
 import { guideView, diagram } from './guide.js';
 
@@ -13,7 +14,8 @@ const FALLBACK_PAGES = [
   ['general', 'General', 'settings'], ['accounts', 'AI accounts', 'key'], ['agents', 'Agents', 'ai'],
   ['routing', 'Routing & usage', 'compare'], ['permissions', 'Permissions', 'shield'], ['mode', 'Mode & server', 'server'],
   ['skills', 'Skills', 'skill'], ['calendar', 'Calendar', 'calendar'], ['todo', 'To-do', 'todo'], ['email', 'Email', 'mail'],
-  ['voice', 'Voice', 'mic'],
+  ['voice', 'Voice', 'mic'], ['newspaper', 'Daily Paper', 'newspaper'],
+  ['personalization', 'Personalisation', 'palette'], ['devices', 'Devices', 'devices'],
   ['updates', 'Updates', 'download'], ['about', 'About', 'info'],
 ].map(([key, title, ic]) => ({ key, title, icon: ic, intro: '' }));
 // 0.4 page names → 0.5 pages
@@ -30,11 +32,17 @@ const SECTIONS = {
   routing: [['Profiles and limits', 'page_routing'], ['Usage rings', 'sec_rings'], ['Observed usage', 'page_usage']],
   permissions: [['', 'page_permissions']],
   mode: [['', 'page_mode'], ['Server guide', 'sec_guide'], ['Devices', 'page_devices']],
+  personalization: [['Theme', 'sec_themes'], ['Usage', 'sec_usage_icons']],
+  devices: [['', 'page_devices']],
   skills: [['', 'page_skills']],
   calendar: [['', 'page_calendar']],
   todo: [['', 'page_todo']],
   email: [['', 'page_email']],
   voice: [['', 'page_voice']],
+  newspaper: [['', 'np_intro'], ['Schedule', 'np_schedule'], ['Edition', 'np_edition'], ['Interests', 'np_interests'],
+    ['Sources', 'np_sources'], ['Writing model & budget', 'np_model'], ['Library access', 'np_library'],
+    ['Printing', 'np_printing'], ['Feed & notifications', 'np_feed'], ['Writing notes', 'np_notes'],
+    ['Research crew', 'np_crew']],
   updates: [['', 'page_updates']],
   about: [['', 'page_about']],
 };
@@ -121,6 +129,7 @@ export class SettingsView {
   }
 
   async render() {
+    if (!this.layout || !this.body) return;           // an event before the page has loaded: mount() renders it
     const spec = this.layout.pages.find((p) => p.key === this.page) || this.layout.pages[0];
     const page = clear(this.body).appendChild(h('div', {}));
     page.append(h('h2', {}, spec.title), spec.intro ? h('p', { class: 'muted page-intro' }, spec.intro) : null);
@@ -145,7 +154,7 @@ export class SettingsView {
     p.append(
       h('div', { class: 'section' },
         field('Interface', select([['native', 'Native window'], ['web', 'Web pages (this one)']], c.interface,
-          (v) => this.save({ interface: v })), 'Applies the next time Agent Hub starts.'),
+          (v) => this.save({ interface: v })), 'Applies the next time Mona starts.'),
         bridge() ? null : field('Theme', select([['', 'Same as the system'], ['light', 'Light'], ['dark', 'Dark']], theme, (v) => {
           try { v ? localStorage.setItem('agent-hub-theme', v) : localStorage.removeItem('agent-hub-theme'); } catch {}
           if (v) document.documentElement.dataset.theme = v; else delete document.documentElement.dataset.theme;
@@ -154,6 +163,36 @@ export class SettingsView {
         toggle('Sort new chats', c.auto_sort !== 'off', (v) => this.save({ auto_sort: v ? 'ask' : 'off' }),
           'Suggest a project for a new chat that clearly fits one.'),
         h('div', { class: 'row' }, button('Keyboard shortcuts (F1)', { icon: 'keyboard', onclick: () => import('./keys.js').then((k) => k.shortcutsHelp()) }))));
+  }
+
+  // 0.10: Personalisation — the theme (kept in the settings: the same on every device, still chosen after a restart)
+  sec_themes(p) {
+    const chosen = this.conf.theme_name || '';
+    const card = (id, name, note, vars) => {
+      const v = vars || {};
+      const swatch = h('div', { class: 'theme-swatch', style: { background: v['--window'] || 'var(--window)', borderColor: v['--border'] || 'var(--border)' } },
+        h('span', { style: { background: v['--sidebar'] || 'var(--sidebar)' } }),
+        h('span', { style: { background: v['--surface-alt'] || 'var(--surface-alt)' } }),
+        h('span', { class: 'dot', style: { background: v['--accent'] || 'var(--accent)' } }),
+        h('span', { class: 'line', style: { background: v['--text'] || 'var(--text)' } }));
+      return h('button', { class: 'theme-card' + (id === chosen ? ' active' : ''), type: 'button', 'aria-pressed': String(id === chosen),
+        onclick: async () => { await this.save({ theme_name: id }); applyTheme(id, !!bridge()); this.render(); } },
+      swatch, h('strong', {}, name), h('small', {}, note));
+    };
+    const mona = findTheme('mona');
+    p.append(h('div', { class: 'theme-grid' },
+      card('', 'Mona (automatic)', 'Mona by day, Mona Night by night, like the system.', mona.vars),
+      THEMES.map((t) => card(t.id, t.name, t.note, t.vars)),
+      card('classic', 'Classic', 'The warm look from before Mona.', null)),
+    bridge() ? h('p', { class: 'muted small-text' }, `Inside ${(this.host && this.host.label) || 'a host app'}, "Mona (automatic)" uses its colours.`) : null);
+  }
+
+  sec_usage_icons(p) {
+    const c = this.conf;
+    p.append(h('div', { class: 'section' },
+      field('Usage icons', select([['mona', 'Fish for Claude, kibble bowl for ChatGPT, yarn for the others'], ['rings', 'Rings']],
+        c.usage_icons || 'mona', async (v) => { await this.save({ usage_icons: v }); this.hooks.refreshUsage && this.hooks.refreshUsage(); }),
+      'Each one empties as the limit of its account is used: full, three quarters, half, nearly empty.')));
   }
 
   async sec_start(p) {
@@ -257,49 +296,57 @@ export class SettingsView {
     const hostButton = host && host.action ? h('div', { class: 'row' }, button(host.action, { icon: 'download', onclick: () => call('openHostUpdate') })) : null;
     const hosted = host && host.versions ? host.versions : null;
     if (host && host.label && !hosted) {
-      p.append(h('div', { class: 'section' }, h('p', {}, `Agent Hub ${hello.version || ''}`),
-        h('p', { class: 'muted' }, `Agent Hub comes with ${host.host}: it is updated together with ${host.host}.`), hostButton));
+      p.append(h('div', { class: 'section' }, h('p', {}, `Mona ${hello.version || ''}`),
+        h('p', { class: 'muted' }, `Mona comes with ${host.host}: it is updated together with ${host.host}.`), hostButton));
       return;
     }
     const status = h('p', { class: 'muted', role: 'status' }, 'Not checked yet.');
     const notes = h('div', { class: 'release-notes' });
     const local = this.state.device && this.state.device.kind === 'local';
-    const install = button('Download and install', { kind: 'primary', icon: 'download', disabled: true, onclick: async () => {
+    const remote = !local && !hosted;              // a phone or a PC connected to a server: the server is updated
+    const install = button(remote ? 'Update the server' : 'Update now', { kind: 'primary', icon: 'download', disabled: true, onclick: async () => {
       install.disabled = true;
       status.textContent = 'Downloading and checking the SHA-256 checksum…';
       try {
         const r = await api.post('/api/v1/updates/install', hosted ? { hosted: true, needs: hosted.needs } : {});
-        status.textContent = !r.ok ? 'Not installed: ' + r.error : hosted
-          ? `Installed Agent Hub ${r.version} (checksum, wheel and files verified) in your user folder. ${host.host} uses it from its next start.`
-          : `Installed Agent Hub ${r.version} (checksum verified). Restart Agent Hub to use it.`;
-        if (!r.ok) install.disabled = false;
+        if (!r.ok) { status.textContent = 'Not installed: ' + r.error; install.disabled = false; return; }
+        if (hosted) {
+          status.textContent = `Installed Mona ${r.version} (checksum, wheel and files verified) in your user folder. ${host.host} uses it from its next start.`;
+        } else if (r.restarting) {
+          status.textContent = `Installed Mona ${r.version} (checksum verified). Mona restarts now; this page reloads by itself when it is back.`;
+        } else if (bridge()) {
+          status.textContent = `Installed Mona ${r.version} (checksum verified). Restarting the app…`;
+          setTimeout(() => call('restartApp').catch(() => { status.textContent = `Installed Mona ${r.version}. Close and open the app to use it.`; }), 800);
+        } else {
+          status.textContent = `Installed Mona ${r.version} (checksum verified). Restart Mona to use it.`;
+        }
       } catch (e) { status.textContent = 'Not installed: ' + e.message; install.disabled = false; }
     } });
     const check = async () => {
-      status.textContent = 'Checking the Agent Hub releases on GitHub…';
+      status.textContent = 'Checking the Mona releases on GitHub…';
       try {
         const r = await api.get('/api/v1/updates/check');
         if (r.error) { status.textContent = r.error; return; }
-        status.textContent = r.newer ? `Agent Hub ${r.version} is available (you have ${r.current}).` : `You have the latest version (${r.current}).`;
-        install.disabled = !(r.newer && (local || hosted) && r.wheel);
+        status.textContent = r.newer ? `Mona ${r.version} is available (you have ${r.current}).` : `You have the latest version (${r.current}).`;
+        install.disabled = !(r.newer && r.wheel);
         put(notes, r.notes ? h('div', { class: 'section' }, h('h3', {}, `What's new in ${r.version}`), h('pre', { class: 'notes-text' }, r.notes)) : null);
       } catch (e) { status.textContent = e.message; }
     };
     const source = hosted ? { bundled: `the version that comes with ${host.host}`, user: 'installed from the Updates page',
-      standalone: 'from the Agent Hub app on this computer' }[hosted.source] || '' : '';
+      standalone: 'from the Mona app on this computer' }[hosted.source] || '' : '';
     const back = hosted ? h('div', { class: 'row' },
       button('Return to the bundled version', { onclick: async () => {
-        await call('useAgentHubVersion', 'bundled'); status.textContent = `${host.host} uses the Agent Hub that comes with it from its next start. The installed versions are kept.`; } }),
+        await call('useAgentHubVersion', 'bundled'); status.textContent = `${host.host} uses the Mona that comes with it from its next start. The installed versions are kept.`; } }),
       hosted.previous && hosted.source === 'user' ? button(`Use the previous version (${hosted.previous})`, { onclick: async () => {
-        await call('useAgentHubVersion', hosted.previous); status.textContent = `${host.host} uses Agent Hub ${hosted.previous} from its next start.`; } }) : null) : null;
-    p.append(h('div', { class: 'section' }, h('p', {}, h('strong', {}, `Agent Hub ${hosted ? hosted.active : hello.version || ''}`), source ? ' — ' + source : ''),
-      hosted ? h('p', { class: 'muted small-text' }, `Comes with ${host.host} ${hosted.host_version || ''}: Agent Hub ${hosted.bundled}. Agent Hub can also be updated on its own; ${host.host} then uses the newest version that fits it.`) : null,
+        await call('useAgentHubVersion', hosted.previous); status.textContent = `${host.host} uses Mona ${hosted.previous} from its next start.`; } }) : null) : null;
+    p.append(h('div', { class: 'section' }, h('p', {}, h('strong', {}, `Mona ${hosted ? hosted.active : hello.version || ''}`), source ? ' — ' + source : ''),
+      hosted ? h('p', { class: 'muted small-text' }, `Comes with ${host.host} ${hosted.host_version || ''}: Mona ${hosted.bundled}. Mona can also be updated on its own; ${host.host} then uses the newest version that fits it.`) : null,
       hosted && hosted.note ? h('p', { class: 'warn-text small-text' }, hosted.note) : null,
-      h('div', { class: 'row' }, button(hosted ? 'Check for Agent Hub updates' : 'Check now', { icon: 'refresh', onclick: check }), local || hosted ? install : null),
+      h('div', { class: 'row' }, button(hosted ? 'Check for Mona updates' : 'Check now', { icon: 'refresh', onclick: check }), install),
       back,
       toggle('Check at start', this.conf.update_check_at_start !== false, (v) => this.save({ update_check_at_start: v }),
         'Look for a new release once when the app opens.'),
-      status, local || hosted ? null : h('p', { class: 'muted small-text' }, 'Installing happens on the engine computer.')), notes, hostButton);
+      status, remote ? h('p', { class: 'muted small-text' }, 'The update is installed on your server, whichever device you press it on; nothing to type there.') : null), notes, hostButton);
   }
 
   // one of the host app's own pages (its widgets are Qt: they open in their own window)
@@ -356,7 +403,7 @@ export class SettingsView {
         } else await this.save({ listen_everywhere: false, listen_everywhere_acknowledged: false });
       }, 'Only after the warning. Tailscale Serve is the safe way.'),
       h('div', { class: 'row' }, button('Move my setup to a server (.zip)', { icon: 'export', onclick: () => this.exportSetup() }))));
-    if (stored === '') p.append(h('p', { class: 'muted small-text' }, 'Not chosen yet: Agent Hub works as Cloud only until you pick.'));
+    if (stored === '') p.append(h('p', { class: 'muted small-text' }, 'Not chosen yet: Mona works as Cloud only until you pick.'));
   }
 
   async sec_guide(p) {
@@ -439,6 +486,15 @@ export class SettingsView {
         field('Busy model', select([['ask', 'Ask me which model to use'], ['auto', 'Switch to a free model'], ['queue', 'Wait until it is free']],
           c.when_busy, (v) => this.save({ when_busy: v }))),
         toggle('Local for short questions', c.local_for_small, (v) => this.save({ local_for_small: v }), 'Use a local model for short questions when one is installed. Saves tokens.'),
+        toggle('Model by request', c.auto_tiers !== false, (v) => this.save({ auto_tiers: v }),
+          'Auto uses a faster, cheaper model for short requests and the strongest for development tasks.'),
+        h('div', { class: 'grid2' },
+          field('Claude Code, short requests', h('input', { value: c.fast_model_claude || '', placeholder: 'default', onchange: (e) => this.save({ fast_model_claude: e.target.value.trim() }) })),
+          field('Claude Code, development', h('input', { value: c.smart_model_claude || '', placeholder: 'default', onchange: (e) => this.save({ smart_model_claude: e.target.value.trim() }) })),
+          field('Codex, short requests', select([['', 'Default'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']], c.fast_effort_codex || '', (v) => this.save({ fast_effort_codex: v }))),
+          field('Codex, development', select([['', 'Default'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']], c.smart_effort_codex || '', (v) => this.save({ smart_effort_codex: v })))),
+        (this.state.backends || []).filter((x) => x.ready === false).map((x) =>
+          h('p', { class: 'muted small-text' }, `${x.label}: ${x.ready_note || 'not signed in'}. Auto skips it until then.`)),
         h('h3', {}, 'Requests at once, per account'),
         Object.entries(c.limits || {}).map(([g, n]) => h('div', { class: 'list-row' }, h('div', { class: 'grow' },
           { anthropic: 'Claude subscription', openai: 'ChatGPT subscription', pi: 'Pi accounts', local: 'This computer', api: 'API keys' }[g] || g),
@@ -561,6 +617,18 @@ export class SettingsView {
     const d = await api.get('/api/v1/devices');
     const local = this.state.device && this.state.device.kind === 'local';
     const pairBox = h('div', {});
+    const makeCode = async () => {
+        // 0.10: from any device already connected; the link uses the address this device uses
+        const served = this.conf.serve_hosts && this.conf.serve_hosts[0] ? 'https://' + this.conf.serve_hosts[0] : '';
+        const base = local || bridge() ? served : location.origin;
+        const r = await api.post('/api/v1/devices/pairing', { base });
+        put(pairBox, h('div', { class: 'section' }, h('div', { class: 'row', style: { alignItems: 'flex-start' } },
+          r.qr ? h('div', { class: 'qr', html: r.qr, 'aria-label': 'Pairing QR code' }) : null,
+          h('div', {}, h('p', {}, 'Scan with the phone camera, or open the address and type the code:'),
+            h('div', { class: 'code-big' }, r.code), h('p', { class: 'small-text muted' }, r.link),
+            h('p', { class: 'small-text muted' }, 'Valid once, for five minutes. On the iPhone, then Share › Add to Home Screen.'),
+            button('New code', { kind: 'small', icon: 'refresh', onclick: () => makeCode() })))));
+    };
     p.append(h('h2', {}, 'Devices'),
       h('p', { class: 'muted' }, 'Pair a phone or PC once; revoke it to cut it off at once.'),
       h('div', { class: 'section' }, d.devices.map((x) => h('div', { class: 'list-row' }, icon(x.kind === 'local' ? 'laptop' : /phone|iphone|android/i.test(x.name) ? 'phone' : 'devices'),
@@ -569,14 +637,8 @@ export class SettingsView {
         local && x.kind !== 'local' ? button('Revoke', { kind: 'danger small', onclick: async () => {
           if (await confirmDialog('Revoke device', `Revoke ${x.name}? It must be paired again to connect.`, 'Revoke', 'danger solid')) { await api.del('/api/v1/devices/' + x.id); this.render(); }
         } }) : null))),
-      local ? h('div', {}, button('Pair a device', { kind: 'primary', icon: 'qr', onclick: async () => {
-        const r = await api.post('/api/v1/devices/pairing', { base: this.conf.serve_hosts && this.conf.serve_hosts[0] ? 'https://' + this.conf.serve_hosts[0] : '' });
-        put(pairBox, h('div', { class: 'section' }, h('div', { class: 'row', style: { alignItems: 'flex-start' } },
-          r.qr ? h('div', { class: 'qr', html: r.qr, 'aria-label': 'Pairing QR code' }) : null,
-          h('div', {}, h('p', {}, 'Scan with the phone camera, or open the address and type the code:'),
-            h('div', { class: 'code-big' }, r.code), h('p', { class: 'small-text muted' }, r.link),
-            h('p', { class: 'small-text muted' }, 'Valid once, for five minutes. On the iPhone, then Share › Add to Home Screen.')))));
-      } }), pairBox) : h('p', { class: 'muted' }, 'New devices are paired from the engine computer.'));
+      h('div', {}, button('Pair a device', { kind: 'primary', icon: 'qr', onclick: () => makeCode() }), pairBox,
+      h('p', { class: 'muted small-text' }, 'Any connected device can add another one. A device stays signed in: no new code is needed after closing the app.')));
   }
 
   async page_notifications(p) {
@@ -596,6 +658,256 @@ export class SettingsView {
         toggle('Reminders', c.push_reminder, (v) => this.save({ push_reminder: v }), 'Calendar reminders and to-do deadlines.'),
         toggle('Meetings', c.push_meeting !== false, (v) => this.save({ push_meeting: v }), 'Phone notification before a meeting, with Join.'),
         h('p', { class: 'muted small-text' }, 'Encrypted for your device; the push service cannot read it.')));
+  }
+
+  // ------------------------------------------------------------ the Daily Paper (0.9): its own settings, stored by the
+  // engine in newspaper/settings.json (secrets in the keyring or vault, write-only)
+  async npConf(fresh = false) {
+    if (!this._np || fresh) this._np = await api.get('/api/v1/newspaper/settings');
+    return this._np;
+  }
+
+  async npSave(fields) {
+    try { this._np = await api.put('/api/v1/newspaper/settings', fields); toast('Saved'); }
+    catch (e) { toast(e.message, 'error'); }
+    return this._np;
+  }
+
+  npList(label, key, c, hint, placeholder = 'One per line') {
+    const area = h('textarea', { rows: 3, placeholder, 'data-np': key }, (c[key] || []).join('\n'));
+    return h('div', {}, field(label, area, hint), h('div', { class: 'row' }, button('Save', { kind: 'small', onclick: () =>
+      this.npSave({ [key]: area.value.split('\n').map((x) => x.trim()).filter(Boolean) }) })));
+  }
+
+  npNumber(label, key, c, min, max, hint = '', step = 1) {
+    const input = h('input', { type: 'number', min: String(min), max: String(max), step: String(step), value: String(c[key]), 'data-np': key,
+      onchange: (e) => this.npSave({ [key]: Number(e.target.value) }) });
+    return field(label, input, hint);
+  }
+
+  npText(label, key, c, hint = '', type = 'text', placeholder = '') {
+    return field(label, h('input', { type, value: c[key] || '', placeholder, 'data-np': key, onchange: (e) => this.npSave({ [key]: e.target.value.trim() }) }), hint);
+  }
+
+  async np_intro(p) {
+    const c = await this.npConf(true);
+    p.append(h('p', { class: 'muted' }, 'Every day the engine finds new papers, ranks them against your interests on this ' +
+      'computer, and writes a clear presentation of a few of them without changing what they say. Only that last step uses a ' +
+      'cloud model, within your budget.'), c.enabled ? null : h('p', { class: 'small-text muted' }, 'It is off until you turn it on below.'));
+  }
+
+  async np_schedule(p) {
+    const c = await this.npConf();
+    const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const chosen = new Set(c.days || []);
+    p.append(h('div', { class: 'section' },
+      toggle('Prepare every day', !!c.enabled, (v) => this.npSave({ enabled: v }), 'An edition of new papers is ready each morning.'),
+      this.npText('Preparation time', 'time', c, "In the server's local time.", 'time'),
+      h('div', { class: 'field' }, h('span', {}, 'Days of the week'), h('div', { class: 'row', role: 'group', 'aria-label': 'Days of the week' },
+        days.map((d, i) => toggle(d, chosen.has(i), (v) => { v ? chosen.add(i) : chosen.delete(i); this.npSave({ days: [...chosen].sort() }); })))),
+      toggle('Catch up after downtime', c.catch_up !== false, (v) => this.npSave({ catch_up: v }),
+        'If the engine was off at that time, prepare it once when it starts. Never twice a day.')));
+  }
+
+  async np_edition(p) {
+    const c = await this.npConf();
+    p.append(h('div', { class: 'section' },
+      this.npNumber('Number of papers', 'papers', c, 1, 6),
+      this.npNumber('Reading time (minutes)', 'reading_minutes', c, 3, 120, 'About 200 words a minute; texts are shortened to fit.'),
+      toggle('Background paper', c.background_slot !== false, (v) => this.npSave({ background_slot: v }), 'An older paper that helps to understand a new one.'),
+      toggle('Exploration paper', c.exploration_slot !== false, (v) => this.npSave({ exploration_slot: v }), 'Outside your focus but close in method; at most one.'),
+      this.npText('Language', 'language', c, 'The language of the presentation.'),
+      this.npNumber('Keep editions (days)', 'retention_days', c, 1, 365, 'Older editions and their PDFs are deleted; starred articles stay.'),
+      h('div', { class: 'row' }, button('Prepare an edition now', { icon: 'refresh', onclick: async () => {
+        try { await api.post('/api/v1/newspaper/run'); toast('Preparing an edition'); location.hash = '#/paper'; } catch (e) { toast(e.message, 'error'); } } }))));
+  }
+
+  async np_interests(p) {
+    const c = await this.npConf();
+    const focus = h('textarea', { rows: 3, placeholder: 'For example: transport in thin films of System B', 'data-np': 'focus' }, c.focus || '');
+    const interests = h('textarea', { rows: 3, placeholder: 'One per line: subject | weight from 0 to 1, e.g. Topic A | 0.5' },
+      (c.interests || []).map((i) => `${i.text} | ${i.weight}`).join('\n'));
+    let sug = { suggestions: [] };
+    try { sug = await api.get('/api/v1/newspaper/suggestions'); } catch {}
+    const projects = this.state.projects || [];
+    const chosen = new Set(c.suggest_projects || []);
+    p.append(h('div', { class: 'section' },
+      field('Current focus', focus, 'What you work on now, in your own words. A changed focus fades out slowly.'),
+      h('div', { class: 'row' }, button('Save focus', { kind: 'small', onclick: () => this.npSave({ focus: focus.value }) })),
+      this.npList('Keywords', 'keywords', c, 'Words that describe your focus.'),
+      field('Other interests', interests, 'Each with a weight from 0 to 1.'),
+      h('div', { class: 'row' }, button('Save interests', { kind: 'small', onclick: () => this.npSave({ interests: interests.value.split('\n')
+        .map((l) => l.split('|')).filter((x) => x[0].trim()).map((x) => ({ text: x[0].trim(), weight: Math.max(0, Math.min(1, Number(x[1] || 0.5))) })) }) })),
+      this.npList('Seed papers (DOIs)', 'seed_dois', c, 'Papers that describe your interests well.', '10.1234/abcd'),
+      this.npList('Followed authors', 'authors', c, 'Their new papers rank higher.'),
+      this.npList('Muted topics', 'muted', c, 'Papers about these never appear.'),
+      this.npNumber('Focus fade (days)', 'focus_half_life_days', c, 1, 365, 'After a change, the old focus loses half its weight in this many days.'),
+      toggle('Suggest from chats', !!c.suggest_from_chats, (v) => this.npSave({ suggest_from_chats: v }),
+        'Propose new keywords from recent chats of the projects below; nothing changes until you accept.'),
+      h('div', { class: 'row', role: 'group', 'aria-label': 'Projects to read' }, projects.map((pr) => toggle(pr.name, chosen.has(pr.id), (v) => {
+        v ? chosen.add(pr.id) : chosen.delete(pr.id); this.npSave({ suggest_projects: [...chosen] }); }))),
+      (sug.suggestions || []).map((sgg) => h('div', { class: 'list-row' }, h('div', { class: 'grow' }, `Add the keyword “${sgg.keyword}”?`),
+        button('Accept', { kind: 'small primary', onclick: async () => { await api.post('/api/v1/newspaper/suggestions/' + sgg.id, { accept: true }); this.render(); } }),
+        button('Reject', { kind: 'small', onclick: async () => { await api.post('/api/v1/newspaper/suggestions/' + sgg.id, { accept: false }); this.render(); } })))));
+  }
+
+  async np_sources(p) {
+    const c = await this.npConf();
+    p.append(h('div', { class: 'section' },
+      this.npList('arXiv categories', 'arxiv_categories', c, 'For example physics.gen-ph.'),
+      this.npList('Journals', 'journals', c, 'ISSN or name, looked up in OpenAlex.'),
+      this.npList('Journal feeds (RSS)', 'rss_feeds', c, 'RSS addresses of journals you follow.', 'https://example.org/feed.rss'),
+      this.npText('Contact e-mail', 'contact_email', c, 'Sent to the literature services as polite use requires; needed for Unpaywall. Kept private on the engine.', 'email', 'you@example.org'),
+      toggle('OpenAlex', c.use_openalex !== false, (v) => this.npSave({ use_openalex: v })),
+      toggle('Crossref', c.use_crossref !== false, (v) => this.npSave({ use_crossref: v })),
+      toggle('Semantic Scholar', c.use_semantic_scholar !== false, (v) => this.npSave({ use_semantic_scholar: v }), 'References and citation counts, for background papers.')));
+  }
+
+  async np_model(p) {
+    const c = await this.npConf();
+    const models = (this.state.backends || []);
+    const cloud = models.filter((b) => !b.tools || ['claude-code', 'codex'].includes(b.kind));
+    const local = models.filter((b) => b.group === 'local');
+    p.append(h('div', { class: 'section' },
+      field('Writing model', select([['', 'Automatic: the first API key']].concat(cloud.map((b) => [b.key, b.label + (['claude-code', 'codex'].includes(b.kind) ? ' (subscription, usage guard)' : '')])),
+        c.writing_backend || '', (v) => this.npSave({ writing_backend: v })), 'A subscription is used only when you pick it here, and only while the usage guard allows it.'),
+      this.npText('Model name', 'writing_model', c, "Empty: the account's own model. A mid-size model is enough."),
+      field('Shortlist model (local)', select([['', 'The local judge, if set']].concat(local.map((b) => [b.model || b.key, b.label])), c.shortlist_model || '',
+        (v) => this.npSave({ shortlist_model: v }))),
+      this.npText('Embedding model (local)', 'embedding_model', c, 'An Ollama embedding model, e.g. nomic-embed-text. Empty: word statistics on this computer.'),
+      this.npNumber('Daily token budget', 'daily_token_budget', c, 0, 10000000, 'Input and output tokens per edition. Over it: fewer papers, then the next model.'),
+      this.npNumber('Cost cap (USD, 0 = off)', 'cost_cap_usd', c, 0, 100, 'Checked on an estimate before writing.', 0.01),
+      toggle('Batch requests', c.batch_api !== false, (v) => this.npSave({ batch_api: v }), 'Cheaper, slower requests when the account offers them.'),
+      this.npNumber('Subscription guard (%)', 'guard_percent', c, 0, 100, 'A subscription is used only below this share of its window …'),
+      this.npNumber('Guard reset (hours)', 'guard_hours', c, 0, 168, '… and only when its window resets within this many hours.'),
+      field('When the model is unavailable', select([['chain', 'Another API key, then a local model, then abstracts only'], ['abstract', 'Abstracts only']],
+        c.fallback, (v) => this.npSave({ fallback: v })))));
+  }
+
+  async np_library(p) {
+    const c = await this.npConf();
+    let st = {};
+    try { st = await api.get('/api/v1/newspaper/library/status'); } catch {}
+    const pw = h('input', { type: 'password', placeholder: c.has_library_password ? 'Saved (type to replace)' : 'Password', autocomplete: 'off' });
+    const doi = h('input', { type: 'text', placeholder: '10.1234/abcd' });
+    const cookie = h('input', { type: 'password', placeholder: 'Session cookie (advanced)', autocomplete: 'off' });
+    const signIn = async () => {
+      try {
+        const r = await api.post('/api/v1/newspaper/library/signin');
+        if (bridge()) {
+          const got = await call('librarySignIn', r.url);
+          if (got) { await api.post('/api/v1/newspaper/library/session', { cookie: got }); toast('Signed in'); this.render(); }
+        } else window.open(r.url, '_blank', 'noopener');
+      } catch (e) { toast(e.message, 'error'); }
+    };
+    p.append(h('div', { class: 'section' },
+      h('p', { class: 'small-text muted' }, "Your institution's terms of use for e-resources apply. The library is used only for the papers chosen for an edition " +
+        '(never for candidates), one at a time with pauses, and an open-access copy is always tried first.'),
+      toggle('Use my library', !!c.library_enabled, (v) => this.npSave({ library_enabled: v }), 'Off by default.'),
+      this.npText('Proxy prefix', 'library_proxy', c, 'EZproxy style, https only.', 'url', 'https://library-proxy.example.edu/login?url='),
+      field('Sign-in method', select([['session', 'Session: sign in once in a window (single sign-on, two-factor)'], ['password', 'Username and password (fallback)']],
+        c.library_signin, (v) => this.npSave({ library_signin: v }))),
+      c.library_signin === 'password' ? [this.npText('Username', 'library_username', c), field('Password', pw, 'Kept in the keyring or the server vault, never shown again.'),
+        h('div', { class: 'row' }, button('Save password', { kind: 'small', onclick: () => { if (pw.value) this.npSave({ library_password: pw.value }); pw.value = ''; } }))] : null,
+      this.npNumber('Daily maximum', 'library_daily_max', c, 0, 10, 'Full texts per day through the library, 10 at most.'),
+      h('p', { class: 'small-text' }, `Session: ${st.state || 'none'} · used today: ${st.used_today || 0} · left: ${st.remaining ?? '—'}`),
+      h('div', { class: 'row' }, button('Sign in now', { icon: 'key', onclick: signIn })),
+      bridge() ? null : collapsible('Paste a session (advanced)', h('p', { class: 'small-text muted' }, 'In a browser without the app, sign in on the proxy page, then copy its session cookie here.'),
+        cookie, button('Save session', { kind: 'small', onclick: async () => { await api.post('/api/v1/newspaper/library/session', { cookie: cookie.value }); cookie.value = ''; toast('Saved'); this.render(); } })),
+      field('Test with a DOI', doi), h('div', { class: 'row' }, button('Test', { kind: 'small', onclick: async () => {
+        try { const r = await api.post('/api/v1/newspaper/library/test', { doi: doi.value }); toast(r.ok ? `Found (${r.via})` : r.reason, r.ok ? '' : 'error'); }
+        catch (e) { toast(e.message, 'error'); } } }))));
+  }
+
+  async np_printing(p) {
+    const c = await this.npConf();
+    let pr = { printers: [], error: '', renderer: '' };
+    try { pr = await api.get('/api/v1/newspaper/printers'); } catch {}
+    const what = c.print_enabled ? `Every day at ${c.print_time}, the day's edition (at most ${c.max_pages} page(s), ${c.paper}, ${c.duplex ? 'two-sided' : 'one-sided'}, ` +
+      `${c.copies} cop${c.copies === 1 ? 'y' : 'ies'}) is printed ${c.print_where === 'device' ? 'on a paired desktop at home' : 'on ' + (c.printer || 'the default printer')}.` : 'Nothing is printed automatically.';
+    p.append(h('div', { class: 'section' },
+      h('p', { class: 'small-text' }, what + ' This is a local action you set up here, so it does not ask for approval each day.'),
+      h('p', { class: 'small-text muted' }, pr.renderer ? `PDF renderer: ${pr.renderer === 'weasyprint' ? 'WeasyPrint' : 'headless Chromium'}.` :
+        'No PDF renderer found: install WeasyPrint (pip install "agent-hub[newspaper]") or Playwright with Chromium.'),
+      toggle('Print every day', !!c.print_enabled, (v) => this.npSave({ print_enabled: v })),
+      this.npText('Print time', 'print_time', c, '', 'time'),
+      field('Where it prints', select([['engine', 'On the server (CUPS printer it can reach)'], ['device', 'On a paired desktop at home']], c.print_where, (v) => this.npSave({ print_where: v }))),
+      field('No desktop online', select([['later', 'Print when one comes online later today'], ['skip', 'Skip that day']], c.print_offline, (v) => this.npSave({ print_offline: v }))),
+      field('Printer', select([['', '(default printer)']].concat((pr.printers || []).map((x) => [x, x])).concat(c.printer && !(pr.printers || []).includes(c.printer) ? [[c.printer, c.printer]] : []),
+        c.printer || '', (v) => this.npSave({ printer: v })), pr.error || ''),
+      this.npNumber('Copies', 'copies', c, 1, 10),
+      toggle('Two-sided', c.duplex !== false, (v) => this.npSave({ duplex: v })),
+      field('Paper size', select([['A4', 'A4'], ['Letter', 'Letter']], c.paper, (v) => this.npSave({ paper: v }))),
+      this.npNumber('Page limit', 'max_pages', c, 1, 20, 'Short versions first, then smaller figures, no glossary, fewer articles. Text stays at 10 pt or more.'),
+      h('div', { class: 'row' }, button('Print a test page', { icon: 'newspaper', onclick: async () => {
+        try { const r = await api.post('/api/v1/newspaper/printers/test'); toast(r.ok ? 'Test page sent' : r.output || 'Not printed', r.ok ? '' : 'error'); } catch (e) { toast(e.message, 'error'); } } }))));
+  }
+
+  async np_feed(p) {
+    const c = await this.npConf();
+    const base = (this.conf.serve_hosts || [])[0] ? 'https://' + this.conf.serve_hosts[0] : location.origin;
+    const url = c.feed_token ? `${base}/feed/daily-paper.rss?token=${c.feed_token}` : '';
+    p.append(h('div', { class: 'section' },
+      toggle('Magic Mirror feed', !!c.feed_enabled, async (v) => { await this.npSave({ feed_enabled: v }); this.render(); },
+        'Titles, the reason each was chosen, authors and links; no images. Reachable only where the engine is (this computer or your tailnet).'),
+      url ? h('div', { class: 'field' }, h('span', {}, 'Feed address'), h('code', { class: 'small-text', style: { overflowWrap: 'anywhere' } }, url),
+        h('div', { class: 'row' }, button('Copy', { kind: 'small', icon: 'copy', onclick: () => navigator.clipboard.writeText(url).then(() => toast('Copied')) }),
+          button('Regenerate feed address', { kind: 'small', icon: 'refresh', onclick: async () => { await api.post('/api/v1/newspaper/feed/token'); await this.npConf(true); this.render(); } }))) : null,
+      toggle('Notify when ready', c.push_ready !== false, (v) => this.npSave({ push_ready: v }), "\"Today's paper is ready\" on your devices.")));
+  }
+
+  async np_notes(p) {
+    let n = { notes: '', comments: 0 };
+    try { n = await api.get('/api/v1/newspaper/notes'); } catch {}
+    const c = await this.npConf();
+    const area = h('textarea', { rows: 8, placeholder: 'Nothing yet: the notes are written from your comments on articles.' }, n.notes || '');
+    p.append(h('div', { class: 'section' },
+      field('Writing notes', area, `300 words at most; they go into every writing request. ${n.comments} comment(s) so far.`),
+      h('div', { class: 'row' }, button('Save notes', { kind: 'small', onclick: async () => { await api.put('/api/v1/newspaper/notes', { notes: area.value }); toast('Saved'); } }),
+        button('Regenerate from comments', { kind: 'small', icon: 'refresh', onclick: async () => {
+          try { const r = await api.post('/api/v1/newspaper/notes/regenerate'); area.value = r.notes; toast('Regenerated'); } catch (e) { toast(e.message, 'error'); } } })),
+      this.npNumber('Condense every (days)', 'notes_every_days', c, 1, 60),
+      this.npNumber('Or after comments', 'notes_after_comments', c, 1, 200)));
+  }
+
+  // the research crew (0.9.2): five agent roles that practise on every edition and help with research work
+  async np_crew(p) {
+    let cr = null;
+    try { cr = await api.get('/api/v1/newspaper/crew'); } catch {}
+    const c = await this.npConf();
+    p.append(h('p', { class: 'muted' }, 'Every edition is practice for the research agents, the way reading papers is ' +
+      'practice for you. They learn from the fact checker\'s corrections, your ratings, tags and comments, and which ' +
+      'sources gave you good papers, and they keep a notebook of the papers read. Claude Code, Codex and Pi get them as ' +
+      'skills (Settings › Skills), so they help when you write, search for sources or want something explained. ' +
+      'Learning costs no tokens; the weekly reflection is one small request within the budget.'));
+    p.append(h('div', { class: 'section' },
+      toggle('Practise on each edition', c.crew_enabled !== false, async (v) => { await this.npSave({ crew_enabled: v }); this.render(); },
+        'The research agents learn from every edition and are given to Claude Code, Codex and Pi as skills.'),
+      toggle('Weekly reflection', c.crew_reflection !== false, (v) => this.npSave({ crew_reflection: v }),
+        'One small request a week writes practice notes from the corrections, ratings and comments.'),
+      this.npNumber('Reflect every (days)', 'crew_reflect_days', c, 1, 60),
+      toggle('Use in the Daily Paper', c.crew_in_writing !== false, (v) => this.npSave({ crew_in_writing: v }),
+        "The paper's own writing follows what the crew learned.")));
+    if (!cr) return;
+    p.append(h('p', { class: 'muted small-text' }, `Practice so far: ${cr.papers} paper(s) in ${cr.editions} edition(s); ` +
+      `notebook: ${cr.notebook} paper(s), ${cr.glossary} term(s).`),
+      h('div', { class: 'row' },
+        button('Learn from past editions', { kind: 'small', icon: 'refresh', onclick: async () => {
+          try { const r = await api.post('/api/v1/newspaper/crew/learn'); toast(`Learned from ${r.learned} edition(s)`); this.render(); } catch (e) { toast(e.message, 'error'); } } }),
+        button('Reflect now', { kind: 'small', icon: 'ai', onclick: async () => {
+          try { await api.post('/api/v1/newspaper/crew/reflect'); toast('Practice notes written'); this.render(); } catch (e) { toast(e.message, 'error'); } } }),
+        button('Start the practice again', { kind: 'small', icon: 'trash', onclick: async () => {
+          if (!(await confirmDialog('Start the practice again?', 'The notebook, the counts and the practice notes are erased; your editions, ratings and comments stay.', 'Start again'))) return;
+          await api.post('/api/v1/newspaper/crew/forget', { confirm: true }); this.render(); } })));
+    for (const r of cr.roles || []) {
+      p.append(h('div', { class: 'section' }, h('h4', {}, r.title), h('p', { class: 'muted small-text' }, r.description),
+        (r.lessons || []).length ? h('ul', { class: 'small-text' }, r.lessons.map((l) => h('li', { style: { whiteSpace: 'pre-wrap' } }, l)))
+          : h('p', { class: 'muted small-text' }, 'Nothing learned yet.')));
+    }
+    const area = h('textarea', { rows: 6, placeholder: 'Written by the weekly reflection; you can edit them.' }, cr.practice_notes || '');
+    p.append(h('div', { class: 'section' }, field('Practice notes', area, 'For the Reader and the Explainer; they also go into the Daily Paper\'s writing.'),
+      h('div', { class: 'row' }, button('Save notes', { kind: 'small', onclick: async () => {
+        await api.put('/api/v1/newspaper/crew/notes', { notes: area.value }); toast('Saved'); } }))));
   }
 
   async page_voice(p) {
@@ -623,7 +935,7 @@ export class SettingsView {
         field('Default notification', select([['-1', 'None'], ['0', 'At the start'], ['5', '5 min before'], ['10', '10 min before'], ['30', '30 min before'],
           ['60', '1 h before'], ['1440', '1 day before'], ...([-1, 0, 5, 10, 30, 60, 1440].includes(c.calendar_default_reminder ?? 10) ? [] : [[String(c.calendar_default_reminder), `${c.calendar_default_reminder} min before`]])],
         String(c.calendar_default_reminder ?? 10), (v) => this.save({ calendar_default_reminder: Number(v) })), 'Added to new events; each event can change it.'),
-        toggle('Desktop notifications', c.calendar_notifications !== false, (v) => this.save({ calendar_notifications: v }), 'Show reminders while Agent Hub runs.')),
+        toggle('Desktop notifications', c.calendar_notifications !== false, (v) => this.save({ calendar_notifications: v }), 'Show reminders while Mona runs.')),
       sec('Meeting reminders',
         toggle('Remind me before meetings', c.meeting_reminders !== false, (v) => this.save({ meeting_reminders: v }), 'A small window with Join appears before each meeting.'),
         field('When', select([['0', 'At the start'], ['1', '1 min before'], ['5', '5 min before'], ['10', '10 min before'], ['15', '15 min before'],
@@ -665,7 +977,7 @@ export class SettingsView {
     const u = await api.get('/api/v1/usage');
     p.append(h('h2', {}, 'Usage'),
       h('p', { class: 'muted' }, 'Limits are shown only as reported by each provider (Claude Code rate-limit events, the Codex session log, API ' +
-        'rate-limit headers). Without a report: “not reported yet”, with the reason and a Refresh button. Token counts are those observed in Agent Hub.'),
+        'rate-limit headers). Without a report: “not reported yet”, with the reason and a Refresh button. Token counts are those observed in Mona.'),
       h('div', { class: 'section' }, u.usage.length ? u.usage.map((r) => h('div', { class: 'list-row' }, h('div', { class: 'grow' },
         `${r.account || r.group}`, h('small', {}, `5 h: ${r.tokens_5h.toLocaleString()} tokens (${r.turns_5h} replies) · 7 days: ${r.tokens_week.toLocaleString()} tokens` +
           (r.estimated ? ` · ${Math.round(r.estimated_share * 100)} % estimated` : '') + (r.cost_usd_week !== null ? ` · $${r.cost_usd_week}` : ''))),
@@ -695,7 +1007,7 @@ export class SettingsView {
   page_about(p) {
     const hello = this.state.hello || {};
     p.append(h('h2', {}, 'About'), h('div', { class: 'section' },
-      h('p', {}, `Agent Hub ${hello.version || ''} · API v${hello.api || 1} · host contract ${(hello.contract || []).join('.')}`),
+      h('p', {}, `Mona ${hello.version || ''} · API v${hello.api || 1} · host contract ${(hello.contract || []).join('.')}`),
       h('p', { class: 'muted' }, 'MIT licence. Your data stays in the data folder of the engine; secrets in the keyring.'),
       h('p', {}, h('a', { href: 'https://github.com/maxlpld/Agent-Hub', target: '_blank', rel: 'noopener noreferrer' }, 'Project page')),
       button('Keyboard shortcuts (F1)', { icon: 'keyboard', onclick: () => import('./keys.js').then((k) => k.shortcutsHelp()) }),
@@ -716,7 +1028,7 @@ export async function testConnection(url) {
   const c = new Client(base);
   try {
     const hello = await c.get('/api/v1/hello');
-    add('Engine', true, `Agent Hub ${hello.version}`);
+    add('Engine', true, `Mona ${hello.version}`);
   } catch (e) {
     add('Engine', false, e.message, 'Is this device on Tailscale? Is the server on, and "tailscale serve" set up? (Server guide, step 4.)');
     return rows;

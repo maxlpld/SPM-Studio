@@ -14,6 +14,7 @@ from pathlib import Path
 from .. import __version__
 from . import API_VERSION
 from .server import ApiError, dumps
+from .paper import NewspaperRoutes
 
 
 class Route:
@@ -25,7 +26,7 @@ class Route:
         self.local = local
 
 
-class Api:
+class Api(NewspaperRoutes):
     def __init__(self, server):
         self.server = server
         self.engine = server.engine
@@ -38,7 +39,7 @@ class Api:
         r('GET', '/api/v1/events', self.events_since)
         r('GET', '/api/v1/me', lambda q: q.device)
         r('GET', '/api/v1/devices', lambda q: {'devices': self.server.devices.list()})
-        r('POST', '/api/v1/devices/pairing', self.new_pairing, local=True)
+        r('POST', '/api/v1/devices/pairing', self.new_pairing)        # 0.10: from any paired device
         r('PATCH', '/api/v1/devices/{id}', self.rename_device, local=True)
         r('DELETE', '/api/v1/devices/{id}', self.revoke_device, local=True)
         # ---- projects and chats
@@ -94,7 +95,7 @@ class Api:
         r('GET', '/api/v1/accounts', self.accounts)
         r('POST', '/api/v1/accounts/refresh', self.refresh_accounts)
         r('GET', '/api/v1/updates/check', self.updates_check)
-        r('POST', '/api/v1/updates/install', self.updates_install, local=True)
+        r('POST', '/api/v1/updates/install', self.updates_install)    # 0.9.1: any paired device; runs on the engine
         r('POST', '/api/v1/engine/handoff', self.engine_handoff, local=True)
         r('PUT', '/api/v1/settings', self.put_settings)
         r('GET', '/api/v1/providers', self.providers)
@@ -131,6 +132,8 @@ class Api:
         r('POST', '/api/v1/todo/quick', self.todo_quick)
         r('PATCH', '/api/v1/todo/tasks/{id}', self.todo_update)
         r('DELETE', '/api/v1/todo/tasks/{id}', self.todo_delete)
+        r('GET', '/api/v1/todo/notes', self.todo_notes)                 # 0.9.2: the Notes page on every device
+        r('PUT', '/api/v1/todo/notes', self.todo_set_notes)
         r('GET', '/api/v1/mail/accounts', lambda q: {'accounts': self.org_call(
             lambda o: [self._account(a) for a in o.mail.accounts()])})
         r('GET', '/api/v1/mail/messages', self.mail_messages)
@@ -154,6 +157,8 @@ class Api:
         r('GET', '/api/v1/diagnose', self.diagnose)
         r('GET', '/api/v1/service', self.service_status)
         r('POST', '/api/v1/service', self.service_set, local=True)
+        # ---- the Daily Paper (engine.paper)
+        self.newspaper_routes(r)
 
     def add(self, method, pattern, fn, public=False, local=False):
         self.routes.append(Route(method, pattern, fn, public, local))
@@ -193,6 +198,8 @@ class Api:
         return {'token': token, 'device': device}
 
     def new_pairing(self, q):
+        if (q.device or {}).get('kind') != 'local':
+            self.engine.events.publish('devices.pairing', by=(q.device or {}).get('name', ''))
         code = self.server.devices.new_code(str(q.get('name', '')))
         base = str(q.get('base') or (('https://' + self.engine.conf['serve_hosts'][0]) if self.engine.conf.get(
             'serve_hosts') else self.server.url)).rstrip('/')
@@ -723,6 +730,8 @@ class Api:
         if release.get('error') or not release.get('newer'):
             return {'ok': False, 'error': release.get('error') or 'Already up to date.', 'version': release.get('version')}
         if q.get('hosted'):                       # inside a host app: into the user versions folder
+            if (q.device or {}).get('kind') != 'local':
+                raise PermissionError('a host app updates its own copy from this computer')
             from ..host import CONTRACT
             needs = tuple(int(x) for x in (q.get('needs') or CONTRACT)[:2])
             try:
@@ -730,17 +739,18 @@ class Api:
             except Exception as exc:
                 return {'ok': False, 'error': str(exc), 'version': release['version']}
             return {'ok': True, 'error': '', 'version': info['version'], 'hosted': True}
-        try:
-            wheel = updates.download(release, self.engine.root / 'updates')
-        except Exception as exc:
-            return {'ok': False, 'error': str(exc), 'version': release['version']}
-        ok, log = updates.install(wheel)
-        return {'ok': ok, 'error': '' if ok else log[-600:], 'version': release['version']}
+        from . import selfupdate
+        return selfupdate.apply(self.engine, release, self.engine.root / 'updates')
 
     def badges(self, q):
         """Sidebar badges: events left today, tasks due today or overdue, unread mail and drafts waiting."""
         from ..organizer.badges import counts
-        return counts(self.engine.organizer)
+        out = counts(self.engine.organizer)
+        try:
+            out['paper'] = self.paper.store.unread()             # unread Daily Paper editions (a dot)
+        except Exception:
+            out['paper'] = 0
+        return out
 
     def refresh_usage(self, q):
         """Refresh one ring now (Claude: one tiny Claude Code request; Codex: its logs). Runs off the engine loop."""
@@ -976,6 +986,38 @@ class Api:
         task = self.org_call(go)
         self.engine.events.publish('organizer.changed', kind='todo')
         return task
+
+    @staticmethod
+    def _notes_version(text: str) -> str:
+        import hashlib
+        return hashlib.sha256(text.encode('utf8')).hexdigest()[:16]
+
+    def todo_notes(self, q):
+        def go(o):
+            text = o.todo.notes()                              # reloads the file
+            return {'notes': text, 'version': self._notes_version(text),
+                    'updated': str(o.todo.file.data['meta'].get('notes_updated', ''))}
+        return self.org_call(go)
+
+    def todo_set_notes(self, q):
+        """Save the notes. With ``base`` (the ``version`` the editor started from), a change saved meanwhile on
+        another device is never overwritten: the answer is 409 with the current notes, to merge."""
+        text = str(q.get('notes', ''))
+        base = q.get('base')
+
+        def go(o):
+            current = o.todo.notes()
+            if base is not None and str(base) != self._notes_version(current) and current != text:
+                return {'conflict': True, 'notes': current, 'version': self._notes_version(current)}
+            o.todo.set_notes(text)
+            saved = o.todo.notes()
+            return {'notes': saved, 'version': self._notes_version(saved),
+                    'updated': str(o.todo.file.data['meta'].get('notes_updated', ''))}
+        out = self.org_call(go)
+        if out.get('conflict'):
+            raise ApiError(409, json.dumps({'notes': out['notes'], 'version': out['version']}))
+        self.engine.events.publish('organizer.changed', kind='notes')
+        return out
 
     def todo_delete(self, q):
         self.org_call(lambda o: o.delete_task(q.params['id']))

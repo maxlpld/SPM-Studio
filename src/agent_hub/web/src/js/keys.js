@@ -3,7 +3,7 @@ import { h, dialog } from './ui.js';
 
 export const SHORTCUTS = [
   ['Ctrl+N', 'New chat'], ['Ctrl+Shift+N', 'New brainstorming'], ['Ctrl+K', 'Search chats'],
-  ['Alt+Up / Alt+Down', 'Previous / next chat'], ['Ctrl+1 … 4', 'Chats · Calendar · To-do · E-mail'], ['Ctrl+,', 'Settings'],
+  ['Alt+Up / Alt+Down', 'Previous / next chat'], ['Ctrl+1 … 6', 'Chats · Calendar · To-do · E-mail · Daily Paper · Notes'], ['Ctrl+,', 'Settings'],
   ['Ctrl+B', 'Show / hide the sidebar'], ['Enter', 'Send (Shift+Enter: new line)'], ['Up (empty message)', 'Edit the last message'],
   ['Esc', 'Stop the reply'], ['Alt+Y / Alt+N / Alt+A', 'Allow / deny / always allow the approval card'],
   ['Hold F11 or Ctrl+Space', 'Voice input'], ['Calendar: d w m a', 'Day · week · month · schedule'],

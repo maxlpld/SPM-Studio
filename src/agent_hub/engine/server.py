@@ -36,6 +36,8 @@ WEB = Path(__file__).resolve().parents[1] / 'web'
 WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 LOCAL_NAMES = {'127.0.0.1', 'localhost', '::1', '[::1]'}
 MAX_BODY = 60_000_000
+SESSION_COOKIE = 'agent_hub_device'
+SESSION_SECONDS = 400 * 86400                 # browsers cap cookies at about 400 days
 
 
 def web_root() -> Path:
@@ -271,10 +273,15 @@ class Server:
                     path = parts.path
                     if path == '/api/v1/stream' and self.headers.get('Upgrade', '').lower() == 'websocket':
                         return self._websocket()
+                    if path == '/api/v1/session':
+                        return self._session(method)
                     if path.startswith('/api/'):
                         return self._api(method, path, urllib.parse.parse_qs(parts.query))
                     if method != 'GET':
                         return self._error(405, 'method not allowed')
+                    if path == '/feed/daily-paper.rss':          # the Magic Mirror feed: its own token
+                        status, data, ctype = server.api.feed(urllib.parse.parse_qs(parts.query))
+                        return self._send(status, data, ctype)
                     return self._static(path)
                 except (BrokenPipeError, ConnectionResetError):
                     return
@@ -303,6 +310,47 @@ class Server:
                     ctype += '; charset=utf-8'
                 headers = {'Service-Worker-Allowed': '/'} if target.name == 'sw.js' else None
                 self._send(200, target.read_bytes(), ctype, headers)
+
+            # ---- staying signed in (0.10): the device token also lives in a cookie of this site only (HttpOnly,
+            # SameSite=Strict, about a year). Browsers and home-screen apps may lose their local storage — the iPhone
+            # in particular — and the page then gets its token back from the cookie instead of asking for a pairing
+            # code again. The cookie is read only here: every other API call still needs the token in its header.
+            def _cookie_token(self) -> str:
+                from http.cookies import SimpleCookie
+                jar = SimpleCookie()
+                try:
+                    jar.load(self.headers.get('Cookie', ''))
+                except Exception:
+                    return ''
+                item = jar.get(SESSION_COOKIE)
+                return item.value if item is not None else ''
+
+            def _session_cookie(self, token: str) -> str:
+                secure = '; Secure' if (self.headers.get('X-Forwarded-Proto', '') == 'https'
+                                        or self.headers.get('Origin', '').startswith('https://')) else ''
+                age = SESSION_SECONDS if token else 0
+                return f'{SESSION_COOKIE}={token}; Max-Age={age}; Path=/api/v1/session; HttpOnly; SameSite=Strict{secure}'
+
+            def _session(self, method):
+                length = int(self.headers.get('Content-Length') or 0)
+                if 0 < length <= MAX_BODY:
+                    self.rfile.read(length)              # nothing to read in it, but the connection must stay clean
+                if method == 'POST':                     # remember this device's token (it sends it in the header)
+                    token = self._token()
+                    if server.devices.verify(token) is None:
+                        return self._error(401, 'pair this device first (a valid device token is required)')
+                    return self._send(200, dumps({'ok': True}), headers={'Set-Cookie': self._session_cookie(token)})
+                if method == 'GET':                      # the page lost its token: give it back (and renew)
+                    token = self._cookie_token()
+                    device = server.devices.verify(token) if token else None
+                    if device is None:
+                        return self._send(401, dumps({'error': 'not signed in on this device'}),
+                                          headers={'Set-Cookie': self._session_cookie('')} if token else None)
+                    return self._send(200, dumps({'token': token, 'device': device}),
+                                      headers={'Set-Cookie': self._session_cookie(token)})
+                if method == 'DELETE':
+                    return self._send(200, dumps({'ok': True}), headers={'Set-Cookie': self._session_cookie('')})
+                return self._error(405, 'method not allowed')
 
             def _token(self) -> str:
                 auth = self.headers.get('Authorization', '')

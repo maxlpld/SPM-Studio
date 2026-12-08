@@ -117,7 +117,7 @@ class SectionsMixin:
         self.interface_combo.addItem('Native', 'native')
         self.interface_combo.addItem('Web', 'web')
         self.interface_combo.setCurrentIndex(max(0, self.interface_combo.findData(self.conf.get('interface',
-                                                                                               'native'))))
+                                                                                               'web'))))
         action_row(v, 'Interface', 'Native window or web pages; applies the next time Agent Hub starts.',
                    self.interface_combo)
         self.enter = QCheckBox('On')

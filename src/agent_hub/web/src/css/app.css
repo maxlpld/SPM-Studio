@@ -87,6 +87,8 @@ textarea { resize: vertical; }
 #app { display: grid; grid-template-columns: 280px 1fr; height: 100dvh; }
 #app.no-sidebar { grid-template-columns: 0 1fr; }
 #app.no-sidebar .sidebar { display: none; }
+#app.no-sidebar .menu-toggle { display: inline-flex; }        /* the way back when the sidebar is hidden */
+#app.no-sidebar > main { grid-column: 1 / -1; }                   /* the page uses the whole width (it sat in the empty column) */
 .sidebar { background: var(--sidebar); border-right: 1px solid var(--border); display: flex; flex-direction: column;
   min-width: 0; overflow: hidden; padding-top: env(safe-area-inset-top); }
 .side-top { display: flex; align-items: center; gap: 6px; padding: 10px 10px 4px; }
@@ -517,3 +519,101 @@ pre.code code { display: block; padding: 10px 12px; background: none; white-spac
 .address-row { flex-wrap: wrap; gap: 8px; align-items: center; }
 .address-row input { flex: 1 1 220px; min-width: 0; }
 a.pill { text-decoration: none; } a.pill:hover { color: var(--text); }
+
+/* ---- the Daily Paper (0.9) */
+.nav-item .unread-dot, .paper-list .unread-dot { width: 8px; height: 8px; margin-left: auto; background: var(--accent); }
+.paper { display: grid; grid-template-columns: 220px 1fr; height: 100%; }
+.paper-list { border-right: 1px solid var(--border); padding: 10px 8px; overflow-y: auto; }
+.paper-list .nav-item .grow { display: flex; flex-direction: column; min-width: 0; }
+.paper-list .nav-item small { color: var(--muted); font-size: 11px; }
+.paper-list .pad { padding: 6px 10px; }
+.paper-main { overflow-y: auto; padding: 18px 28px 60px; }
+.paper-actions { flex-wrap: wrap; gap: 6px; }
+.paper-progress { display: flex; align-items: center; gap: 10px; padding: 6px 16px; border-bottom: 1px solid var(--border);
+  color: var(--muted); font-size: 13px; }
+.paper-progress progress { flex: 1; max-width: 320px; accent-color: var(--accent); }
+.paper-progress[hidden] { display: none; }
+.paper-empty { text-align: center; padding: 40px 10px; color: var(--muted); }
+.paper-empty .icon.big svg { width: 40px; height: 40px; }
+.paper-empty .row { justify-content: center; flex-wrap: wrap; }
+.edition { max-width: 46rem; margin: 0 auto; font-family: Georgia, 'Times New Roman', serif; line-height: 1.5; }
+.edition .masthead { text-align: center; border-bottom: 3px double var(--text); padding-bottom: 6px; margin-bottom: 10px; }
+.edition .masthead h2 { font-size: 30px; margin: 0; letter-spacing: .03em; }
+.edition h3 { font: 600 12px/1.4 var(--font, system-ui), sans-serif; text-transform: uppercase; letter-spacing: .05em;
+  color: var(--muted); margin: 14px 0 4px; }
+.edition .front ol { padding-left: 1.2em; } .edition .front li { margin: 6px 0; }
+.paper-article { border-top: 1px solid var(--border); margin-top: 18px; padding-top: 10px; overflow-wrap: anywhere; }
+.paper-article h2 { font-size: 22px; margin: 4px 0; }
+.paper-article .byline { font-size: 13px; }
+.paper-article .badges { display: flex; gap: 6px; flex-wrap: wrap; }
+.pbadge { font: 600 11px/18px var(--font, system-ui), sans-serif; border: 1px solid var(--border); border-radius: 999px;
+  padding: 0 8px; color: var(--accent); background: var(--surface); }
+.pbadge.warn { color: var(--warning, #a36a00); }
+.paper-article .commentary { border-left: 3px solid var(--accent); padding-left: 10px; margin-top: 10px; }
+.paper-article .commentary-label { font-style: italic; color: var(--accent); font-family: var(--font, system-ui), sans-serif; }
+.paper-article .flag { color: var(--error); }
+.paper-article dt { font-weight: 600; } .paper-article dd { margin: 0 0 6px 0; }
+.paper-article figure { margin: 6px 0; }
+.paper-article-actions { flex-wrap: wrap; gap: 6px; margin-top: 10px; font-family: var(--font, system-ui), sans-serif; }
+.paper-article-actions .btn.on { color: var(--accent); border-color: var(--accent); }
+.paper-feedback { font-family: var(--font, system-ui), sans-serif; display: flex; flex-direction: column; gap: 8px;
+  margin-top: 10px; padding: 10px; background: var(--surface-alt); border-radius: 10px; }
+.rating { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; }
+.rating > span { min-width: 180px; color: var(--muted); }
+.rating .star { border: 0; background: transparent; padding: 3px; cursor: pointer; color: var(--subtle); border-radius: 6px; }
+.rating .star.on { color: var(--accent); }
+.rating .star.on svg { fill: currentColor; }
+.rating .star:focus-visible { outline: 2px solid var(--accent); }
+.paper-feedback .tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 999px;
+  padding: 3px 10px; font-size: 12px; cursor: pointer; }
+.chip.on { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.comment-box textarea { width: 100%; }
+.comment-box .comments { margin: 0 0 6px; padding-left: 1.1em; color: var(--muted); }
+.edition .sources li { font-size: 13px; margin: 3px 0; overflow-wrap: anywhere; }
+.edition footer { margin-top: 18px; }
+@media (max-width: 760px) {
+  .paper { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .paper-list { border-right: 0; border-bottom: 1px solid var(--border); display: flex; overflow-x: auto; padding: 6px; gap: 4px; }
+  .paper-list .nav-item { width: auto; white-space: nowrap; }
+  .paper-list .side-section { display: none; }
+  .paper-main { padding: 12px 14px 60px; }
+  .paper-actions .btn span:last-child { display: none; }
+  .rating > span { min-width: 0; width: 100%; }
+  .edition .masthead h2 { font-size: 24px; }
+}
+
+/* ---- Notes (0.9.2) */
+.notes-page { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 12px 16px 16px; }
+.notes-editor { flex: 1; min-height: 0; width: 100%; resize: none; font: inherit; line-height: 1.55; padding: 12px 14px;
+  border: 1px solid var(--border); border-radius: 10px; background: var(--input, var(--bg)); color: inherit; }
+@media (max-width: 760px) { .notes-page { padding: 8px; } }
+
+/* ---- Mona (0.10): wordmark, module icons, the thinking cat, usage meters, themes */
+.brand .mona-wordmark { display: inline-flex; height: 24px; color: var(--text); }
+.brand .mona-wordmark svg { height: 100%; width: auto; }
+.icon.mona-icon svg { width: 100%; height: 100%; }
+.nav-item .icon.mona-icon { width: 19px; height: 19px; }
+.mona-thinking { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12.5px; margin: 0 0 6px -2px; }
+.mona-thinking img { width: 34px; height: 34px; flex: none; }
+.empty .mona-mascot { width: 72px; height: 72px; opacity: .92; }
+:root[data-tone="dark"] .mona-thinking img, :root[data-tone="dark"] .empty .mona-mascot { filter: invert(1); }
+.mona-meter { display: inline-flex; width: 30px; height: 20px; color: var(--text); flex: none; }
+.mona-meter svg { width: 100%; height: 100%; }
+.mona-meter.unknown { opacity: .35; }
+.ring .mona-meter svg { width: 30px; height: 20px; }
+.theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+.theme-card { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; padding: 10px;
+  border: 1px solid var(--border); border-radius: 12px; background: var(--surface); cursor: pointer; color: var(--text); }
+.theme-card:hover { border-color: var(--subtle); }
+.theme-card.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.theme-card small { color: var(--muted); font-size: 12px; line-height: 1.35; }
+.theme-swatch { position: relative; width: 100%; height: 64px; border: 1px solid; border-radius: 8px; overflow: hidden; margin-bottom: 4px; }
+.theme-swatch span { position: absolute; }
+.theme-swatch span:nth-child(1) { left: 0; top: 0; bottom: 0; width: 28%; }
+.theme-swatch span:nth-child(2) { left: 36%; right: 8%; top: 14px; height: 14px; border-radius: 7px; }
+.theme-swatch .dot { right: 10px; bottom: 10px; width: 16px; height: 16px; border-radius: 50%; }
+.theme-swatch .line { left: 36%; width: 34%; bottom: 14px; height: 4px; border-radius: 2px; opacity: .8; }
+:root[data-mona-theme^="mona"] .btn.primary { border-radius: 999px; }
+:root[data-mona-theme^="mona"] .btn { border-radius: 999px; }
+:root[data-mona-theme^="mona"] .composer { border-radius: 18px; }

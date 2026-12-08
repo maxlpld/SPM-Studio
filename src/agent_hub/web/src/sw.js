@@ -27,11 +27,11 @@ self.addEventListener('fetch', (event) => {
 
 self.addEventListener('push', (event) => {
   let data = {};
-  try { data = event.data ? event.data.json() : {}; } catch { data = { title: 'Agent Hub', body: event.data ? event.data.text() : '' }; }
+  try { data = event.data ? event.data.json() : {}; } catch { data = { title: 'Mona', body: event.data ? event.data.text() : '' }; }
   const chat = data.data && data.data.chat;
   const meeting = data.kind === 'meeting';
   const join = meeting && data.data && data.data.join;
-  event.waitUntil(self.registration.showNotification(data.title || 'Agent Hub', {
+  event.waitUntil(self.registration.showNotification(data.title || 'Mona', {
     body: data.body || '', tag: (data.kind || 'hub') + (chat ? ':' + chat : '') + (meeting ? ':' + (data.data.event || '') : ''),
     renotify: data.kind === 'approval' || meeting, requireInteraction: meeting,
     icon: '/img/icon-192.png', badge: '/img/icon-192.png',

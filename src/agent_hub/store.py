@@ -239,11 +239,12 @@ class Store:
         self.save_chat(chat)
 
     def set_meta(self, chat_id: str, **fields):
-        """Small per-chat fields kept with the chat: mode, links, spec, draft, backend."""
+        """Small per-chat fields kept with the chat: mode, links, spec, draft, backend, context files (files waiting
+        in the composer, e.g. a Daily Paper article to discuss)."""
         chat = self.get_chat(chat_id)
         if chat is None:
             raise KeyError(chat_id)
-        for key in ('mode', 'links', 'spec', 'draft', 'backend', 'budget', 'worktree'):
+        for key in ('mode', 'links', 'spec', 'draft', 'backend', 'budget', 'worktree', 'context_files'):
             if key in fields:
                 chat[key] = fields[key]
         self.save_chat(chat)

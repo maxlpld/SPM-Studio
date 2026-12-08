@@ -95,11 +95,65 @@ def detect_backends(conf=None, ollama_timeout: float = 1.5, host=None) -> list[d
                             'note': 'billed per token'})
     except Exception:
         pass
+    for b in out:                                # 0.10: is it signed in? (Auto only picks agents that can answer)
+        b.setdefault('ready', True)
+        if b['kind'] in ('pi', 'claude-code', 'codex') and not b.get('managed'):
+            ready, why = signed_in(b['kind'])
+            b['ready'] = ready
+            if not ready:
+                b['ready_note'] = why
     from .textsafe import plain
     for b in out:                                # labels may come from a host, Ollama or a user's connection
         b['label'] = plain(b['label'], 80) or LABELS.get(b['kind'], b['kind'])
         describe(b)
     return out
+
+
+PROVIDER_KEYS = ('ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'OPENROUTER_API_KEY',
+                 'MISTRAL_API_KEY', 'GROQ_API_KEY', 'XAI_API_KEY', 'DEEPSEEK_API_KEY')
+
+
+def signed_in(kind: str, home=None) -> tuple[bool, str]:
+    """Can this agent answer without a sign-in first? (0.10) Looks only at whether its own credential files or
+    keys exist — never at their content. Unknown cases count as signed in."""
+    import os
+    import sys
+    from pathlib import Path
+    home = Path(home or Path.home())
+
+    def has(*names):
+        return any((home / n).is_file() and (home / n).stat().st_size > 2 for n in names)
+    if kind == 'claude-code':
+        if os.environ.get('ANTHROPIC_API_KEY') or os.environ.get('CLAUDE_CODE_OAUTH_TOKEN') or sys.platform == 'darwin':
+            return True, ''                        # macOS keeps the sign-in in the Keychain
+        if has('.claude/.credentials.json'):
+            return True, ''
+        try:
+            import json
+            data = json.loads((home / '.claude.json').read_text(encoding='utf8'))
+            if data.get('oauthAccount') or data.get('primaryApiKey'):
+                return True, ''
+        except (OSError, ValueError):
+            pass
+        return False, 'Claude Code is not signed in (run "claude", then /login)'
+    if kind == 'codex':
+        if os.environ.get('OPENAI_API_KEY') or os.environ.get('CODEX_API_KEY') or has('.codex/auth.json'):
+            return True, ''
+        return False, 'Codex is not signed in (run "codex login")'
+    if kind == 'pi':
+        if any(os.environ.get(k) for k in PROVIDER_KEYS):
+            return True, ''
+        base = Path(os.environ.get('PI_CODING_AGENT_DIR') or home / '.pi' / 'agent')
+        for name in ('auth.json', 'models.json'):
+            try:
+                import json
+                data = json.loads((base / name).read_text(encoding='utf8'))
+                if data and (data.get('providers') if name == 'models.json' else True):
+                    return True, ''
+            except (OSError, ValueError, AttributeError):
+                pass
+        return False, 'Pi has no account or API key (run "pi", then /login)'
+    return True, ''
 
 
 SECTIONS = (('agents', 'Agents'), ('cloud', 'Cloud models'), ('local', 'Local models'))
@@ -228,11 +282,13 @@ def plan(requested: str, backends: list[dict], running: dict, conf: dict, size: 
                 'reason': f"{chosen['label']} is already working" + (f' on “{busy}”' if busy else '') +
                 '; your message waits for it.'}
     if requested == 'auto' or (not find(backends, requested) and profile != 'local'):
-        order = _ordered(backends, size, need_tools, conf) or backends
+        usable = [b for b in backends if b.get('ready', True)] or backends     # 0.10: signed-in agents first
+        order = _ordered(usable, size, need_tools, conf) or usable
         for b in order:
             if capacity(b, running, conf) > 0:
                 why = 'small request → ' + b['label'] if size == 'small' else 'development task → ' + b['label']
-                return {'action': 'run', 'backend': b['key'], 'alternative': '', 'reason': why}
+                return {'action': 'run', 'backend': b['key'], 'alternative': '', 'reason': why,
+                        'tier': 'fast' if size == 'small' else 'smart'}
         return {'action': 'queue', 'backend': order[0]['key'], 'alternative': '',
                 'reason': 'Every model is busy; this request starts as soon as one is free.'}
     chosen = find(backends, requested)

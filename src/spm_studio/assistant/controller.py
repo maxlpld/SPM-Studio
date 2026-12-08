@@ -34,7 +34,7 @@ class AssistantController(QObject):
         from . import CONTRACT_RANGE
         from .host import SPMHost
         if not ah_host.compatible(*CONTRACT_RANGE):
-            return self._incompatible(f'This SPM Studio supports Agent Hub host contract 1.x; the bundled Agent Hub '
+            return self._incompatible(f'This SPM Studio supports Mona host contract 1.x; the bundled Mona '
                                       f'provides {".".join(map(str, ah_host.CONTRACT))}.')
         try:
             self.host = ah_host.set_host(SPMHost(self.main_window))
@@ -53,13 +53,13 @@ class AssistantController(QObject):
                 web_ok = False
             if web_ok:
                 return self._ensure_web()
-            return self._incompatible('Agent Hub already runs on this computer (its app or the background service); '
+            return self._incompatible('Mona already runs on this computer (its app or the background service); '
                                       'showing it here needs Qt WebEngine (PySide6-Addons).')
         if mode == 'incompatible':
             return self._incompatible(guard)
         if mode != 'native':
             from PySide6.QtWidgets import QMessageBox
-            QMessageBox.information(self.main_window, 'AI assistant', 'The assistant is open in its own Agent Hub '
+            QMessageBox.information(self.main_window, 'AI assistant', 'The assistant is open in its own Mona '
                                     'window on this computer and agents are working there, so it keeps the chats '
                                     'until they finish (brought to the front). Open it here again afterwards.')
             return None
@@ -98,7 +98,7 @@ class AssistantController(QObject):
         return acquire_shared(self.host.data_dir())
 
     def _hand_over(self, reply):
-        """The Agent Hub app opens on this computer: give it the chats when no agent works here."""
+        """The Mona app opens on this computer: give it the chats when no agent works here."""
         if self.core is None or self.web or self.core.active_runs():
             reply(False)
             return
@@ -267,7 +267,7 @@ class AssistantController(QObject):
         return self.dock
 
     def setup(self, page: str = ''):
-        """The assistant's settings (Agent Hub › Settings): every AI option is there."""
+        """The assistant's settings (Mona › Settings): every AI option is there."""
         if self.ensure() is None:
             return
         if not self.is_open():
@@ -351,7 +351,7 @@ class AssistantController(QObject):
 
 
 def _choice_without_host() -> tuple[bool, str]:
-    """The same choice before the assistant was opened (the shared Agent Hub data folder)."""
+    """The same choice before the assistant was opened (the shared Mona data folder)."""
     from agent_hub import settings as hub_settings
     from agent_hub.paths import hub_dir
     conf = hub_settings.load(hub_dir())

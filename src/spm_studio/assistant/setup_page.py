@@ -17,7 +17,7 @@ class SetupPage(QWidget):
         box = QGroupBox('Pi agent installed by SPM Studio')
         v = QVBoxLayout(box)
         hint = QLabel('Install or update the Pi agent that SPM Studio manages, sign in to your cloud or local '
-                      'models, and choose its router (Fast / Smart tiers, local Judge). It appears in Agent Hub as '
+                      'models, and choose its router (Fast / Smart tiers, local Judge). It appears in Mona as '
                       '“Pi (SPM Studio)”.')
         hint.setWordWrap(True)
         v.addWidget(hint)
@@ -28,7 +28,7 @@ class SetupPage(QWidget):
         box = QGroupBox('Connections of the classic assistant')
         v = QVBoxLayout(box)
         hint = QLabel('Your own Pi, Claude Code, Codex, or a direct API key with a model (the Judge and routing '
-                      'options included). Agent Hub lists them as models; more API keys and local servers can be '
+                      'options included). Mona lists them as models; more API keys and local servers can be '
                       'added under AI Providers & Accounts.')
         hint.setWordWrap(True)
         v.addWidget(hint)

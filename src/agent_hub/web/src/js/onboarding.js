@@ -15,7 +15,7 @@ export function runWizard(root, state) {
       resolve();
     };
     const steps = [
-      async () => [h('h1', {}, 'Welcome to Agent Hub'),
+      async () => [h('h1', {}, 'Welcome to Mona'),
         h('p', { class: 'muted' }, 'Choose how you want to use it. You can change this later in Settings › Mode & server.'),
         h('div', { class: 'modes' }, [
           ['direct', 'Cloud only (no agents)', 'Chat with cloud or local models. No agents, no file tools.', 'cloud'],

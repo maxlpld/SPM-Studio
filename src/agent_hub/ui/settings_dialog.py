@@ -206,6 +206,11 @@ class SettingsDialog(SectionsMixin, QDialog):
             'todo': [('', lambda: self._sec_organizer_page('todo'))],
             'email': [('', lambda: self._sec_organizer_page('email'))],
             'voice': [('', self._voice)],
+            'newspaper': [('', self._sec_newspaper)],
+            # 0.10: themes and adding a device live in the web interface (the default window); here a pointer
+            'personalization': [('', lambda: self._note_label('Themes are chosen in the web pages, under '
+                                                              'Personalisation.'))],
+            'devices': [('', lambda: self._note_label('Your devices and pairing codes are under Mode & server.'))],
             'updates': [('', self._sec_updates)],
             'about': [('', self._sec_about), ('Diagnostics', self._diagnostics)],
             **host_built,
@@ -238,6 +243,12 @@ class SettingsDialog(SectionsMixin, QDialog):
         self._fit_nav()
         self.nav.currentRowChanged.connect(self.stack.setCurrentIndex)
         self.nav.setCurrentRow(0)
+
+    @staticmethod
+    def _note_label(text: str) -> QLabel:
+        label = QLabel(text)
+        label.setWordWrap(True)
+        return label
 
     def _fit_nav(self):
         """The page list is as wide as its longest entry (never cut), like SPM Studio's."""
@@ -760,6 +771,13 @@ class SettingsDialog(SectionsMixin, QDialog):
         return page
 
     # ---------------------------------------------------------------- voice
+    def _sec_newspaper(self):
+        """Settings › Daily Paper (saved with the dialog, into the data folder's newspaper settings)."""
+        from .newspaper_settings import NewspaperSettings
+        page = NewspaperSettings(self.core.root, list(getattr(self.core, 'backends', []) or []))
+        self.extra_pages.append(('Daily Paper', page, page.save))
+        return page
+
     def _voice(self):
         page = QWidget()
         v = QVBoxLayout(page)
@@ -1160,7 +1178,7 @@ class SettingsDialog(SectionsMixin, QDialog):
                     QMessageBox.warning(self, 'Settings', f'{_title}: {exc}')
         c['monitor'] = self.mon.isChecked()
         c['monitor_interval_ms'] = self.mon_ms.value()
-        c['interface'] = self.interface_combo.currentData() or 'native'
+        c['interface'] = self.interface_combo.currentData() or 'web'
         c['keep_running'] = self.keep_running.isChecked()
         for key, box in self.push_boxes.items():
             c[key] = box.isChecked()

@@ -1,6 +1,7 @@
 """Background work of the engine, every 30 s: calendar reminders and to-do deadlines (as notifications, which
 also reach the iPhone through web push), subscription / two-way calendar sync, and mail checks that turn
-administrative e-mails into to-dos with a form card. Same logic as the native ``ui.organizer.notifier``."""
+administrative e-mails into to-dos with a form card. Same logic as the native ``ui.organizer.notifier``. The Daily
+Paper's schedule (``newspaper.job``) is checked here too, in its own thread."""
 from __future__ import annotations
 
 import datetime as dt
@@ -39,6 +40,8 @@ class Ticker(Owner):
         self._workers = []
         self.summary = {}
         self._arrived = []                  # watched e-mails waiting for their chat to be free
+        from .paper import Ticking
+        self._paper = Ticking(engine)       # the Daily Paper: schedule, catch-up, printing, retention
 
     def start(self):
         from ..organizer import reminders
@@ -70,6 +73,10 @@ class Ticker(Owner):
             if meetings:
                 self.log.mark(meetings, now)
             self.log.set_last_run(now)
+            try:
+                self._paper()
+            except Exception:
+                pass
             if time.time() >= self._sync_next:
                 self._sync_next = time.time() + 300
                 self._sync()

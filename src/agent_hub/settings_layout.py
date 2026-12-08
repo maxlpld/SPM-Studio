@@ -34,6 +34,12 @@ PAGES = [
      'intro': 'Your mail accounts and what the assistant may do with mail.'},
     {'key': 'voice', 'title': 'Voice', 'icon': 'mic',
      'intro': 'Dictate messages with your microphone, offline by default.'},
+    {'key': 'newspaper', 'title': 'Daily Paper', 'icon': 'newspaper',
+     'intro': 'A short daily newspaper of new papers chosen for you.'},
+    {'key': 'personalization', 'title': 'Personalisation', 'icon': 'palette',
+     'intro': 'Choose the theme and how usage is shown.'},
+    {'key': 'devices', 'title': 'Devices', 'icon': 'devices',
+     'intro': 'Your paired phones and computers; add another one here.'},
     {'key': 'updates', 'title': 'Updates', 'icon': 'download',
      'intro': 'Your Agent Hub version and new releases.'},
     {'key': 'about', 'title': 'About', 'icon': 'info',
@@ -67,6 +73,10 @@ def host_page_specs(host_pages) -> list[dict]:
 # key: (page, section, label, help). 'where' (5th, optional): 'toolbar' when it is changed from the main window.
 SETTINGS = {
     # ---- General
+    'theme_name': ('personalization', 'Theme', 'Theme', 'Mona, Mona Night, Classic or one of the shared themes; kept '
+                   'on every device.'),
+    'usage_icons': ('personalization', 'Usage', 'Usage icons', 'The fish, the kibble bowl and the yarn empty as a '
+                    'limit is used; or rings.'),
     'interface': ('general', 'Interface', 'Interface', 'Native window or web pages; applies the next time Agent Hub '
                                                        'starts.'),
     'standalone_theme': ('general', 'Interface', 'Theme', 'Light, dark or a theme file. Inside a host app, its theme '
@@ -101,6 +111,16 @@ SETTINGS = {
                         'Eco saves money, Balanced fits the task, Performance tries strong models first, Local never '
                         'uses the cloud.'),
     'preference': ('routing', 'Profiles', 'Agent order', 'The order Auto tries agents in for large tasks.'),
+    'auto_tiers': ('routing', 'Profiles', 'Model by request',
+                   'Auto uses a faster, cheaper model for short requests and the strongest for development tasks.'),
+    'fast_model_claude': ('routing', 'Profiles', 'Claude Code, short requests', 'A Claude Code model name such as '
+                          'sonnet or haiku; empty: its default.'),
+    'smart_model_claude': ('routing', 'Profiles', 'Claude Code, development', 'Such as opus; empty: its '
+                           'default.'),
+    'fast_effort_codex': ('routing', 'Profiles', 'Codex, short requests', 'low, medium or high; empty: its '
+                          'default.'),
+    'smart_effort_codex': ('routing', 'Profiles', 'Codex, development', 'low, medium or high; empty: '
+                           'its default.'),
     'local_for_small': ('routing', 'Profiles', 'Local for short questions',
                         'Use a local model for short questions when one is installed. Saves tokens.'),
     'limits': ('routing', 'At the same time', 'Requests at once',
@@ -205,6 +225,76 @@ SETTINGS = {
                                                                       'opens.'),
 }
 
+# The Daily Paper's own settings (stored in newspaper/settings.json, see agent_hub.newspaper.settings), on its page.
+# key: (section, label, help). The search finds them like every other option.
+NEWSPAPER_SETTINGS = {
+    'enabled': ('Schedule', 'Prepare every day', 'An edition of new papers is ready each morning.'),
+    'time': ('Schedule', 'Preparation time', "In the server's local time. Default 03:00."),
+    'days': ('Schedule', 'Days of the week', 'The days an edition is prepared.'),
+    'catch_up': ('Schedule', 'Catch up after downtime', 'If the engine was off at that time, prepare it once when it starts.'),
+    'papers': ('Edition', 'Number of papers', 'From 1 to 6 papers per edition.'),
+    'reading_minutes': ('Edition', 'Reading time', 'Minutes the edition should take to read; texts are shortened to fit.'),
+    'background_slot': ('Edition', 'Background paper', 'An older paper that helps to understand a new one.'),
+    'exploration_slot': ('Edition', 'Exploration paper', 'A paper outside your focus but close in method.'),
+    'exploration_max': ('Edition', 'Exploration papers', 'At most this many exploration papers per edition.'),
+    'language': ('Edition', 'Language', 'The language the papers are presented in.'),
+    'retention_days': ('Edition', 'Keep editions', 'Days before old editions and their PDFs are deleted. Starred articles stay.'),
+    'focus': ('Interests', 'Current focus', 'What you work on now, in your own words.'),
+    'keywords': ('Interests', 'Keywords', 'Words that describe your focus.'),
+    'interests': ('Interests', 'Other interests', 'Further subjects, each with a weight.'),
+    'seed_dois': ('Interests', 'Seed papers', 'DOIs of papers that describe your interests well.'),
+    'authors': ('Interests', 'Followed authors', 'Their new papers rank higher.'),
+    'muted': ('Interests', 'Muted topics', 'Papers about these never appear.'),
+    'focus_half_life_days': ('Interests', 'Focus fade', 'After a change, the old focus loses half its weight in this many days.'),
+    'suggest_from_chats': ('Interests', 'Suggest from chats', 'Propose new keywords from recent chats; you accept or reject each one.'),
+    'suggest_projects': ('Interests', 'Projects to read', 'The projects whose chats may suggest keywords.'),
+    'arxiv_categories': ('Sources', 'arXiv categories', 'For example physics.gen-ph.'),
+    'journals': ('Sources', 'Journals', 'ISSN or name, looked up in OpenAlex.'),
+    'rss_feeds': ('Sources', 'Journal feeds', 'RSS addresses of journals you follow.'),
+    'contact_email': ('Sources', 'Contact e-mail', 'Sent to the literature services as polite use requires; needed for Unpaywall.'),
+    'use_openalex': ('Sources', 'OpenAlex', 'Search OpenAlex for new papers in your journals and keywords.'),
+    'use_crossref': ('Sources', 'Crossref', 'Search Crossref for new papers in your journals.'),
+    'use_semantic_scholar': ('Sources', 'Semantic Scholar', 'References and citation counts, used to find background papers.'),
+    'shortlist_size': ('Sources', 'Shortlist size', 'How many of the best candidates the local model reads.'),
+    'candidates_max': ('Sources', 'Candidates per day', 'At most this many new papers are ranked each day.'),
+    'writing_backend': ('Writing model & budget', 'Writing model', 'Writes the articles. Default: your first API key.'),
+    'writing_model': ('Writing model & budget', 'Model name', "Empty: the account's own model. A mid-size model is enough."),
+    'shortlist_model': ('Writing model & budget', 'Shortlist model', 'A local model that reads the best candidates first.'),
+    'embedding_model': ('Writing model & budget', 'Embedding model', 'A local model that compares papers with your interests.'),
+    'daily_token_budget': ('Writing model & budget', 'Daily token budget', 'Input and output tokens per edition; over it, fewer papers.'),
+    'cost_cap_usd': ('Writing model & budget', 'Cost cap', 'In US dollars per edition. 0 turns it off.'),
+    'batch_api': ('Writing model & budget', 'Batch requests', 'Cheaper, slower requests when the account offers them.'),
+    'guard_percent': ('Writing model & budget', 'Subscription guard', 'A subscription is used only below this share of its window.'),
+    'guard_hours': ('Writing model & budget', 'Guard reset hours', '… and only when its window resets within this many hours.'),
+    'token_cap': ('Writing model & budget', 'Text per paper', 'Tokens of extracted full text sent for each paper.'),
+    'notes_every_days': ('Writing notes', 'Condense every', 'Days between two condensations of your comments.'),
+    'notes_after_comments': ('Writing notes', 'Or after comments', 'Condense sooner after this many new comments.'),
+    'fallback': ('Writing model & budget', 'When unavailable', 'Try another key, then a local model, or show abstracts only.'),
+    'library_enabled': ('Library access', 'Use my library', "Full texts through your institution's proxy, for chosen papers only."),
+    'library_proxy': ('Library access', 'Proxy prefix', 'For example https://library-proxy.example.edu/login?url='),
+    'library_username': ('Library access', 'Username', 'Only for the username and password method; the password goes to the keyring.'),
+    'library_signin': ('Library access', 'Sign-in method', 'A session from a sign-in window, or a username and password.'),
+    'library_daily_max': ('Library access', 'Daily maximum', 'Full texts per day through the library, 10 at most.'),
+    'print_enabled': ('Printing', 'Print every day', 'The edition is printed at the time below.'),
+    'print_time': ('Printing', 'Print time', 'Default 05:00.'),
+    'printer': ('Printing', 'Printer', 'Found through CUPS, or the system on Windows.'),
+    'copies': ('Printing', 'Copies', 'How many copies to print.'),
+    'duplex': ('Printing', 'Two-sided', 'Print on both sides.'),
+    'paper': ('Printing', 'Paper size', 'A4 or Letter.'),
+    'max_pages': ('Printing', 'Page limit', 'Texts are shortened to fit; body text stays at 10 pt or more.'),
+    'print_where': ('Printing', 'Where it prints', 'On the server, or on a paired desktop at home.'),
+    'print_offline': ('Printing', 'No desktop online', 'Print when one comes online later today, or skip.'),
+    'feed_enabled': ('Feed & notifications', 'Magic Mirror feed', 'An RSS address with its own token, for a MagicMirror.'),
+    'push_ready': ('Feed & notifications', 'Notify when ready', 'A notification when the edition is ready.'),
+    'crew_enabled': ('Research crew', 'Practise on each edition', 'The research agents learn from every edition and '
+                     'are given to Claude Code, Codex and Pi as skills.'),
+    'crew_reflection': ('Research crew', 'Weekly reflection', 'One small request a week writes practice notes from '
+                        'the corrections, ratings and comments.'),
+    'crew_reflect_days': ('Research crew', 'Reflect every', 'Days between two reflections.'),
+    'crew_in_writing': ('Research crew', 'Use in the Daily Paper', "The paper's own writing follows what the crew "
+                        'learned.'),
+}
+
 # Actions (not stored settings) that the search also finds.
 ACTIONS = [
     ('general', 'Start', 'Add to applications menu', 'A launcher and the agent-hub command.'),
@@ -233,6 +323,17 @@ ACTIONS = [
     ('email', 'Accounts', 'Add a mail account', 'IMAP with an app password, Gmail or Microsoft 365.'),
     ('updates', 'Updates', 'Check for updates', 'Look for a new release now.'),
     ('about', 'Diagnostics', 'Copy diagnostics', 'No keys, tokens or chat contents.'),
+    ('newspaper', 'Edition', 'Prepare an edition now', 'Runs it at once, within the daily budget.'),
+    ('newspaper', 'Library access', 'Sign in now', 'Opens the library sign-in in a window.'),
+    ('newspaper', 'Library access', 'Test with a DOI', 'Shows whether a full text is found, and how.'),
+    ('newspaper', 'Printing', 'Print a test page', 'Checks the printer and its options.'),
+    ('newspaper', 'Feed & notifications', 'Regenerate feed address', 'A new token; the old feed address stops working.'),
+    ('newspaper', 'Writing notes', 'Writing notes', 'What the writer learned from your comments; you can edit it.'),
+    ('newspaper', 'Writing notes', 'Regenerate from comments', 'Condenses every comment again with one small request.'),
+    ('newspaper', 'Research crew', 'Research crew', 'Scout, Reader, Explainer, Synthesist and Critic: what each has '
+                                                    'learned so far.'),
+    ('newspaper', 'Research crew', 'Learn from past editions', 'Practice on the editions already stored.'),
+    ('newspaper', 'Research crew', 'Research notebook', 'The papers read and the terms met, with their sources.'),
 ]
 
 
@@ -247,6 +348,9 @@ def entries(host_label: str = '') -> list[dict]:
     for key, spec in SETTINGS.items():
         out.append({'key': key, 'page': spec[0], 'section': spec[1], 'label': spec[2], 'help': spec[3],
                     'where': spec[4] if len(spec) > 4 else 'settings'})
+    for key, (section, label, help_) in NEWSPAPER_SETTINGS.items():
+        out.append({'key': 'newspaper.' + key, 'page': 'newspaper', 'section': section, 'label': label,
+                    'help': help_, 'where': 'settings'})
     for page_key, section, label, help_ in ACTIONS:
         out.append({'key': '', 'page': page_key, 'section': section, 'label': label, 'help': help_,
                     'where': 'settings'})

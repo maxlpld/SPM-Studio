@@ -5,9 +5,13 @@ import { initBridge, bridge, call, applyHostTheme } from './bridge.js';
 import { ChatView } from './chat.js';
 import { CalendarView, meetingPopup } from './calendar.js';
 import { TodoView } from './todo.js';
+import { NotesView } from './notes.js';
+import { WORDMARK, MODULE_ICONS } from './mona.js';
+import { applyTheme, applyCachedTheme } from './themes.js';
 import { MailView } from './mail.js';
 import { SettingsView } from './settings.js';
 import { ProjectView, importProject } from './project.js';
+import { NewspaperView, startPrintAgent } from './newspaper.js';
 import { runWizard } from './onboarding.js';
 import { usageRings } from './usage.js';
 import { shortcutsHelp } from './keys.js';
@@ -25,9 +29,11 @@ async function boot() {
   if (theme) document.documentElement.dataset.theme = theme;
   await initBridge();
   const b = bridge();
+  applyCachedTheme(!!b);                 // 0.10: the theme chosen in Settings › Personalisation
+  let hostToken = '';
   if (b) {
-    const token = await call('token');
-    if (token) api.setToken(token);
+    hostToken = await call('token');
+    if (hostToken) api.setToken(hostToken);
     applyHostTheme(await call('theme'));
     if (b.themeChanged) b.themeChanged.connect(applyHostTheme);
     // the host (an editor, the to-do list …) asks: a new chat with the text, sent when asked to
@@ -36,15 +42,25 @@ async function boot() {
   }
   const pairCode = (location.hash.match(/pair=([A-Za-z0-9-]+)/) || [])[1];
   if (pairCode) { history.replaceState(null, '', location.pathname); return pairScreen(pairCode); }
+  // 0.10: pair once. A browser or a home-screen app that lost its storage gets the token back from this site's
+  // sign-in cookie instead of asking for a new pairing code
+  if (!api.token && !b) {
+    try { const r = await api.get('/api/v1/session'); if (r.token) api.setToken(r.token); } catch {}
+  }
   if (!api.token) return pairScreen('');
   try {
     state.hello = await api.get('/api/v1/hello');
     state.device = await api.get('/api/v1/me');
   } catch (err) {
-    if (err.status === 401) { api.setToken(''); return pairScreen(''); }
+    if (err.status === 401) { forgetSignIn(b); return pairScreen(''); }
     return offlineScreen(err);
   }
+  if (!b) api.post('/api/v1/session').catch(() => {});          // keep the sign-in cookie fresh (about a year)
+  // 0.9.2: a server pairing made in this window before is shared with every window on this computer (the app
+  // and the SPM Studio panel), so the other one connects by itself
+  if (b && b.rememberToken && !hostToken && state.device && state.device.kind !== 'local') call('rememberToken', api.token);
   await loadAll();
+  applyTheme(state.settings.theme_name || '', !!b);
   if (!state.settings.first_run_done && state.device.kind === 'local') {
     await runWizard(document.getElementById('root'), state);
     await loadAll();
@@ -52,12 +68,32 @@ async function boot() {
   layout();
   api.addEventListener('event', (e) => onEvent(e.detail));
   api.addEventListener('status', (e) => onStatus(e.detail));
-  api.addEventListener('unauthorized', () => { api.setToken(''); pairScreen(''); });
+  api.addEventListener('unauthorized', () => { forgetSignIn(b); pairScreen(''); });
   api.connect();
+  startPrintAgent();                 // the app window prints the Daily Paper when the engine asks (Settings › Daily Paper)
   window.addEventListener('hashchange', route);
   route();
   registerServiceWorker();
   if (b) call('ready');
+}
+
+// Mona (0.10): the sidebar uses the module icons of the brand board (in the text colour); the line icons elsewhere
+const NAV_ICONS = { chat: 'chat', calendar: 'calendar', todo: 'tasks', notes: 'docs', mail: 'mail', newspaper: 'research',
+  settings: 'settings' };
+function navIcon(name) {
+  const mona = MODULE_ICONS[NAV_ICONS[name]];
+  return mona ? h('span', { class: 'icon mona-icon', 'aria-hidden': 'true', html: mona }) : icon(name);
+}
+
+// Mona (0.10): the wordmark — the logo, a thin rule and the name — in the current text colour
+export function brandMark() {
+  return h('span', { class: 'mona-wordmark', role: 'img', 'aria-label': 'Mona', html: WORDMARK });
+}
+
+function forgetSignIn(b) {
+  api.setToken('');
+  if (b && b.rememberToken) call('rememberToken', '');
+  if (!b) api.del('/api/v1/session').catch(() => {});
 }
 
 function safeGet(k) { try { return localStorage.getItem(k) || ''; } catch { return ''; } }
@@ -92,6 +128,8 @@ function pairScreen(code) {
     try {
       const r = await api.post('/api/v1/pair', { code: codeInput.value, name: nameInput.value });
       api.setToken(r.token);
+      if (bridge() && bridge().rememberToken) await call('rememberToken', r.token);   // for every window here
+      if (!bridge()) await api.post('/api/v1/session').catch(() => {});             // and in this browser
       location.hash = '';
       location.reload();
     } catch (err) {
@@ -99,9 +137,9 @@ function pairScreen(code) {
     }
   };
   root.append(h('div', { class: 'center-page' }, h('div', { class: 'panel' },
-    h('div', { class: 'brand' }, h('img', { src: 'img/agent-hub.svg', alt: '' }), 'Agent Hub'),
+    h('div', { class: 'brand' }, brandMark()),
     h('h1', {}, 'Pair this device'),
-    h('p', { class: 'muted' }, 'On the computer or server where Agent Hub runs, open Settings › Devices › Pair a new ' +
+    h('p', { class: 'muted' }, 'On the computer or server where Mona runs, open Settings › Devices › Pair a new ' +
       'device (or run "agent-hub pair"). Scan the QR code, or type the code shown there.'),
     h('label', { class: 'field' }, h('span', {}, 'Pairing code'), codeInput),
     h('label', { class: 'field' }, h('span', {}, 'Name of this device'), nameInput),
@@ -123,7 +161,7 @@ function guessDevice() {
 function offlineScreen(err) {
   const root = clear(document.getElementById('root'));
   root.append(h('div', { class: 'center-page' }, h('div', { class: 'panel' },
-    h('div', { class: 'brand' }, icon('wifi-off'), 'Agent Hub'),
+    h('div', { class: 'brand' }, icon('wifi-off'), 'Mona'),
     h('h1', {}, 'The engine cannot be reached'),
     h('p', { class: 'muted' }, err.message + ' If it runs on a server, check that this device is connected to ' +
       'Tailscale and that the server is on.'),
@@ -143,7 +181,7 @@ function layout() {
   els.banner = h('div');
   els.sidebar = h('aside', { class: 'sidebar' },
     h('div', { class: 'side-top' },
-      h('div', { class: 'brand' }, h('img', { src: 'img/agent-hub.svg', alt: '' }), h('span', {}, 'Agent Hub')),
+      h('div', { class: 'brand' }, brandMark()),
       button('New chat (Ctrl+N)', { icon: 'chat-new', iconOnly: true, kind: 'ghost', onclick: () => newChat() }),
       button('Hide sidebar', { icon: 'sidebar', iconOnly: true, kind: 'ghost hide-phone', onclick: toggleSidebar })),
     els.nav, h('div', { class: 'side-search' }, els.search),
@@ -167,8 +205,10 @@ function layout() {
   views.chat = new ChatView(state, { openChat, newChat, refreshList: renderChatList, menuButton });
   views.calendar = new CalendarView(state, { menuButton });
   views.todo = new TodoView(state, { menuButton });
+  views.notes = new NotesView(state, { menuButton });
   views.mail = new MailView(state, { menuButton });
   views.project = new ProjectView(state, { menuButton, newChat });
+  views.paper = new NewspaperView(state, { menuButton, refreshBadges: loadBadges });
   views.settings = new SettingsView(state, { menuButton, reload: async () => { await loadAll(); renderNav(); renderChatList(); } });
   document.addEventListener('keydown', globalKeys);
   renderBanner();
@@ -178,6 +218,11 @@ function layout() {
 export function menuButton() {
   return button('Menu', { icon: 'menu', iconOnly: true, kind: 'ghost only-phone menu-toggle', onclick: (e) => {
     e.stopPropagation();
+    // 0.9.1: on a wide window this button only shows while the sidebar is hidden, and brings it back
+    if (els.app.classList.contains('no-sidebar')) {          // the side panel was closed: this button brings it back
+      toggleSidebar();
+      if (!window.matchMedia('(max-width: 760px)').matches) return;
+    }
     els.app.classList.add('drawer');
     const first = els.sidebar.querySelector('.nav-item');
     if (first) first.focus();
@@ -192,13 +237,18 @@ function toggleSidebar() {
 function renderNav() {
   const counts = state.badges || {};
   const tips = { calendar: 'event(s) left today', todo: 'task(s) due today or overdue', mail: 'unread message(s) and draft(s) waiting' };
+  // the Daily Paper shows a dot (not a number) while an edition is unread
+  const paper = h('button', { class: 'nav-item' + (state.view === 'paper' ? ' active' : ''), type: 'button', 'data-view': 'paper',
+    title: 'Daily Paper (Ctrl+5)' + (counts.paper ? ' — a new edition' : ''), onclick: () => { location.hash = '#/paper'; } },
+  navIcon('newspaper'), h('span', {}, 'Daily Paper'), counts.paper ? h('span', { class: 'dot unread-dot', 'aria-label': 'New edition' }) : null);
   const item = (view, label, ic, key, count) => h('button', { class: 'nav-item' + (state.view === view ? ' active' : ''),
     type: 'button', title: `${label} (${key})`, onclick: () => { location.hash = '#/' + view; } },
-    icon(ic), h('span', {}, label), count ? h('span', { class: 'badge', title: `${count} ${tips[view] || ''}` }, count > 99 ? '99+' : count) : null);
+    navIcon(ic), h('span', {}, label), count ? h('span', { class: 'badge', title: `${count} ${tips[view] || ''}` }, count > 99 ? '99+' : count) : null);
   put(els.nav,
     item('chat', 'Chats', 'chat', 'Ctrl+1'), item('calendar', 'Calendar', 'calendar', 'Ctrl+2', counts.calendar || 0),
-    item('todo', 'To-do', 'todo', 'Ctrl+3', counts.todo || 0), item('mail', 'Email', 'mail', 'Ctrl+4', counts.mail || 0),
-    item('settings', 'Settings', 'gear', 'Ctrl+,'));
+    item('todo', 'To-do', 'todo', 'Ctrl+3', counts.todo || 0), item('notes', 'Notes', 'notes', 'Ctrl+6'),
+    item('mail', 'Email', 'mail', 'Ctrl+4', counts.mail || 0),
+    paper, item('settings', 'Settings', 'settings', 'Ctrl+,'));
 }
 
 export function renderChatList() {
@@ -330,11 +380,11 @@ export function openChat(id) {
 
 function route() {
   const parts = location.hash.replace(/^#\/?/, '').split('/');
-  const view = ['chat', 'calendar', 'todo', 'mail', 'settings', 'project'].includes(parts[0]) ? parts[0] : 'chat';
+  const view = ['chat', 'calendar', 'todo', 'notes', 'mail', 'settings', 'project', 'paper'].includes(parts[0]) ? parts[0] : 'chat';
   state.view = view;
   if (view === 'chat') state.chatId = parts[1] || state.chatId || (state.chats.find((c) => !c.archived) || {}).id || '';
   if (view === 'chat' && state.chatId) delete state.unread[state.chatId];
-  state.page = view === 'settings' || view === 'project' ? (parts[1] || '') : '';
+  state.page = view === 'settings' || view === 'project' ? (parts[1] || '') : view === 'paper' ? (parts[1] || '') : '';
   els.app.classList.remove('drawer');
   document.querySelectorAll('.popover, .menu').forEach((p) => (p.close ? p.close() : p.remove()));   // nothing stays over the new page
   renderNav();
@@ -350,7 +400,15 @@ function onStatus(s) {
   put(els.conn, icon(s.connected ? 'check' : 'wifi-off'),
     h('span', {}, s.connected ? (state.hello && state.device && state.device.kind !== 'local' ? 'Connected to the server' : 'Connected')
       : 'Reconnecting…'));
-  if (s.resync) { scheduleReload(); }
+  if (s.resync) { reloadIfUpdated(); scheduleReload(); }
+}
+
+// 0.9.1: after an update the engine restarts; when it comes back with another version, load the new pages
+async function reloadIfUpdated() {
+  try {
+    const hello = await api.get('/api/v1/hello');
+    if (state.hello && hello.version && state.hello.version && hello.version !== state.hello.version) location.reload();
+  } catch {}
 }
 
 function scheduleReload(ms = 150) {
@@ -386,10 +444,10 @@ function onEvent(e) {
       if (p) { state.projects = p.projects; renderChatList(); }
     }, 120);
   }
-  if (e.type === 'settings.changed') api.get('/api/v1/settings').then((s) => { state.settings = s; renderBanner(); });
+  if (e.type === 'settings.changed') api.get('/api/v1/settings').then((s) => { state.settings = s; renderBanner(); applyTheme(s.theme_name || '', !!bridge()); renderRings(); });
   if (e.type === 'backends.changed') api.get('/api/v1/backends').then((b) => { state.backends = b.backends; });
   if (['usage.changed', 'limits.changed'].includes(e.type)) renderRings();
-  if (['organizer.changed', 'calendar.changed', 'todo.changed', 'mail.changed', 'outbox.changed'].includes(e.type)) loadBadges();
+  if (['organizer.changed', 'calendar.changed', 'todo.changed', 'mail.changed', 'outbox.changed', 'newspaper.ready'].includes(e.type)) loadBadges();
   const shown = e.data && e.data.chat && e.data.chat === state.chatId && state.view === 'chat';
   if (e.type === 'notify' && e.kind === 'meeting') {
     if (!bridge()) meetingPopup(e, () => { location.hash = '#/calendar'; });       // inside the app window the native popup shows
@@ -411,7 +469,7 @@ async function renderRings() {
   if (!els.rings || state.settings.usage_rings === false) return;
   try {
     const u = await api.get('/api/v1/usage');
-    put(els.rings, usageRings(u, state.backends));
+    put(els.rings, usageRings(u, state.backends, state.settings.usage_icons || 'mona'));
   } catch {}
 }
 
@@ -424,7 +482,7 @@ async function checkUpdates() {
   try { localStorage.setItem('agent-hub-update-check', today); } catch {}
   try {
     const r = await api.get('/api/v1/updates/check?auto=1');
-    if (r.newer) els.banner.append(h('div', { class: 'banner' }, icon('download'), h('span', {}, `Agent Hub ${r.version} is available. `),
+    if (r.newer) els.banner.append(h('div', { class: 'banner' }, icon('download'), h('span', {}, `Mona ${r.version} is available. `),
       h('a', { href: '#/settings/updates' }, 'See what is new')));
   } catch {}
 }
@@ -445,7 +503,7 @@ function globalKeys(e) {
   if (mod && e.key.toLowerCase() === 'n' && !e.shiftKey) { e.preventDefault(); newChat(); }
   else if (mod && e.shiftKey && e.key.toLowerCase() === 'n') { e.preventDefault(); newChat('', 'brainstorm'); }
   else if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); els.search.focus(); }
-  else if (mod && ['1', '2', '3', '4'].includes(e.key)) { e.preventDefault(); location.hash = '#/' + ['chat', 'calendar', 'todo', 'mail'][+e.key - 1]; }
+  else if (mod && ['1', '2', '3', '4', '5', '6'].includes(e.key)) { e.preventDefault(); location.hash = '#/' + ['chat', 'calendar', 'todo', 'mail', 'paper', 'notes'][+e.key - 1]; }
   else if (mod && e.key === ',') { e.preventDefault(); location.hash = '#/settings'; }
   else if (mod && e.key.toLowerCase() === 'b') { e.preventDefault(); toggleSidebar(); }
   else if (mod && e.shiftKey && e.key.toLowerCase() === 'm') { e.preventDefault(); const p = document.querySelector('.composer .model-pill'); if (p) p.click(); }
