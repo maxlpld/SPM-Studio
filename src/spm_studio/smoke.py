@@ -258,7 +258,12 @@ def run(win) -> int:
         dialog.close()
         app.processEvents()
 
-    for name, fn in (('themes', themes), ('menus', menus), ('settings window', settings),
+    def mona_default():
+        # v0.0.32: a fresh install opens Mona's web interface (the same pages as the Mona app and the phone)
+        from agent_hub import settings as hub_settings
+        assert hub_settings.interface_choice({}) == (True, ''), hub_settings.interface_choice({})
+
+    for name, fn in (('Mona web interface by default', mona_default), ('themes', themes), ('menus', menus), ('settings window', settings),
                      ('to-do and 3D print', todo_and_print3d), ('tutorial and beta', tutorial_and_beta),
                      ('spectroscopy composer', spectroscopy_composer),
                      ('assistant panel', assistant),
@@ -276,8 +281,6 @@ def _native_panels(win):
     controller = getattr(win, 'ai_dock', None)
     organizer = getattr(win, 'organizer', None)
     if controller is not None and hasattr(controller, '_wants_web'):
-        web, remote = controller._choice()
-        assert web and not remote, 'Mona should open its web interface by default'
         controller._wants_web = lambda: False
     if organizer is not None and hasattr(organizer, '_web_wanted'):
         organizer._web_wanted = lambda: False
