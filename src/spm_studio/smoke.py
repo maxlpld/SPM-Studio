@@ -244,15 +244,15 @@ def run(win) -> int:
 
     def todo_and_print3d():
         # v0.0.12: to-do window (saved list) and the 3D print tool open and close cleanly.
+        # v0.0.32: with Mona's web interface the To-do button shows Mona's page in the Mona panel (Qt WebEngine,
+        # which a headless test display cannot run); the smoke test checks the native to-do window
+        organizer = getattr(win, 'organizer', None)
+        if organizer is not None:
+            organizer._web_wanted = lambda: False
         todo_win = win.documents.open_todo()
         app.processEvents()
-        if hasattr(todo_win, 'open_page'):
-            # v0.0.32: with Mona's web interface the To-do button shows Mona's To-do page in the Mona panel
-            assert todo_win is win.ai_dock.dock
-            todo_win.hide()
-        else:
-            assert todo_win.isVisible() and win.documents.kind_of(todo_win) == 'todo'
-            todo_win.close()
+        assert todo_win.isVisible() and win.documents.kind_of(todo_win) == 'todo'
+        todo_win.close()
         app.processEvents()
         win.open_print3d()
         app.processEvents()
