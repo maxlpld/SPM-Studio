@@ -27,6 +27,7 @@ def run(win) -> int:
     from PySide6.QtWidgets import QApplication
     failures = []
     app = QApplication.instance()
+    _native_panels(win)
 
     def themes():
         from spm_studio.core import paths
@@ -244,11 +245,6 @@ def run(win) -> int:
 
     def todo_and_print3d():
         # v0.0.12: to-do window (saved list) and the 3D print tool open and close cleanly.
-        # v0.0.32: with Mona's web interface the To-do button shows Mona's page in the Mona panel (Qt WebEngine,
-        # which a headless test display cannot run); the smoke test checks the native to-do window
-        organizer = getattr(win, 'organizer', None)
-        if organizer is not None:
-            organizer._web_wanted = lambda: False
         todo_win = win.documents.open_todo()
         app.processEvents()
         assert todo_win.isVisible() and win.documents.kind_of(todo_win) == 'todo'
@@ -272,6 +268,19 @@ def run(win) -> int:
     print('SMOKE ' + ('FAILED: ' + ', '.join(failures) if failures else 'PASSED'), flush=True)
     _wait_for_threads(app)
     return 1 if failures else 0
+
+
+def _native_panels(win):
+    """v0.0.32: Mona's web interface is the default (checked here), but it runs on Qt WebEngine, which crashes on
+    a headless test display. The smoke test therefore exercises Mona's native panel and windows, as before."""
+    controller = getattr(win, 'ai_dock', None)
+    organizer = getattr(win, 'organizer', None)
+    if controller is not None and hasattr(controller, '_wants_web'):
+        web, remote = controller._choice()
+        assert web and not remote, 'Mona should open its web interface by default'
+        controller._wants_web = lambda: False
+    if organizer is not None and hasattr(organizer, '_web_wanted'):
+        organizer._web_wanted = lambda: False
 
 
 def _wait_for_threads(app, timeout_ms=20000):
