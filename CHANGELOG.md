@@ -7,6 +7,26 @@ so write it for users. Add new versions **at the top**.
 The internal builds that preceded the GitHub project (0.7.0 – 0.8.3) are documented in
 [`docs/DEVELOPMENT_HISTORY.md`](docs/DEVELOPMENT_HISTORY.md).
 
+## 0.0.31 — 2026-12-08
+
+### Agent Hub 0.9.2: the same Agent Hub everywhere, notes on every device, a research crew that learns
+
+- **Calendar, to-do and notes are Agent Hub's, everywhere.** The To-do and Calendar buttons now open the same Agent
+  Hub pages as the app, the browser and the iPhone, from the same engine. With your own server ("My server" in
+  Agent Hub's settings) you see there exactly what you wrote on the phone: start on the train, continue on the PC.
+  The notes are a page of their own in the panel (Notes), saved by themselves; a change made meanwhile on another
+  device is never overwritten. With the native interface chosen, the windows are the native ones, as before.
+- **The panel opens what the Agent Hub app opens**: your server when you use one, otherwise this computer.
+- **Pair once.** When the Agent Hub app on this computer is already paired with your server, the panel in SPM Studio
+  connects by itself (the pairing is kept in the system keyring), and the other way round.
+- **Reminders come from where the calendar lives**: with your server, it reminds you on all your devices, so SPM
+  Studio no longer shows reminders from an old copy on this computer.
+- **The research crew.** The Daily Paper now trains five research agents — Scout, Reader, Explainer, Synthesist and
+  Critic — that learn from every edition and help Claude Code, Codex and Pi when you write, look for sources or want
+  something explained (Agent Hub › Settings › Daily Paper › Research crew).
+- Agent Hub 0.9.2 also brings everything since 0.8: the Daily Paper, the web interface by default, the new app icon,
+  one-command installers and one Update button for your server.
+
 ## 0.0.30 — 2026-12-06
 
 ### Agent Hub 0.8: any file, visible uploads, project files that teach the assistant your tasks

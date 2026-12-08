@@ -121,18 +121,26 @@ class AssistantController(QObject):
         self.shownChanged.emit(bool(shown))
 
     # ---- the web interface: the same pages as the Agent Hub app, browser and iPhone, with SPM's bridge
+    def _choice(self) -> tuple[bool, str]:
+        """The window the Agent Hub app opens, so this panel opens the same (Agent Hub 0.9.2+): the user's server
+        when "My server" is chosen, otherwise the web interface of this computer unless the native one was chosen.
+        With an older bundled Agent Hub: its "interface" setting and server address, as before."""
+        from agent_hub import settings as hub_settings
+        conf = hub_settings.load(self.host.data_dir())
+        if hasattr(hub_settings, 'interface_choice'):
+            return hub_settings.interface_choice(conf)
+        return conf.get('interface') == 'web', str(conf.get('remote_url', '') or '')
+
     def _wants_web(self) -> bool:
         try:
-            from agent_hub import settings as hub_settings
             from agent_hub.shell import webengine_available
+            return self._choice()[0] and webengine_available()
         except ImportError:
             return False
-        return hub_settings.load(self.host.data_dir()).get('interface') == 'web' and webengine_available()
 
     def _ensure_web(self):
-        from agent_hub import settings as hub_settings
         from agent_hub.shell import EngineLink, HubWebDock
-        remote = hub_settings.load(self.host.data_dir()).get('remote_url', '')
+        remote = self._choice()[1]
         try:
             link = EngineLink(remote).open()
         except RuntimeError as exc:
@@ -243,6 +251,21 @@ class AssistantController(QObject):
     def hide(self):
         self.close_panel()
 
+    def uses_server(self) -> bool:
+        """True when the assistant shows the user's server (its calendar, to-do list and notes live there)."""
+        try:
+            return bool(self._choice()[1]) if self.host is not None else bool(_choice_without_host()[1])
+        except Exception:
+            return False
+
+    def open_page(self, page: str, detach: bool = False):
+        """One page of the Agent Hub web interface (calendar, todo, notes, mail, paper): the same pages and data as
+        the app and the phone. None when the web panel cannot show it (native interface or an older Agent Hub)."""
+        if self.ensure() is None or not self.web or not hasattr(self.dock, 'open_page'):
+            return None
+        self.dock.open_page(page, detach=detach)
+        return self.dock
+
     def setup(self, page: str = ''):
         """The assistant's settings (Agent Hub › Settings): every AI option is there."""
         if self.ensure() is None:
@@ -325,3 +348,13 @@ class AssistantController(QObject):
         if self.guard is not None:
             self.guard.release()
             self.guard = None
+
+
+def _choice_without_host() -> tuple[bool, str]:
+    """The same choice before the assistant was opened (the shared Agent Hub data folder)."""
+    from agent_hub import settings as hub_settings
+    from agent_hub.paths import hub_dir
+    conf = hub_settings.load(hub_dir())
+    if hasattr(hub_settings, 'interface_choice'):
+        return hub_settings.interface_choice(conf)
+    return conf.get('interface') == 'web', str(conf.get('remote_url', '') or '')
