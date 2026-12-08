@@ -246,8 +246,13 @@ def run(win) -> int:
         # v0.0.12: to-do window (saved list) and the 3D print tool open and close cleanly.
         todo_win = win.documents.open_todo()
         app.processEvents()
-        assert todo_win.isVisible() and win.documents.kind_of(todo_win) == 'todo'
-        todo_win.close()
+        if hasattr(todo_win, 'open_page'):
+            # v0.0.32: with Mona's web interface the To-do button shows Mona's To-do page in the Mona panel
+            assert todo_win is win.ai_dock.dock
+            todo_win.hide()
+        else:
+            assert todo_win.isVisible() and win.documents.kind_of(todo_win) == 'todo'
+            todo_win.close()
         app.processEvents()
         win.open_print3d()
         app.processEvents()
