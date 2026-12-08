@@ -11,7 +11,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QFile, QIODevice, QObject, Qt, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QIcon, QKeySequence, QShortcut
-from PySide6.QtWidgets import QDockWidget, QFileDialog, QMainWindow, QMessageBox, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QDockWidget, QFileDialog, QMainWindow, QMessageBox, QVBoxLayout, QWidget
 
 from .host import current as current_host
 
@@ -43,6 +43,42 @@ class _UiDispatcher(QObject):
             traceback.print_exc()
 
 
+SERVER_TOKEN_PREFIX = 'agent-hub-server:'
+
+
+def _server_key(url: str) -> str:
+    from urllib.parse import urlsplit
+    parts = urlsplit(url.strip())
+    return SERVER_TOKEN_PREFIX + f'{parts.scheme}://{parts.netloc}'.lower()
+
+
+def server_token(url: str) -> str:
+    """This computer's device token for a server, kept in the keyring (never in plain JSON). Every Agent Hub window
+    on this computer — the app and the panel inside SPM Studio — reads the same one, so pairing once is enough."""
+    if not url:
+        return ''
+    try:
+        from .agents.security import CredentialStore
+        return CredentialStore().get(_server_key(url)) or ''
+    except Exception:
+        return ''
+
+
+def remember_server_token(url: str, token: str) -> bool:
+    if not url:
+        return False
+    try:
+        from .agents.security import CredentialStore
+        store = CredentialStore()
+        if token:
+            store.put(_server_key(url), token)
+        else:
+            store.clear(_server_key(url))
+        return True
+    except Exception:
+        return False
+
+
 class EngineLink:
     """Where the interface comes from: an embedded engine, a running local engine, or a remote server."""
 
@@ -55,6 +91,7 @@ class EngineLink:
     def open(self) -> 'EngineLink':
         if self.remote:
             self.url = self.remote
+            self.token = server_token(self.remote)       # paired once: the app and SPM Studio share it (0.9.2)
             return self
         from .engine.runner import open_shared, start_embedded
         shared = open_shared()                       # one engine per data folder: connect when one runs
@@ -133,6 +170,16 @@ class Bridge(QObject):
         # only the local engine's pages get this computer's device token
         page = self.view.url().toString()
         return self.view.link.token if self.view.link.token and page.startswith(self.view.link.url) else ''
+
+    @Slot(str, result=bool)
+    def rememberToken(self, token: str) -> bool:
+        """The page paired with the server (or found an older pairing): keep the token for every window here."""
+        link = self.view.link
+        page = self.view.url().toString()
+        if not link.remote or not page.startswith(link.url):
+            return False
+        link.token = token or ''
+        return remember_server_token(link.remote, link.token)
 
     @Slot(result=str)
     def theme(self) -> str:
@@ -302,6 +349,69 @@ class Bridge(QObject):
         if url.startswith(('https://', 'http://')):
             QDesktopServices.openUrl(QUrl(url))
 
+    @Slot(result=bool)
+    def restartApp(self) -> bool:
+        """After an update installed on this computer: start the app again once this one has exited."""
+        import os
+        import subprocess
+        import sys
+        cmd = [sys.executable, '-m', 'agent_hub.updates', '--wait-pid', str(os.getpid()), '--',
+               sys.executable, '-m', 'agent_hub', *sys.argv[1:]]
+        try:
+            subprocess.Popen(cmd, start_new_session=True) if os.name != 'nt' else subprocess.Popen(cmd)
+        except OSError:
+            return False
+        QTimer.singleShot(300, QApplication.instance().quit)
+        return True
+
+    # ---- the Daily Paper (0.9): this desktop opens and prints PDFs, and signs in to the library
+    @Slot(str, str, result=bool)
+    def openFile(self, data: str, name: str) -> bool:
+        """A PDF from the engine (base64), opened with this computer's PDF viewer (from a private temp folder)."""
+        import base64
+        import tempfile
+        safe = ''.join(c for c in str(name) if c.isalnum() or c in '._-')[:60] or 'paper.pdf'
+        folder = Path(tempfile.mkdtemp(prefix='agent-hub-paper-'))
+        target = folder / safe
+        try:
+            target.write_bytes(base64.b64decode(data))
+        except (ValueError, OSError):
+            return False
+        return QDesktopServices.openUrl(QUrl.fromLocalFile(str(target)))
+
+    @Slot(result=str)
+    def printers(self) -> str:
+        from .newspaper.printing import list_printers
+        return json.dumps(list_printers().get('printers', []))
+
+    @Slot(str, str, result=bool)
+    def printFile(self, data: str, options: str) -> bool:
+        """Prints the edition the engine sent (``newspaper.print``) on this computer's printer. The user set this
+        up once in Settings › Daily Paper › Printing; nothing is sent anywhere else."""
+        import base64
+        import tempfile
+        from .newspaper.printing import print_file
+        try:
+            opts = json.loads(options or '{}')
+            with tempfile.NamedTemporaryFile(suffix='.pdf', delete=False) as f:
+                f.write(base64.b64decode(data))
+                name = f.name
+        except (ValueError, OSError):
+            return False
+        try:
+            return bool(print_file(Path(name), opts).get('ok'))
+        finally:
+            QTimer.singleShot(120_000, lambda: Path(name).unlink(missing_ok=True))
+
+    @Slot(str, result=str)
+    def librarySignIn(self, url: str) -> str:
+        """Opens the library's sign-in page in a window (single sign-on and two-factor work there) and returns the
+        session cookies of that host when the window is closed; the page sends them to the engine's vault."""
+        if not url.startswith('https://'):
+            return ''
+        from .ui.library_signin import sign_in
+        return sign_in(url, self.view.window())
+
 
 class HubWebView(QWidget):
     """The web interface in a widget. ``link`` decides where it comes from."""
@@ -431,7 +541,7 @@ class HubWebWindow(QMainWindow):
 
     def __init__(self, link: EngineLink):
         super().__init__()
-        self.setWindowTitle('Agent Hub')
+        self.setWindowTitle('Mona')
         icon = Path(__file__).resolve().parent / 'resources' / 'agent-hub.svg'
         self.setWindowIcon(QIcon(str(icon)))
         self.web = HubWebView(link, self)
@@ -475,7 +585,7 @@ class HubWebDock(QDockWidget):
     shownChanged = Signal(bool)
 
     def __init__(self, link: EngineLink, main_window, theme=None, shortcut: str = 'Ctrl+Alt+A'):
-        super().__init__('Agent Hub', main_window)
+        super().__init__('Mona', main_window)
         self.setObjectName('AgentHubWebDock')
         self.web = HubWebView(link, self, theme=theme)
         self.setWidget(self.web)
@@ -535,6 +645,18 @@ class HubWebDock(QDockWidget):
     def open_settings(self, page: str = ''):
         self.open_panel()
         self.web.page.runJavaScript(f"location.hash = '#/settings/{page}'")
+
+    PAGES = ('chat', 'calendar', 'todo', 'notes', 'mail', 'paper', 'settings')
+
+    def open_page(self, page: str, detach: bool = False):
+        """Show one page of the web interface (0.9.2): the calendar, the to-do list, the notes, the mail, the Daily
+        Paper … — the same pages as on the phone, from the same engine."""
+        name = page if page in self.PAGES else 'chat'
+        self.detach() if detach else self.open_panel()
+        if self.web.page_ready:
+            self.web.page.runJavaScript(f"location.hash = '#/{name}'")
+        else:
+            self.web.view.setUrl(QUrl(self.web.link.url + '/#/' + name))
 
     def shutdown(self):
         self.web.link.close()

@@ -36,7 +36,7 @@ def test_bundled_agent_hub_matches_its_release_pin():
     pin = json.loads((ROOT / 'src' / 'spm_studio' / 'assistant' / 'agent_hub.pin.json').read_text())
     import vendor_agent_hub
     assert vendor_agent_hub.tree_sha256(ROOT / 'src' / 'agent_hub') == pin['tree_sha256']
-    assert pin['version'] >= '0.4.0' and pin['contract'][0] == 1 and pin.get('wheel_sha256')
+    assert tuple(int(x) for x in pin['version'].split('.')[:3]) >= (0, 4, 0) and pin['contract'][0] == 1 and pin.get('wheel_sha256')
     from agent_hub import host
     from spm_studio.assistant import CONTRACT_RANGE
     assert host.compatible(*CONTRACT_RANGE)

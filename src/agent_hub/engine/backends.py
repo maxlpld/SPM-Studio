@@ -61,6 +61,7 @@ class CliBackend(_Base):
         self._stderr_tail = ''
         self._aborting = False
         self._session = self._load_session()
+        self.tier_args: list[str] = []           # 0.10: the model strength Auto chose for this request
 
     def _load_session(self) -> str:
         try:
@@ -117,7 +118,7 @@ class CliBackend(_Base):
                 args += ['--resume', self._session]
             if self.system_text:
                 args += ['--append-system-prompt', self.system_text]
-            return args
+            return args + list(self.tier_args)
         if self.read_only:
             extra = ['-c', 'sandbox_mode="read-only"', '-c', 'approval_policy="never"']
         else:
@@ -127,6 +128,7 @@ class CliBackend(_Base):
                      '-c', 'sandbox_workspace_write.network_access=false',
                      '-c', 'sandbox_workspace_write.writable_roots=[' +
                      ','.join(json.dumps(d) for d in dict.fromkeys(roots)) + ']']
+        extra = extra + list(self.tier_args)
         if self._session:
             return ['exec', 'resume', self._session, '--json', '--skip-git-repo-check'] + extra + ['-']
         return ['exec', '--json', '--skip-git-repo-check'] + extra + ['-']
@@ -566,3 +568,18 @@ class DirectBackend(_Base):
     def shutdown(self):
         self.abort()
         self.close()
+
+
+def tier_args(kind: str, tier: str, conf: dict) -> list[str]:
+    """0.10: command-line options for the strength Auto chose ("fast" for short requests, "smart" for development
+    tasks), from Settings › Routing. Empty when the setting is empty or the user picked the model themselves."""
+    import re
+    if not tier or not conf.get('auto_tiers', True):
+        return []
+    if kind == 'claude-code':
+        model = str(conf.get(f'{tier}_model_claude') or '').strip()
+        return ['--model', model] if re.fullmatch(r'[A-Za-z0-9._\-\[\]]{1,60}', model) else []
+    if kind == 'codex':
+        effort = str(conf.get(f'{tier}_effort_codex') or '').strip().lower()
+        return ['-c', f'model_reasoning_effort="{effort}"'] if effort in ('minimal', 'low', 'medium', 'high') else []
+    return []

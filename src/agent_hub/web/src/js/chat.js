@@ -53,6 +53,14 @@ export class ChatView {
       this.state.pendingAsk = null;
       this.prefill(text, send);
     }
+    // 0.9: files waiting in the composer (a Daily Paper article to discuss: its stored text, no new download)
+    const waiting = this.state.pendingAttach && this.state.pendingAttach.chat === chatId ? this.state.pendingAttach.files
+      : (!(chat.messages || []).some((m) => m.role === 'user') ? chat.context_files || [] : []);
+    if (this.state.pendingAttach && this.state.pendingAttach.chat === chatId) this.state.pendingAttach = null;
+    for (const f of waiting || []) {
+      if (f && f.id && !this.attachments.some((a) => a.id === f.id)) this.attachments.push({ ...f, status: 'ready' });
+    }
+    if ((waiting || []).length) this.renderAttachments();
   }
 
   refresh() { if (this.chatId) this.reload(); }
@@ -67,8 +75,8 @@ export class ChatView {
   get run() { return this.state.runs[this.chatId] || { state: 'idle', approvals: [], tool_approvals: [], cards: [] }; }
 
   renderEmpty(error = '') {
-    this.titleEl.textContent = 'Agent Hub';
-    put(this.messagesEl, h('div', { class: 'empty' }, h('img', { src: 'img/agent-hub.svg', alt: '', width: 48 }),
+    this.titleEl.textContent = 'Mona';
+    put(this.messagesEl, h('div', { class: 'empty' }, h('img', { class: 'mona-mascot', src: 'img/mona-mascot.svg', alt: '', width: 72, height: 72 }),
       h('h2', {}, error ? 'Chat not found' : 'What are we working on?'),
       h('p', {}, error || 'Start a chat, or a brainstorming that plans without executing anything.'),
       h('div', { class: 'row', style: { justifyContent: 'center' } },
@@ -212,7 +220,11 @@ export class ChatView {
       body.innerHTML = markdown(run.partial || '') || '';
       body.append(h('span', { class: 'cursor' }));
       const act = (run.activity || []).slice(-1)[0];
-      this.liveEl.append(h('div', { class: 'msg assistant' }, body,
+      // 0.10: Mona thinks (the cat's loop), small, while the reply is prepared and written
+      const thinking = h('div', { class: 'mona-thinking', role: 'status' },
+        h('img', { src: 'img/mona-thinking.gif', alt: '', width: 34, height: 34 }),
+        h('span', {}, run.partial ? 'Mona is writing…' : act ? 'Mona is working…' : 'Mona is thinking…'));
+      this.liveEl.append(h('div', { class: 'msg assistant' }, thinking, body,
         act ? h('div', { class: 'activity' }, icon('run'), act) : null,
         run.info ? h('div', { class: 'meta' }, run.info) : null));
     } else if (run.state === 'queued') {
@@ -296,7 +308,7 @@ export class ChatView {
     }
     if (c.kind === 'admin_form') {
       return card('', 'form', 'Administrative e-mail', h('div', {}, h('p', { class: 'card-note' },
-        'A to-do with the deadline was created. Fill in the form in the desktop app (Agent Hub › To-do), or ask here for the ' +
+        'A to-do with the deadline was created. Fill in the form in the desktop app (Mona › To-do), or ask here for the ' +
         'missing values to be drafted.'), h('div', { class: 'card-actions' },
         button('Open to-do', { onclick: () => { location.hash = '#/todo'; } }), button('Dismiss', { onclick: () => this.dropCard(c) }))));
     }
@@ -382,7 +394,7 @@ export class ChatView {
       fact('Source', s.origin || s.source),
       fact('Pinned to', s.pin || (s.commit ? 'commit ' + s.commit.slice(0, 12) : 'content ' + s.hash.slice(0, 12))),
       fact('Agents that get it', (s.agents || []).join(', ') || 'none found on the engine computer yet'),
-      s.command ? fact('From the command', `"${s.command}" was read, not run: Agent Hub installs the same files itself.`) : null,
+      s.command ? fact('From the command', `"${s.command}" was read, not run: Mona installs the same files itself.`) : null,
       (s.requested_missing || []).length ? h('p', { class: 'warn-text' }, 'Not found in this source: ' + s.requested_missing.join(', ') + '. Pick from the list below.') : null,
       many ? h('div', { class: 'skill-choices' }, s.skills.map((x, i) => h('label', { class: 'check' }, checks[i], h('span', {}, x.name + (x.description ? ' — ' + x.description : ''))))) : null,
       h('p', { class: 'card-note' }, `Files (${s.file_count})` + (s.scripts.length ? ` — ${s.scripts.length} script${s.scripts.length > 1 ? 's' : ''}, marked: read them before installing.` : ' — no scripts.')),
@@ -489,7 +501,7 @@ export class ChatView {
 
   // ------------------------------------------------------------ composer
   buildComposer() {
-    this.input = h('textarea', { rows: 1, placeholder: 'Message Agent Hub', 'aria-label': 'Message' });
+    this.input = h('textarea', { rows: 1, placeholder: 'Message Mona', 'aria-label': 'Message' });
     this.input.addEventListener('input', () => this.autosize());
     this.input.addEventListener('keydown', (e) => this.composerKeys(e));
     this.input.addEventListener('paste', (e) => this.pasteFiles(e));
@@ -518,7 +530,7 @@ export class ChatView {
     put(this.sendBtn, icon(busy ? 'stop' : 'send'));
     this.sendBtn.title = busy ? 'Stop (Esc)' : 'Send (Enter)';
     this.sendBtn.setAttribute('aria-label', busy ? 'Stop' : 'Send');
-    this.input.placeholder = this.chat && this.chat.mode === 'brainstorm' ? 'Brainstorm — nothing is executed' : 'Message Agent Hub';
+    this.input.placeholder = this.chat && this.chat.mode === 'brainstorm' ? 'Brainstorm — nothing is executed' : 'Message Mona';
   }
 
   autosize() { this.input.style.height = 'auto'; this.input.style.height = Math.min(this.input.scrollHeight, innerHeight * 0.4) + 'px'; }
@@ -762,5 +774,5 @@ export async function editDraft(item) {
 }
 
 function notifyLocal(title) {
-  try { if (Notification.permission === 'granted') new Notification('Agent Hub: approval needed', { body: title }); } catch {}
+  try { if (Notification.permission === 'granted') new Notification('Mona: approval needed', { body: title }); } catch {}
 }

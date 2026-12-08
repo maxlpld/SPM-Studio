@@ -54,7 +54,7 @@ def activate(log=None) -> dict:
         for name in [m for m in sys.modules if m == 'agent_hub' or m.startswith('agent_hub.')]:
             del sys.modules[name]
         _active = {'source': 'bundled', 'bundled': _pin_version(),
-                   'note': f'The Agent Hub version check failed ({type(exc).__name__}); using the bundled version.'}
+                   'note': f'The Mona version check failed ({type(exc).__name__}); using the bundled version.'}
     if log is not None and _active.get('note'):
         try:
             log(_active['note'])
@@ -64,7 +64,7 @@ def activate(log=None) -> dict:
 
 
 def info() -> dict:
-    """``{'bundled', 'host_version', 'active', 'source', 'note', 'needs', 'restart'}`` for Agent Hub's Updates page."""
+    """``{'bundled', 'host_version', 'active', 'source', 'note', 'needs', 'restart'}`` for Mona's Updates page."""
     try:
         from spm_studio.core.updates import current_version
         host_version = current_version()

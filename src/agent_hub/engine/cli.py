@@ -116,6 +116,12 @@ def main(argv) -> int:
     p.add_argument('action', choices=['install', 'remove', 'status'])
     p.add_argument('--port', type=int, default=8765)
     args = parser.parse_args(argv)
+    if args.command == 'serve':
+        import os
+        os.environ['AGENT_HUB_HEADLESS'] = '1'          # the Update button restarts a headless engine itself
+        if args.container:
+            from .selfupdate import use_runtime
+            use_runtime(argv)                           # a newer version installed by the Update button
     if getattr(args, 'data', None):
         import os
         os.environ['AGENT_HUB_DATA'] = args.data

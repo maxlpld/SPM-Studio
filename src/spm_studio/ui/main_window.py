@@ -458,12 +458,12 @@ class MainWindow(QMainWindow):
                                       'on different scans, side by side, as a table and a chart')
         self.compare_tool.setObjectName('CompareResultsV0020')
         self.compare_tool.clicked.connect(self.compare_button.click)
-        self.ai_toolbar_button=QPushButton('Assistant')
+        self.ai_toolbar_button=QPushButton('Mona')
         self.ai_toolbar_button.setObjectName('AiAssistantToggleV08')
         self.ai_toolbar_button.setCheckable(True)
         self.ai_toolbar_button.setProperty('flat',True)
-        self.ai_toolbar_button.setToolTip('Show / hide the AI assistant (docked panel, detachable into its own window; '
-                                          'Ctrl+Alt+A)')
+        self.ai_toolbar_button.setToolTip('Show / hide Mona, your AI assistant (docked panel, detachable into its own '
+                                          'window; Ctrl+Alt+A)')
         set_icon(self.ai_toolbar_button,'ai')
         self.ai_toolbar_button.clicked.connect(self.toggle_ai_assistant)
         # v0.0.5: the menu bar is gone. Logs get a visible toggle, and everything that had no other
@@ -1206,7 +1206,7 @@ class MainWindow(QMainWindow):
         self._action(view,'Logs','panel.logs',self._show_logs)
         self._action(view,'Show / hide logs','view.results',lambda:self.log_dock.setVisible(not self.log_dock.isVisible()))
         view.addSeparator()
-        view.addAction('Assistant',self.toggle_ai_assistant)
+        view.addAction('Mona (AI assistant)',self.toggle_ai_assistant)
         self._theme_menu=view.addMenu('Theme')
         # ---- Settings
         options=bar.addMenu('Se&ttings')

@@ -40,7 +40,7 @@ def create(python: str | None = None) -> list[Path]:
     apps = Path(os.environ.get('XDG_DATA_HOME', Path.home() / '.local' / 'share')) / 'applications'
     apps.mkdir(parents=True, exist_ok=True)
     desktop = apps / 'agent-hub.desktop'
-    desktop.write_text('[Desktop Entry]\nType=Application\nName=Agent Hub\n'
+    desktop.write_text('[Desktop Entry]\nType=Application\nName=Mona\n'
                        'Comment=AI assistant: chats, projects, several agents at once\n'
                        f'Exec={script}\n' + (f'Icon={ICON}\n' if ICON.is_file() else '') +
                        'Terminal=false\nCategories=Utility;Office;Development;\nStartupWMClass=agent-hub\n',

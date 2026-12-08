@@ -27,6 +27,7 @@ def run(win) -> int:
     from PySide6.QtWidgets import QApplication
     failures = []
     app = QApplication.instance()
+    _native_panels(win)
 
     def themes():
         from spm_studio.core import paths
@@ -257,7 +258,12 @@ def run(win) -> int:
         dialog.close()
         app.processEvents()
 
-    for name, fn in (('themes', themes), ('menus', menus), ('settings window', settings),
+    def mona_default():
+        # v0.0.32: a fresh install opens Mona's web interface (the same pages as the Mona app and the phone)
+        from agent_hub import settings as hub_settings
+        assert hub_settings.interface_choice({}) == (True, ''), hub_settings.interface_choice({})
+
+    for name, fn in (('Mona web interface by default', mona_default), ('themes', themes), ('menus', menus), ('settings window', settings),
                      ('to-do and 3D print', todo_and_print3d), ('tutorial and beta', tutorial_and_beta),
                      ('spectroscopy composer', spectroscopy_composer),
                      ('assistant panel', assistant),
@@ -267,6 +273,17 @@ def run(win) -> int:
     print('SMOKE ' + ('FAILED: ' + ', '.join(failures) if failures else 'PASSED'), flush=True)
     _wait_for_threads(app)
     return 1 if failures else 0
+
+
+def _native_panels(win):
+    """v0.0.32: Mona's web interface is the default (checked here), but it runs on Qt WebEngine, which crashes on
+    a headless test display. The smoke test therefore exercises Mona's native panel and windows, as before."""
+    controller = getattr(win, 'ai_dock', None)
+    organizer = getattr(win, 'organizer', None)
+    if controller is not None and hasattr(controller, '_wants_web'):
+        controller._wants_web = lambda: False
+    if organizer is not None and hasattr(organizer, '_web_wanted'):
+        organizer._web_wanted = lambda: False
 
 
 def _wait_for_threads(app, timeout_ms=20000):

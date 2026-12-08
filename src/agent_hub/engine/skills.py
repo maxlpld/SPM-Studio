@@ -333,6 +333,50 @@ class Library:
                                    result=result)
         return result
 
+    # ---- built-in skills (written by Agent Hub itself, such as the research crew of the Daily Paper)
+    BUILTIN = 'built-in'
+
+    def install_builtin(self, skills: dict, source: str = 'Agent Hub') -> list[str]:
+        """Write Agent Hub's own skills into the library: ``{name: {'description', 'files': {path: text}}}``.
+
+        Their text comes from Agent Hub and from the user's own data, so there is no approval card; a skill of the
+        same name installed from elsewhere is never replaced, and a built-in skill the user disabled stays disabled
+        (its files are still kept current). Returns the names written."""
+        index = self.index()
+        written = []
+        for name, spec in (skills or {}).items():
+            name = safe_name(name)
+            meta = index.get(name)
+            if meta is not None and meta.get('origin') != self.BUILTIN:
+                continue
+            target = self.root / name
+            staging = self.root / f'.{name}.new'
+            shutil.rmtree(staging, ignore_errors=True)
+            for rel, text in (spec.get('files') or {}).items():
+                rel_path = Path(rel)
+                if rel_path.is_absolute() or '..' in rel_path.parts:
+                    continue
+                path = staging / rel_path
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(str(text), encoding='utf8')
+            if not (staging / 'SKILL.md').is_file():
+                shutil.rmtree(staging, ignore_errors=True)
+                continue
+            digest = tree_hash(staging)
+            if meta is not None and target.is_dir() and meta.get('hash') == digest:
+                shutil.rmtree(staging, ignore_errors=True)
+                continue
+            shutil.rmtree(target, ignore_errors=True)
+            staging.rename(target)
+            index[name] = {'description': str(spec.get('description', ''))[:600], 'source': source,
+                           'origin': self.BUILTIN, 'commit': '', 'subfolder': '', 'pin': '', 'hash': digest,
+                           'enabled': (meta or {}).get('enabled', True), 'installed': time.time(), 'builtin': True}
+            written.append(name)
+        if written:
+            self._save_index(index)
+            self.sync()
+        return written
+
     # ---- manage
     def set_enabled(self, name: str, enabled: bool):
         index = self.index()

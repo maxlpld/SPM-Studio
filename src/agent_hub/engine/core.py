@@ -95,6 +95,15 @@ def card_id() -> str:
 
 
 # ====================================================================== one chat
+SIGN_IN_ERRORS = ('no api key', 'api key not found', 'not logged in', 'please log in', 'login required',
+                  '/login', 'invalid api key', 'authentication', 'unauthorized', 'not authenticated', 'oauth')
+
+
+def sign_in_error(text: str) -> bool:
+    low = str(text or '').lower()
+    return any(k in low for k in SIGN_IN_ERRORS)
+
+
 class Run(Owner):
     def __init__(self, engine: 'Engine', chat_id: str):
         self.engine = engine
@@ -262,7 +271,8 @@ class Run(Owner):
                 return Path(info['path'])
         return folder
 
-    def begin(self, key: str, note: str = ''):
+    def begin(self, key: str, note: str = '', tier: str = '', auto: bool = False):
+        self.auto_routed = auto                     # 0.10: Auto chose: another agent may take over on a sign-in error
         info = scheduler.find(self.engine.backends, key)
         if info is None:
             self._fail(f'Model {key} is not available any more — choose another one in the message box.')
@@ -307,6 +317,8 @@ class Run(Owner):
             self._make_backend(info, workspace, roots, context_file, brainstorming)
         self._access_sig = signature
         self.backend_info = info
+        if hasattr(self.backend, 'tier_args'):
+            self.backend.tier_args = engine_backends.tier_args(info['kind'], tier, conf)
         self.partial = ''
         self.error_text = ''
         self.started_at = time.monotonic()
@@ -513,6 +525,18 @@ class Run(Owner):
         if not self.busy:
             return
         text = self.partial.strip()
+        if not text and self.error_text and getattr(self, 'auto_routed', False) and sign_in_error(self.error_text):
+            # 0.10: Auto chose an agent that is not signed in: remember it and give the request to the next one
+            key = (self.backend_info or {}).get('key', '')
+            if self.engine.mark_unready(key, self.error_text):
+                label = (self.backend_info or {}).get('label', key)
+                self.info(f'{label} is not signed in; Auto skips it from now on.')
+                self.error_text = ''
+                self.auto_routed = False
+                self.set_state('idle')
+                self.engine.released()
+                self.engine.schedule(self, 'auto')
+                return
         chat = self.engine.store.get_chat(self.chat_id)
         key = (self.backend_info or {}).get('key', '')
         moves = ctx.find_moves(text)
@@ -973,6 +997,19 @@ class Engine:
             self.runs[chat_id] = run
         return run
 
+    def mark_unready(self, key: str, why: str) -> bool:
+        """An agent failed for lack of a sign-in: Auto skips it until the backends are detected again (after a
+        sign-in, Settings, or a restart). False when it was already known, or no other agent could answer."""
+        b = scheduler.find(self.backends, key)
+        if b is None or not b.get('ready', True):
+            return False
+        if not any(o.get('ready', True) and o['key'] != key for o in self.backends):
+            return False
+        b['ready'] = False
+        b['ready_note'] = str(why)[:200]
+        self.events.publish('backends.changed')
+        return True
+
     def running_counts(self) -> dict:
         counts = {}
         for run in self.runs.values():
@@ -1008,7 +1045,8 @@ class Engine:
                 note = 'Sent to ' + self.label(decision['backend']) + ', as you asked.'
             if chat.get('mode') == 'brainstorm':
                 note = 'Brainstorming (no execution) · ' + self.label(decision['backend'])
-            run.begin(decision['backend'], note=note)
+            run.begin(decision['backend'], note=note, tier=decision.get('tier', '') if requested == 'auto' else '',
+                      auto=requested == 'auto' and not explicit)
         elif decision['action'] == 'ask':
             run.pending_route = dict(decision, id=card_id(), label=self.label(decision['backend']),
                                      alt_label=self.label(decision.get('alternative') or ''))

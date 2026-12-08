@@ -7,6 +7,25 @@ so write it for users. Add new versions **at the top**.
 The internal builds that preceded the GitHub project (0.7.0 – 0.8.3) are documented in
 [`docs/DEVELOPMENT_HISTORY.md`](docs/DEVELOPMENT_HISTORY.md).
 
+## 0.0.32 — 2026-12-08
+
+### Mona: the AI assistant inside SPM Studio is now Mona (Agent Hub 0.10)
+
+- **Mona is here.** The assistant is now called Mona, with its black cat, the new logo and the quiet black-and-white
+  look. The toolbar button says Mona; the panel shows the same Mona as the app, the browser and the iPhone. The
+  0.0.31 changes (calendar, to-do and notes from the same engine, the panel opening what the Mona app opens, one
+  pairing for every window) now really come with the Mona inside SPM Studio.
+- **Pair once.** A device stays signed in; the panel connects by itself when the Mona app on this computer is
+  paired with your server.
+- **Auto picks a model that can answer** (an agent without an account is skipped) and matches its strength to the
+  request: a quicker model for short questions, the strongest for development work.
+- **Personalisation** (Mona › Settings): Mona, Mona Night and all SPM Studio themes; inside SPM Studio "Mona
+  (automatic)" keeps SPM Studio's colours.
+- **Add a device from any device**, the research crew of the Daily Paper, usage shown as the fish, the kibble bowl
+  and the yarn, and everything else of Mona 0.9 and 0.10.
+- Newer Mona versions arrive automatically in SPM Studio updates; Mona can also be updated on its own from its
+  Settings › Updates.
+
 ## 0.0.31 — 2026-12-08
 
 ### Agent Hub 0.9.2: the same Agent Hub everywhere, notes on every device, a research crew that learns

@@ -222,7 +222,8 @@ class OrganizerLinks(QWidget):
         self.buttons = {}
         for key, label, icon_name, shortcut in (('calendar', 'Calendar', 'calendar', 'Ctrl+Shift+K'),
                                                 ('todo', 'To-do', 'todo', 'Ctrl+Shift+T'),
-                                                ('mail', 'Email', 'mail', 'Ctrl+Shift+O')):
+                                                ('mail', 'Email', 'mail', 'Ctrl+Shift+O'),
+                                                ('paper', 'Daily Paper', 'newspaper', 'Ctrl+Shift+Y')):
             b = QToolButton()
             b.setObjectName('hubSideLink')
             b.setText(label)
@@ -267,6 +268,9 @@ class OrganizerLinks(QWidget):
         tips = {'calendar': 'event(s) left today', 'todo': 'task(s) due today or overdue',
                 'mail': 'unread message(s) and draft(s) waiting'}
         for key, badge in self.badges.items():
+            if key == 'paper':                     # the Daily Paper: a dot (not a number) while an edition is unread
+                self._paper_dot(badge)
+                continue
             n = int(found.get(key) or 0)
             try:
                 badge.setText(str(n) if n < 100 else '99+')
@@ -274,3 +278,20 @@ class OrganizerLinks(QWidget):
                 badge.setToolTip(f'{n} {tips[key]}')
             except RuntimeError:
                 return
+
+    def _paper_dot(self, badge):
+        try:
+            from .newspaper_view import service
+            unread = service(self.core).unread()
+        except Exception:
+            unread = 0
+        try:
+            from . import theme
+            badge.setText('')
+            badge.setFixedSize(8, 8)                  # a small accent dot drawn by the style, not a font glyph
+            badge.setStyleSheet(f"background: {theme.tokens().get('accent', '#C8673A')}; border-radius: 4px;")
+            badge.setVisible(bool(unread))
+            badge.setToolTip('A new edition' if unread else '')
+            badge.setAccessibleName('A new edition' if unread else '')
+        except RuntimeError:
+            return

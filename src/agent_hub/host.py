@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-CONTRACT = (1, 3)
+CONTRACT = (1, 4)
 # 1.1 (Agent Hub 0.3): optional organizer_dir, legacy_todo_files, handle_reply, extra_instructions,
 #     settings_pages, project_actions, notify; all with safe defaults below.
 # 1.2 (Agent Hub 0.5): optional update_action, shared_data_dirs; settings_pages entries may carry a placement

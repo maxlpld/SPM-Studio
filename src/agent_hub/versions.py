@@ -97,17 +97,23 @@ def installed(root: Path | None = None) -> list[dict]:
 
 
 def standalone_candidates() -> list[dict]:
-    """The standalone Agent Hub app on this computer (a pipx install), when its Python matches this one."""
+    """The standalone Agent Hub app on this computer (a pipx install or the one-command installer), when its Python
+    matches this one."""
     found = []
     tag = f'python{sys.version_info.major}.{sys.version_info.minor}'
     homes = [os.environ.get('PIPX_HOME', ''), str(Path.home() / '.local' / 'share' / 'pipx'),
              str(Path.home() / '.local' / 'pipx')]
+    sites = []
     for home in [h for h in homes if h]:
-        for site in glob.glob(os.path.join(home, 'venvs', 'agent-hub', 'lib', tag, 'site-packages', 'agent_hub')) + \
-                glob.glob(os.path.join(home, 'venvs', 'agent-hub', 'Lib', 'site-packages', 'agent_hub')):
-            info = package_info(Path(site))
-            if info and not any(f['path'] == info['path'] for f in found):
-                found.append(dict(info, source='standalone'))
+        sites += glob.glob(os.path.join(home, 'venvs', 'agent-hub', 'lib', tag, 'site-packages', 'agent_hub')) + \
+            glob.glob(os.path.join(home, 'venvs', 'agent-hub', 'Lib', 'site-packages', 'agent_hub'))
+    # 0.9.2: the one-command desktop installer (install-desktop.sh) puts the app in <data home>/agent-hub-app/venv
+    data_home = os.environ.get('XDG_DATA_HOME') or str(Path.home() / '.local' / 'share')
+    sites += glob.glob(os.path.join(data_home, 'agent-hub-app', 'venv', 'lib', tag, 'site-packages', 'agent_hub'))
+    for site in sites:
+        info = package_info(Path(site))
+        if info and not any(f['path'] == info['path'] for f in found):
+            found.append(dict(info, source='standalone'))
     return found
 
 

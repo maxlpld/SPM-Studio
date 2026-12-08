@@ -4,6 +4,7 @@
 // reported yet" with the reason and a Refresh button (never guessed).
 import { h, popover, button, toast } from './ui.js';
 import { api } from './api.js';
+import { METERS } from './mona.js';
 
 const COLORS = { anthropic: '#D97757', openai: '#10A37F', pi: '#8B6CEF', local: '#4C8DF6', api: '#E0A030',
   'api:openai': '#10A37F', 'api:anthropic': '#D97757', 'api:gemini': '#4285F4', 'api:openrouter': '#6467F2',
@@ -40,6 +41,27 @@ export function ringSvg(color, share) {
   return svg;
 }
 
+// 0.10, Mona: the usage as something the cat eats or plays with — the fish for Claude, the kibble bowl for ChatGPT,
+// the yarn for every other cloud account — full, three quarters, half, nearly empty (four fixed states).
+export function meterKind(group) {
+  const g = String(group || '');
+  if (g === 'anthropic' || g === 'api:anthropic') return 'fish';
+  if (g === 'openai' || g === 'api:openai') return 'bowl';
+  return 'yarn';
+}
+
+export function meterState(share) {
+  if (share === null || share === undefined) return 0;
+  return share < 0.25 ? 0 : share < 0.5 ? 1 : share < 0.75 ? 2 : 3;
+}
+
+export function usageMeter(group, share) {
+  const kind = meterKind(group);
+  const known = share !== null && share !== undefined;
+  return h('span', { class: 'mona-meter' + (known ? '' : ' unknown'), 'data-meter': kind, 'data-state': String(meterState(share)),
+    'aria-hidden': 'true', html: METERS[kind][meterState(share)] });
+}
+
 function ringKeys(data, backends) {
   if (Array.isArray(data.rings)) return data.rings;
   return [...new Set(backends.filter((b) => !['local', 'pi'].includes(b.group))
@@ -56,7 +78,7 @@ function mainWindow(lim) {
 function labelOf(g) { return LABELS[g] || (g.startsWith('api:') ? g.slice(4).replace(/^./, (c) => c.toUpperCase()) : g); }
 function longOf(g) { return LONG[g] || (g.startsWith('api:') ? labelOf(g) + ' API key' : g); }
 
-export function usageRings(data, backends) {
+export function usageRings(data, backends, style = 'rings') {
   return ringKeys(data, backends).map((g) => {
     const lim = (data.limits || {})[g];
     const main = mainWindow(lim);
@@ -64,7 +86,8 @@ export function usageRings(data, backends) {
     const label = labelOf(g);
     const text = main ? `${Math.round(main.used * 100)} %${main.resets_in ? ' · ' + main.resets_in : ''}` : 'not reported yet';
     const btn = h('button', { class: 'ring', type: 'button', 'data-ring': g, title: `${longOf(g)}: ${text}` },
-      ringSvg(color, main ? main.used : null), h('span', { class: 'ring-name' }, label), h('span', { class: 'ring-text' }, text));
+      style === 'mona' ? usageMeter(g, main ? main.used : null) : ringSvg(color, main ? main.used : null),
+      h('span', { class: 'ring-name' }, label), h('span', { class: 'ring-text' }, text));
     btn.addEventListener('click', () => details(btn, g, data));
     return btn;
   });
@@ -105,7 +128,7 @@ function details(anchor, group, data) {
         h('p', { class: 'muted' }, (data.reasons || {})[group] || 'The provider has not reported a limit for this account yet; nothing is estimated.')],
     lim && lim.source ? h('p', { class: 'muted' }, 'Source: ' + lim.source) : null,
     h('hr'),
-    h('h3', {}, 'Observed in Agent Hub'),
+    h('h3', {}, 'Observed in Mona'),
     h('div', { class: 'pop-row' }, `Last 5 h: ${total5.toLocaleString()} tokens · last 7 days: ${totalW.toLocaleString()} tokens`),
     h('div', { class: 'pop-row muted' }, "Includes Pi's use of this account."),
     h('div', { class: 'pop-row' }, 'Cost reported: ' + (cost.length ? '$' + cost.reduce((a, c) => a + c, 0).toFixed(2) + ' (7 days)'
