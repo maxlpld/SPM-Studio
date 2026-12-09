@@ -141,14 +141,14 @@ def activate(log=None, root: Path | None = None, use_standalone: bool | None = N
     if use_standalone is None:
         use_standalone = not os.environ.get('SPM_STUDIO_NO_STANDALONE_HUB')
     if not enabled(root):
-        _active = {'source': 'off', 'version': '', 'note': ''}
+        _active = {'source': 'off', 'version': '', 'note': '', 'why': f'turned off or not installed (choice {choice()})'}
         return info()
     state = mv.read_state(root)
     pool = [c for c in candidates(root, use_standalone)
             if not (c['source'] == 'user' and c['version'] in state['failed'])]
     if state['choice'] not in ('newest', 'bundled'):
         pool.sort(key=lambda c: c['version'] != state['choice'])          # a version chosen on Mona's page first
-    note = ''
+    note, last_error = '', ''
     for c in pool:
         try:
             if c['source'] == 'environment' and 'agent_hub' in sys.modules:
@@ -173,8 +173,10 @@ def activate(log=None, root: Path | None = None, use_standalone: bool | None = N
                 except OSError:
                     pass
             note = f"Mona {c['version']} could not be loaded ({type(exc).__name__})."
+            last_error = f'{type(exc).__name__}: {exc}'[:300]
     else:
-        _active = {'source': 'none', 'version': '', 'note': note or (
+        why = f"{len(pool)} candidate(s) failed: {last_error}" if pool else 'no compatible copy found'
+        _active = {'source': 'none', 'version': '', 'why': why, 'note': note or (
             'Mona is on, but no copy that fits this SPM Studio was found: Settings › Updates › Install Mona.'
             if choice() else '')}
     if log is not None and _active.get('note'):
@@ -186,7 +188,10 @@ def activate(log=None, root: Path | None = None, use_standalone: bool | None = N
 
 
 def available() -> bool:
-    """Mona was loaded at start: SPM Studio shows its button, menus, to-do and calendar."""
+    """Mona is loaded: SPM Studio shows its button, menus, to-do and calendar. The app's start activates Mona
+    first; a main window made without it (tests, extensions' tools) activates it here."""
+    if _active is None:
+        activate()
     return bool(_active) and _active.get('source') not in ('off', 'none') and 'agent_hub' in sys.modules
 
 
@@ -205,7 +210,7 @@ def info() -> dict:
         installed = []
     return {'enabled': data.get('source') not in ('off',) if data else enabled(), 'active': data.get('version', ''),
             'source': data.get('source', ''), 'note': data.get('note', ''), 'installed': installed,
-            'needs': NEEDS, 'bundled': '', 'host_version': host_version, 'choice': choice()}
+            'needs': NEEDS, 'bundled': '', 'host_version': host_version, 'choice': choice(), 'why': data.get('why', '')}
 
 
 # ------------------------------------------------------------------ installing

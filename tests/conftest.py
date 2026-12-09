@@ -64,3 +64,13 @@ def _isolated_agent_hub(tmp_path_factory, monkeypatch):
         common._bridge = None
     except Exception:
         pass
+
+
+def pytest_report_header(config):
+    """v0.0.33: which Mona the tests use (Mona is a module, installed in the test environment)."""
+    try:
+        from spm_studio.assistant import mona_module
+        found = [(c['version'], c['source']) for c in mona_module.candidates(use_standalone=False)]
+        return f'Mona for the tests: {found or "none (tests that need Mona fail)"}'
+    except Exception as exc:                              # never stops the run
+        return f'Mona for the tests: unknown ({exc})'

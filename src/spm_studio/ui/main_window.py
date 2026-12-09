@@ -1292,6 +1292,13 @@ class MainWindow(QMainWindow):
 
     def _offer_mona(self):
         """v0.0.33: something asked for Mona while it is not installed: say where to install it."""
+        from spm_studio.core import paths as _paths
+        if _paths.automated_run():               # tests and the smoke test: a line in the log, never a modal box
+            try:
+                self._log('Mona is not installed: Settings › Updates › Install Mona.')
+            except Exception:
+                pass
+            return None
         from PySide6.QtWidgets import QMessageBox
         box=QMessageBox(QMessageBox.Icon.Information,'Mona is not installed',
                         'Mona, the AI assistant with the calendar and the to-do list, is a module of SPM Studio. '
