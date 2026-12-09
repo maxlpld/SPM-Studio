@@ -192,7 +192,14 @@ def available() -> bool:
     first; a main window made without it (tests, extensions' tools) activates it here."""
     if _active is None:
         activate()
-    return bool(_active) and _active.get('source') not in ('off', 'none') and 'agent_hub' in sys.modules
+    if not _active or _active.get('source') in ('off', 'none'):
+        return False
+    if 'agent_hub' not in sys.modules and _active.get('path'):     # removed meanwhile: the chosen copy again
+        try:
+            mv.load_package(Path(_active['path']))
+        except Exception:
+            return False
+    return 'agent_hub' in sys.modules
 
 
 def info() -> dict:
