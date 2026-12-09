@@ -107,14 +107,23 @@ def environment_copy() -> dict:
     return dict(info, source='environment') if info else {}
 
 
-def candidates(root: Path | None = None, use_standalone: bool = True) -> list[dict]:
+def _standalone_allowed() -> bool:
+    return not os.environ.get('SPM_STUDIO_NO_STANDALONE_HUB')
+
+
+def candidates(root: Path | None = None, use_standalone: bool | None = None) -> list[dict]:
     """Every compatible copy, newest first (module copies first among equal versions)."""
+    if use_standalone is None:
+        use_standalone = _standalone_allowed()
     pool = mv.installed(root)
     env = environment_copy()
     if env:
         pool.append(env)
     if use_standalone:
-        pool += mv.standalone_candidates()
+        try:
+            pool += mv.standalone_candidates()
+        except (OSError, RuntimeError):                # e.g. no home folder: no standalone app to find
+            pass
     seen, out = set(), []
     for c in pool:
         if not c.get('contract') or not mv.compatible(tuple(c['contract']), NEEDS) or c['path'] in seen:
@@ -139,7 +148,7 @@ def activate(log=None, root: Path | None = None, use_standalone: bool | None = N
     if _active is not None:
         return info()
     if use_standalone is None:
-        use_standalone = not os.environ.get('SPM_STUDIO_NO_STANDALONE_HUB')
+        use_standalone = _standalone_allowed()
     if not enabled(root):
         _active = {'source': 'off', 'version': '', 'note': '', 'why': f'turned off or not installed (choice {choice()})'}
         return info()
