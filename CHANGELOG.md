@@ -7,6 +7,25 @@ so write it for users. Add new versions **at the top**.
 The internal builds that preceded the GitHub project (0.7.0 – 0.8.3) are documented in
 [`docs/DEVELOPMENT_HISTORY.md`](docs/DEVELOPMENT_HISTORY.md).
 
+## 0.0.33 — 2026-12-09
+
+### Mona is a module: install it or not, and it updates on its own
+
+- **Two downloads.** Each release has *SPM-Studio-0.0.33.zip* (SPM Studio alone) and
+  *SPM-Studio-0.0.33-with-Mona.zip* (with Mona, the AI assistant with the calendar, the to-do list and e-mail).
+  The one-command installer asks at the first install whether to add Mona.
+- **Install or uninstall Mona** at any time in Settings › Updates › *Mona, the AI assistant (module)*. Without Mona,
+  SPM Studio shows nothing of it: no Mona button, no menu entry, no to-do list or calendar. Uninstalling keeps
+  Mona's chats, notes, calendar and settings on the computer, so installing it again brings everything back.
+- **Mona updates on its own** (Mona › Settings › Updates), and SPM Studio's updates never change it: Mona lives in
+  its own folder, outside SPM Studio's install. A new Mona needs no new SPM Studio, and the other way round.
+  SPM Studio uses the newest Mona that fits it: the module, or the standalone Mona app on the same computer.
+- **Mona follows SPM Studio's theme**, and changes with it when you pick another theme in SPM Studio.
+- **Updating from 0.0.32 or earlier** (Mona came inside SPM Studio): if you used Mona, the installer (or the first
+  start) installs it as a module for you; your chats and settings are where they were.
+- Every Mona installation is checked before it is used: the SHA-256 of the download against the release's checksum
+  file and its pin, the package files against the pin, and Mona's host contract.
+
 ## 0.0.32 — 2026-12-08
 
 ### Mona: the AI assistant inside SPM Studio is now Mona (Agent Hub 0.10)

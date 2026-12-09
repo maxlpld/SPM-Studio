@@ -132,7 +132,8 @@ def run(win) -> int:
         upd.close(); upd.deleteLater()
         assert platform_util.hardware()['os']
         dialog.close(); dialog.deleteLater()
-        win.ai_dock.hide()
+        if win.ai_dock is not None:
+            win.ai_dock.hide()
 
     def options():
         from spm_studio.ui.plot_options import PlotOptions, script_formats
@@ -245,11 +246,12 @@ def run(win) -> int:
 
     def todo_and_print3d():
         # v0.0.12: to-do window (saved list) and the 3D print tool open and close cleanly.
-        todo_win = win.documents.open_todo()
-        app.processEvents()
-        assert todo_win.isVisible() and win.documents.kind_of(todo_win) == 'todo'
-        todo_win.close()
-        app.processEvents()
+        if win.mona_available:                # v0.0.33: the to-do list is Mona's
+            todo_win = win.documents.open_todo()
+            app.processEvents()
+            assert todo_win.isVisible() and win.documents.kind_of(todo_win) == 'todo'
+            todo_win.close()
+            app.processEvents()
         win.open_print3d()
         app.processEvents()
         dialog = win._print3d_dialog
@@ -258,15 +260,24 @@ def run(win) -> int:
         dialog.close()
         app.processEvents()
 
+    def without_mona():
+        # v0.0.33: SPM Studio without the Mona module shows nothing of it
+        assert win.ai_dock is None and win.organizer is None
+        assert not win.ai_toolbar_button.isVisibleTo(win) and not win.todo_button.isVisibleTo(win)
+        assert not win.calendar_button.isVisibleTo(win)
+
     def mona_default():
         # v0.0.32: a fresh install opens Mona's web interface (the same pages as the Mona app and the phone)
         from agent_hub import settings as hub_settings
         assert hub_settings.interface_choice({}) == (True, ''), hub_settings.interface_choice({})
 
-    for name, fn in (('Mona web interface by default', mona_default), ('themes', themes), ('menus', menus), ('settings window', settings),
+    mona = win.mona_available
+    print('SMOKE Mona module: ' + ('loaded' if mona else 'not installed'), flush=True)
+    for name, fn in ((('Mona web interface by default', mona_default) if mona else ('without Mona', without_mona)),
+                     ('themes', themes), ('menus', menus), ('settings window', settings),
                      ('to-do and 3D print', todo_and_print3d), ('tutorial and beta', tutorial_and_beta),
                      ('spectroscopy composer', spectroscopy_composer),
-                     ('assistant panel', assistant),
+                     *((('assistant panel', assistant),) if mona else ()),
                      ('results options', options), ('live tool detection', live_tools), ('export-panel figures', script_figures),
                      ('svg result preview', results_view), ('LaTeX and presentation editors', documents)):
         _check(name, fn, failures)

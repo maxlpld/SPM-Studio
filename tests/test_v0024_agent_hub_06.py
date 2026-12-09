@@ -62,14 +62,14 @@ def test_host_contract_1_3_reports_the_agent_hub_in_use():
     from spm_studio.assistant.host import SPMHost
     assert hub_versions.NEEDS == ah_host.CONTRACT[:2] or hub_versions.NEEDS <= ah_host.CONTRACT
     info = SPMHost(None).agent_hub_versions()
-    pin = json.loads((ROOT / 'src' / 'spm_studio' / 'assistant' / 'agent_hub.pin.json').read_text())
-    assert info['bundled'] == pin['version'] and info['source'] == 'bundled' and info['needs'] == (1, 3)
+    # v0.0.33: nothing comes with SPM Studio (Mona is a module): an empty "bundled" tells Mona's Updates page so
+    assert info['bundled'] == '' and info['needs'] == (1, 3)
     assert info['restart'] is None                                # no window: nothing to restart
 
 
 def _wheel(tmp: Path, version: str, broken: bool = False) -> tuple[Path, dict]:
     sys.path.insert(0, str(ROOT / 'src'))
-    from agent_hub import versions
+    from spm_studio.assistant import mona_versions as versions
     src = tmp / f'pkg-{version}' / 'agent_hub'
     src.mkdir(parents=True)
     (src / '__init__.py').write_text(f"__version__ = '{version}'\n" + ("raise ImportError('x')\n" if broken else ''))
@@ -87,8 +87,9 @@ START = textwrap.dedent('''
     sys.path.insert(0, sys.argv[1])
     from spm_studio.assistant import hub_versions
     hub_versions.activate()
-    import agent_hub
-    print(json.dumps(dict(hub_versions.info(), imported=agent_hub.__version__, file=agent_hub.__file__)))
+    loaded = sys.modules.get('agent_hub')          # what SPM Studio loaded (nothing when Mona is off)
+    imported, where = (loaded.__version__, loaded.__file__) if loaded is not None else ('', '')
+    print(json.dumps(dict(hub_versions.info(), available=hub_versions.available(), imported=imported, file=where)))
 ''')
 
 
@@ -96,39 +97,42 @@ def _start(tmp_path, data):
     script = tmp_path / 'start.py'
     script.write_text(START, encoding='utf8')
     env = {'AGENT_HUB_DATA': str(data), 'SPM_STUDIO_NO_STANDALONE_HUB': '1', 'PATH': '/usr/bin:/bin',
-           'HOME': str(tmp_path / 'home'), 'SYSTEMROOT': __import__('os').environ.get('SYSTEMROOT', '')}
+           'HOME': str(tmp_path / 'home'), 'XDG_CONFIG_HOME': str(tmp_path / 'config'),
+           'APPDATA': str(tmp_path / 'appdata'), 'SYSTEMROOT': __import__('os').environ.get('SYSTEMROOT', '')}
     done = subprocess.run([sys.executable, '-I', str(script), str(ROOT / 'src')], capture_output=True, text=True,
                           env=env, timeout=120, cwd=tmp_path)
     assert done.returncode == 0, done.stderr[-2000:]
     return json.loads(done.stdout.strip().splitlines()[-1])
 
 
-def test_spm_studio_starts_the_newest_compatible_agent_hub_and_falls_back(tmp_path):
+def test_spm_studio_starts_the_newest_compatible_mona_and_falls_back(tmp_path):
+    """v0.0.33: the newest compatible copy among the module copies and the one in this Python environment (the test
+    environment has the newest Mona release); a copy that fails is skipped with one line; Uninstall means none."""
     sys.path.insert(0, str(ROOT / 'src'))
-    from agent_hub import versions
-    pin = json.loads((ROOT / 'src' / 'spm_studio' / 'assistant' / 'agent_hub.pin.json').read_text())
+    from spm_studio.assistant import mona_versions as versions
+    import agent_hub
+    env_version = agent_hub.__version__
     data = tmp_path / 'data'
     root = data / 'versions'
     res = _start(tmp_path, data)
-    assert res['source'] == 'bundled' and res['imported'] == pin['version'] and res['note'] == ''
-    newer = '.'.join(map(str, versions.parse_version(pin['version'])[:2])) + '.99'
+    assert res['source'] == 'environment' and res['imported'] == env_version and res['note'] == ''
+    newer = '.'.join(map(str, versions.parse_version(env_version)[:2])) + '.99'
     wheel, sums = _wheel(tmp_path, newer)
     versions.install_wheel(wheel, sums['wheel_sha256'], sums, root=root, needs=(1, 3))
     res = _start(tmp_path, data)
     assert res['source'] == 'user' and res['imported'] == newer and str(root) in res['file']
-    assert res['active'] == newer and res['bundled'] == pin['version']
-    # it fails to load: the bundled copy, said in one line
+    assert res['active'] == newer and res['bundled'] == ''
+    # it fails to load: the next copy, said in one line, and the failed version is skipped from then on
     (root / newer / 'agent_hub' / '__init__.py').write_text(f"__version__ = '{newer}'\nraise ImportError('x')\n")
     res = _start(tmp_path, data)
-    assert res['imported'] == pin['version'] and res['source'] == 'bundled'
-    assert res['note'].startswith(f'Agent Hub {newer} could not be loaded')
-    # "Return to the bundled version" and an older user copy than the bundled one (removed at start)
-    versions.set_choice('bundled', root)
-    assert _start(tmp_path, data)['source'] == 'bundled'
-    old, sums = _wheel(tmp_path, '0.0.1')
-    versions.install_wheel(old, sums['wheel_sha256'], sums, root=root)
-    _start(tmp_path, data)
-    assert '0.0.1' not in [i['version'] for i in versions.installed(root)]
+    assert res['imported'] == env_version and res['source'] == 'environment'
+    assert res['note'].startswith(f'Mona {newer} could not be loaded')
+    assert newer in versions.read_state(root)['failed']
+    # Uninstall Mona: SPM Studio starts without it
+    (tmp_path / 'config' / 'spm-studio-ai').mkdir(parents=True, exist_ok=True)
+    (tmp_path / 'config' / 'spm-studio-ai' / 'mona.json').write_text('{"enabled": false}')
+    res = _start(tmp_path, data)
+    assert res['source'] == 'off' and res['available'] is False and res['imported'] == ''
 
 
 # ---------------------------------------------------------------- English only

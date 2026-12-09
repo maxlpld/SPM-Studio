@@ -24,7 +24,7 @@ if [[ "$(uname -s)" != Darwin ]]; then echo 'This installer is for macOS. On Lin
 if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then echo 'Run as your normal user, not with sudo.' >&2; exit 2; fi
 case "$MODE" in --install|--stage|--activate|--dry-run|--prune-old) ;;
   *) echo 'Use --dry-run, --stage, --activate, --install or --prune-old' >&2; exit 2;; esac
-[[ -f "$ROOT/pyproject.toml" && -f "$ROOT/src/spm_studio/assistant/controller.py" && -f "$ROOT/src/agent_hub/__init__.py" ]] || { echo 'Run from the extracted SPM_Studio folder.' >&2; exit 2; }
+[[ -f "$ROOT/pyproject.toml" && -f "$ROOT/src/spm_studio/assistant/controller.py" ]] || { echo 'Run from the extracted SPM_Studio folder.' >&2; exit 2; }
 
 python_ok() {   # prints a Python >=3.12 interpreter with venv and ensurepip
   "$1" - <<'PY' 2>/dev/null
@@ -79,7 +79,7 @@ smoke() {
   tmp="$(mktemp -d)"
   out="$tmp/smoke.txt"
   set +e
-  ( export QT_QPA_PLATFORM=offscreen XDG_DATA_HOME="$tmp/data" XDG_CONFIG_HOME="$tmp/config" XDG_CACHE_HOME="$tmp/cache"
+  ( export QT_QPA_PLATFORM=offscreen XDG_DATA_HOME="$tmp/data" XDG_CONFIG_HOME="$tmp/config" XDG_CACHE_HOME="$tmp/cache" SPM_STUDIO_NO_STANDALONE_HUB=1
     run_with_timeout 180 "$PY" -m spm_studio --smoke-test >"$out" 2>&1 )
   rc=$?
   set -e
@@ -217,10 +217,24 @@ prune_old() {
   for t in "${targets[@]}"; do rm -rf -- "$t"; echo "Removed $t"; done
 }
 
+# v0.0.33: Mona (the AI assistant, calendar, to-do, e-mail) is a module of its own. The "with Mona" download carries a
+# release in mona/ and installs it here; otherwise someone who used Mona keeps it (installed from GitHub).
+mona() {
+  if compgen -G "$ROOT/mona/agent_hub-*.whl" >/dev/null; then
+    "$PY" -m spm_studio.assistant.mona_module install --from "$ROOT/mona" \
+      || echo 'Mona could not be installed now: install it later in SPM Studio › Settings › Updates.'
+  elif [[ "${SPM_WITH_MONA:-}" == 1 ]]; then
+    "$PY" -m spm_studio.assistant.mona_module install \
+      || echo 'Mona could not be installed now: install it later in SPM Studio › Settings › Updates.'
+  else
+    "$PY" -m spm_studio.assistant.mona_module ensure || true
+  fi
+}
+
 case "$MODE" in
   --dry-run) dry_run;;
   --stage) stage;;
-  --activate) activate;;
-  --install) stage; activate;;
+  --activate) activate; mona;;
+  --install) stage; activate; mona;;
   --prune-old) prune_old;;
 esac

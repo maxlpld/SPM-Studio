@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""Download the newest Mona release that fits SPM Studio, verified (0.0.33).
+
+    python tools/fetch_mona.py OUT_DIR             # agent_hub-<v>-py3-none-any.whl, agent_hub.pin.json, SHA256SUMS.txt
+    python tools/fetch_mona.py OUT_DIR --pip       # and install the wheel into this Python (the test suite uses it)
+
+The release workflow puts these three files in the ``mona/`` folder of the "with Mona" download, whose installer
+installs them as SPM Studio's Mona module without the network. Mona's code is never copied into this repository.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'src'))
+
+from spm_studio.assistant import mona_module  # noqa: E402
+
+
+def fetch(out: Path) -> dict:
+    out.mkdir(parents=True, exist_ok=True)
+    rel = mona_module.latest_release()
+    wheel = out / rel['wheel']
+    wheel.write_bytes(mona_module._get(rel['wheel_url'], timeout=300))
+    sums = mona_module._get(rel['sums_url'], timeout=30).decode('utf8', 'replace')
+    expected = mona_module._expected_sha(sums, wheel.name)
+    got = hashlib.sha256(wheel.read_bytes()).hexdigest()
+    if not expected or got != expected or (rel['pin'].get('wheel_sha256') and rel['pin']['wheel_sha256'] != got):
+        wheel.unlink(missing_ok=True)
+        raise SystemExit(f'{wheel.name}: checksum mismatch, nothing kept')
+    (out / 'agent_hub.pin.json').write_text(json.dumps(rel['pin'], indent=1) + '\n', encoding='utf8')
+    (out / 'SHA256SUMS.txt').write_text(f'{got}  {wheel.name}\n', encoding='utf8')
+    return {'version': rel['version'], 'tag': rel['tag'], 'wheel': str(wheel)}
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument('out')
+    parser.add_argument('--pip', action='store_true', help='also install the wheel into this Python')
+    args = parser.parse_args(argv)
+    got = fetch(Path(args.out))
+    print(f"Mona {got['version']} ({got['tag']}): {got['wheel']}")
+    if args.pip:
+        subprocess.run([sys.executable, '-m', 'pip', 'install', '--quiet', got['wheel']], check=True)
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

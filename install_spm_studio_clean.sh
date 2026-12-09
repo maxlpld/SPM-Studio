@@ -17,7 +17,7 @@ if [[ "${EUID}" -eq 0 ]];then echo 'Run as your normal user, not sudo.' >&2;exit
 if [[ "${MODE}" != --install && "${MODE}" != --stage && "${MODE}" != --activate && "${MODE}" != --dry-run && "${MODE}" != --prune-old ]]; then
   echo 'Use --dry-run, --stage, --activate, --install or --prune-old' >&2;exit 2
 fi
-[[ -f "$ROOT/pyproject.toml" && -f "$ROOT/src/spm_studio/assistant/controller.py" && -f "$ROOT/src/agent_hub/__init__.py" ]] || { echo 'Run from the extracted release.' >&2;exit 2; }
+[[ -f "$ROOT/pyproject.toml" && -f "$ROOT/src/spm_studio/assistant/controller.py" ]] || { echo 'Run from the extracted release.' >&2;exit 2; }
 if [[ "$MODE" == --dry-run ]];then
   printf 'Version: %s\nSource: %s\nNew isolated package: %s\nLauncher: %s\nDesktop: %s\n' "$VERSION" "$ROOT" "$RELEASE" "$LAUNCHER" "$DESKTOP"
   for old in "$HOME_APP"/releases/*/;do
@@ -84,7 +84,7 @@ PY
   local smokehome
   smokehome="$(mktemp -d)"
   QT_QPA_PLATFORM=offscreen XDG_DATA_HOME="$smokehome/data" XDG_CONFIG_HOME="$smokehome/config" XDG_CACHE_HOME="$smokehome/cache" \
-     timeout 180 "$PY" -m spm_studio --smoke-test
+     SPM_STUDIO_NO_STANDALONE_HUB=1 timeout 180 "$PY" -m spm_studio --smoke-test
   rm -rf -- "$smokehome"
 }
 activate() {
@@ -117,8 +117,7 @@ EOF
   echo "SPM Studio $VERSION installed successfully."
   echo "Launch: $LAUNCHER"
   echo "Installed release: $RELEASE"
-  echo 'AI: click "Assistant" in the header. "Set up Pi" installs and configures everything for you;'
-  echo '    your existing Pi, Claude Code, Codex or a direct API key work too.'
+  echo 'Mona, the AI assistant: Settings › Updates › Install Mona (or download "SPM Studio with Mona").'
   echo 'Older releases are kept until you run: bash install_spm_studio_clean.sh --prune-old'
 }
 prune_old() {
@@ -139,9 +138,22 @@ prune_old() {
   [[ "$ACK" == 'REMOVE OLD RELEASES' ]] || { echo 'Cancelled';exit 2; }
   for t in "${targets[@]}";do rm -rf -- "$t";echo "Removed $t";done
 }
+# v0.0.33: Mona (the AI assistant, calendar, to-do, e-mail) is a module of its own. The "with Mona" download carries a
+# release in mona/ and installs it here; otherwise someone who used Mona keeps it (installed from GitHub).
+mona() {
+  if compgen -G "$ROOT/mona/agent_hub-*.whl" >/dev/null; then
+    "$PY" -m spm_studio.assistant.mona_module install --from "$ROOT/mona" \
+      || echo 'Mona could not be installed now: install it later in SPM Studio › Settings › Updates.'
+  elif [[ "${SPM_WITH_MONA:-}" == 1 ]]; then
+    "$PY" -m spm_studio.assistant.mona_module install \
+      || echo 'Mona could not be installed now: install it later in SPM Studio › Settings › Updates.'
+  else
+    "$PY" -m spm_studio.assistant.mona_module ensure || true
+  fi
+}
 case "$MODE" in
  --stage) stage;;
- --activate) activate;;
- --install) stage;activate;;
+ --activate) activate;mona;;
+ --install) stage;activate;mona;;
  --prune-old) prune_old;;
 esac

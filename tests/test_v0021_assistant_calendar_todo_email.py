@@ -1,4 +1,4 @@
-"""SPM Studio 0.0.21 — the AI assistant is Agent Hub (pinned engine in src/agent_hub), with calendar, to-do
+"""SPM Studio 0.0.21 — the AI assistant is Agent Hub (a module since 0.0.33, see mona_module), with calendar, to-do
 and e-mail. Calendar recurrence, .ics round trip, reminders, the to-do ↔ calendar link (no duplicates), the
 first to-do list copied once, the e-mail send rule (no bypass, also with full access and automatic modes),
 migration of the classic assistant, no AI options left in the main Settings, no start-up cost, no emoji, and a
@@ -21,21 +21,22 @@ SRC = ROOT / 'src'
 D = dt.datetime
 
 
-# ------------------------------------------------------------------ the engine copy
-def test_vendored_engine_matches_its_pin():
-    sys.path.insert(0, str(ROOT / 'tools'))
-    import vendor_agent_hub
-    pin = json.loads((SRC / 'spm_studio' / 'assistant' / 'agent_hub.pin.json').read_text(encoding='utf8'))
-    assert vendor_agent_hub.tree_sha256(SRC / 'agent_hub') == pin['tree_sha256']
-    import agent_hub
+# ------------------------------------------------------------------ the engine: a module since 0.0.33
+def _mona_package() -> Path:
+    import agent_hub                                   # the test environment installs the newest Mona release
+    return Path(agent_hub.__file__).resolve().parent
+
+
+def test_mona_is_a_module_not_a_copy():
+    """v0.0.33: Mona's code is not in SPM Studio's repository; the copy installed as a module fits the host contract."""
+    assert not (SRC / 'agent_hub').exists()
     from agent_hub import host
-    from spm_studio.assistant import CONTRACT_RANGE
-    assert agent_hub.__version__ == pin['version'] and list(host.CONTRACT) == pin['contract']
-    assert host.compatible(*CONTRACT_RANGE)
+    from spm_studio.assistant import CONTRACT_RANGE, mona_module
+    assert host.compatible(*CONTRACT_RANGE) and tuple(host.CONTRACT) >= mona_module.NEEDS
 
 
 def test_engine_never_imports_spm_studio():
-    for path in (SRC / 'agent_hub').rglob('*.py'):
+    for path in _mona_package().rglob('*.py'):
         tree = ast.parse(path.read_text(encoding='utf8'))
         for node in ast.walk(tree):
             if isinstance(node, (ast.Import, ast.ImportFrom)):
@@ -400,6 +401,7 @@ def test_an_older_extension_cannot_replace_the_built_in_assistant(tmp_path, monk
 
 
 def test_extension_copy_of_the_engine_never_shadows_the_built_in_one(tmp_path, monkeypatch):
+    real = _mona_package()
     shadow = tmp_path / 'ext' / 'agent_hub'
     shadow.mkdir(parents=True)
     (shadow / '__init__.py').write_text("__version__ = '0.0.0-shadow'\n", encoding='utf8')
@@ -410,4 +412,4 @@ def test_extension_copy_of_the_engine_never_shadows_the_built_in_one(tmp_path, m
     extensions.load_enabled(None, False)                # imports the built-in engine first
     monkeypatch.syspath_prepend(str(tmp_path / 'ext'))
     import agent_hub
-    assert agent_hub.__version__ != '0.0.0-shadow' and Path(agent_hub.__file__).parent == SRC / 'agent_hub'
+    assert agent_hub.__version__ != '0.0.0-shadow' and Path(agent_hub.__file__).resolve().parent == real

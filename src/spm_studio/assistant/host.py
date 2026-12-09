@@ -1,5 +1,5 @@
 """SPM Studio as an Agent Hub host (contract 1.x). Everything SPM-specific lives here; the engine in
-``src/agent_hub`` imports no SPM Studio module."""
+Mona (``agent_hub``, a separate module since 0.0.33) imports no SPM Studio module."""
 from __future__ import annotations
 
 import json

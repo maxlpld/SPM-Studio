@@ -85,6 +85,16 @@ jobs:
           }
           exit $bad
       # On Linux, run Qt against a virtual X11 display; offscreen can crash in native Qt.
+      # v0.0.33: first without Mona (SPM Studio alone shows nothing of it), then with the newest Mona release
+      - name: GUI smoke test without Mona (Linux/Xvfb)
+        if: runner.os == 'Linux'
+        env:
+          SPM_STUDIO_NO_STANDALONE_HUB: '1'
+        run: xvfb-run -a env QT_QPA_PLATFORM=xcb QT_OPENGL=software LIBGL_ALWAYS_SOFTWARE=1 python -X faulthandler -m spm_studio --smoke-test | tee smoke.txt && grep -q 'Mona module: not installed' smoke.txt
+      - name: Install Mona (the newest release that fits SPM Studio)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python tools/fetch_mona.py mona-release --pip
       - name: GUI smoke test (Linux/Xvfb)
         if: runner.os == 'Linux'
         run: xvfb-run -a env QT_QPA_PLATFORM=xcb QT_OPENGL=software LIBGL_ALWAYS_SOFTWARE=1 python -X faulthandler -m spm_studio --smoke-test

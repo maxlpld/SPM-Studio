@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version 0.0.32" src="https://img.shields.io/badge/version-0.0.32-57758B">
+  <img alt="Version 0.0.33" src="https://img.shields.io/badge/version-0.0.33-57758B">
   <img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-3776AB">
   <img alt="Linux, Windows, macOS" src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS-555555">
   <img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-2E7D32">
@@ -68,7 +68,9 @@ A specific version: `curl … | SPM_VERSION=0.0.1 bash` (Windows: `$env:SPM_VERS
 
 ### Download the source archive instead
 
-Prefer a ZIP? Download the newest source archive from [GitHub Releases](https://github.com/maxlpld/SPM-Studio/releases), extract it and run the installer for your system (`install_spm_studio_clean.sh`, `install_spm_studio_macos.command`, or `install_spm_studio_windows.bat`). Detailed instructions: [Ubuntu](INSTALL_README_Ubuntu.md) · [macOS](INSTALL_README_macOS.md) · [Windows](INSTALL_README_Windows.md).
+Prefer a ZIP? Each release on [GitHub Releases](https://github.com/maxlpld/SPM-Studio/releases) has two downloads:
+**SPM-Studio-<version>.zip** (SPM Studio alone) and **SPM-Studio-<version>-with-Mona.zip** (with Mona, the AI
+assistant with the calendar, the to-do list and e-mail, installed as a module). Extract one and run the installer for your system (`install_spm_studio_clean.sh`, `install_spm_studio_macos.command`, or `install_spm_studio_windows.bat`). Detailed instructions: [Ubuntu](INSTALL_README_Ubuntu.md) · [macOS](INSTALL_README_macOS.md) · [Windows](INSTALL_README_Windows.md).
 
 ### About the one-line commands
 
@@ -237,11 +239,25 @@ place you choose in Settings (and changeable for every project).
 
 Guide: [`docs/DOCUMENTS.md`](docs/DOCUMENTS.md).
 
-## AI assistant (optional)
+## AI assistant (optional): Mona, a module
+
+Since 0.0.33 the AI assistant, **Mona**, is a separate module that you install or not:
+
+* **Install / uninstall** in **Settings › Updates › Mona, the AI assistant (module)** — or take the *with Mona*
+  download, or answer *yes* when the one-command installer asks. Without Mona, SPM Studio shows nothing of it
+  (no Mona button, no to-do list or calendar). Uninstalling keeps Mona's chats, notes and calendar on the computer.
+* **Updates on its own.** Mona lives in its own folder (Mona's data folder › `versions`), outside SPM Studio's
+  install. Mona's own Updates page updates only Mona; SPM Studio's updates never change Mona. You can also run the
+  standalone Mona app: SPM Studio uses whichever copy is newest.
+* **Looks like SPM Studio.** Inside SPM Studio, Mona follows the theme you choose in SPM Studio (Mona ›
+  Settings › Personalisation can keep Mona's own theme instead).
+* Updating from 0.0.32 or earlier, where Mona came inside SPM Studio: the installer (or the first start) installs
+  Mona as a module for you, when you used it.
+
 
 The **Assistant** button (or Ctrl+Alt+A) opens the assistant as a **panel docked in the main window**; one click
-moves it into a window of its own on any screen, and back — without stopping anything. It is built on the Agent
-Hub engine (kept in `src/agent_hub`, pinned and hash-checked): chats and projects, several chats at the same time,
+moves it into a window of its own on any screen, and back — without stopping anything. It is Mona (installed as a
+module, see above): chats and projects, several chats at the same time,
 approval cards, brainstorming before execution, voice input, routing profiles, and a usage ring per connected
 account. Nothing of it starts, and nothing AI-related appears anywhere else, until you open it. Every AI option —
 providers and accounts, models and routing, permissions, voice, usage, e-mail accounts, calendar sync, literature
@@ -344,11 +360,13 @@ Project layout:
 
 ```text
 src/spm_studio/        the application (core = readers, processing, export, updates; ui = Qt; ai, assistant = AI)
-src/agent_hub/         the assistant engine, calendar, to-do and e-mail (pinned copy, tools/vendor_agent_hub.py)
+                       Mona (the assistant, calendar, to-do, e-mail) is not in this repository: it is a module
+                       (src/spm_studio/assistant/mona_module.py); for development: pip install -e ../Agent-Hub
 scripts/               the analysis tools shipped to users (copied to their scripts folder on first start)
 customization/         themes, colour maps, profiles, presets, shortcuts
 tests/                 pytest suite (headless; Qt tests run when PySide6 is installed)
-tools/release_tools.py version bump, repository setting, release notes and release archive
+tools/release_tools.py version bump, repository setting, release notes and the two release archives
+tools/fetch_mona.py    the newest Mona release that fits (the "with Mona" archive, the test suite)
 install_*/uninstall_*  per-OS installers and uninstallers; get-spm-studio.* = one-line bootstrap
 docs/                  specifications, module API, validation reports, releasing guide
 ```

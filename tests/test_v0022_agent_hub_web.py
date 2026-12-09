@@ -1,6 +1,6 @@
-"""v0.0.22: the bundled Agent Hub 0.4 — the web interface in SPM Studio's docked panel, the host-contract check,
-the update tool (fetch → verify by hash → pin → CI → commit), and the copy of older assistant data into the
-new engine (originals untouched)."""
+"""v0.0.22: Agent Hub (Mona) — the web interface in SPM Studio's docked panel, the host-contract check, and the copy of
+older assistant data into the new engine (originals untouched). v0.0.33: Mona is a module: installing it only from a
+verified release, and the "with Mona" download."""
 from __future__ import annotations
 
 import hashlib
@@ -32,26 +32,24 @@ def home(tmp_path, monkeypatch):
     return tmp_path
 
 
-def test_bundled_agent_hub_matches_its_release_pin():
-    pin = json.loads((ROOT / 'src' / 'spm_studio' / 'assistant' / 'agent_hub.pin.json').read_text())
-    import vendor_agent_hub
-    assert vendor_agent_hub.tree_sha256(ROOT / 'src' / 'agent_hub') == pin['tree_sha256']
-    assert tuple(int(x) for x in pin['version'].split('.')[:3]) >= (0, 4, 0) and pin['contract'][0] == 1 and pin.get('wheel_sha256')
+def test_mona_module_has_its_web_interface_and_fits():
+    """v0.0.33: no copy in SPM Studio; the Mona module (installed in the test environment) brings its web pages."""
+    assert not (ROOT / 'src' / 'agent_hub').exists()
+    import agent_hub
     from agent_hub import host
     from spm_studio.assistant import CONTRACT_RANGE
-    assert host.compatible(*CONTRACT_RANGE)
-    assert (ROOT / 'src' / 'agent_hub' / 'web' / 'src' / 'index.html').is_file()
-    assert not (ROOT / 'src' / 'agent_hub' / 'web' / 'dist').exists()
+    assert host.compatible(*CONTRACT_RANGE) and tuple(int(x) for x in agent_hub.__version__.split('.')[:3]) >= (0, 12, 0)
+    assert (Path(agent_hub.__file__).resolve().parent / 'web' / 'src' / 'index.html').is_file()
 
 
-def _fake_release(tmp: Path, tamper: str = '') -> Path:
-    import vendor_agent_hub
+def _fake_release(tmp: Path, tamper: str = '', contract=(1, 3)) -> Path:
+    from spm_studio.assistant import mona_versions
     pkg = tmp / 'build' / 'agent_hub'
     (pkg / 'web' / 'src').mkdir(parents=True)
     (pkg / '__init__.py').write_text("__version__ = '9.9.9'\n")
-    (pkg / 'host.py').write_text('CONTRACT = (1, 1)\n')
+    (pkg / 'host.py').write_text(f'CONTRACT = {tuple(contract)}\n')
     (pkg / 'web' / 'src' / 'index.html').write_text('<!doctype html>')
-    tree = vendor_agent_hub.tree_sha256(pkg)
+    tree = mona_versions.tree_sha256(pkg)
     rel = tmp / 'release'
     rel.mkdir()
     wheel = rel / 'agent_hub-9.9.9-py3-none-any.whl'
@@ -61,48 +59,53 @@ def _fake_release(tmp: Path, tamper: str = '') -> Path:
                 data = p.read_bytes() + (b'# changed\n' if tamper == 'tree' and p.name == 'host.py' else b'')
                 z.writestr('agent_hub/' + p.relative_to(pkg).as_posix(), data)
         z.writestr('agent_hub/web/dist/index.html', '<!doctype html>built')       # left out of the pinned tree
+        z.writestr('agent_hub-9.9.9.dist-info/METADATA', 'Metadata-Version: 2.1\nName: agent-hub\nVersion: 9.9.9\n'
+                   'Requires-Dist: PySide6>=6.6\n')
     digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
-    (rel / 'agent_hub.pin.json').write_text(json.dumps({'version': '9.9.9', 'contract': [1, 1], 'commit': 'c' * 40,
-                                                        'wheel': wheel.name, 'tree_sha256': tree,
+    (rel / 'agent_hub.pin.json').write_text(json.dumps({'version': '9.9.9', 'contract': list(contract),
+                                                        'commit': 'c' * 40, 'wheel': wheel.name, 'tree_sha256': tree,
                                                         'wheel_sha256': digest if tamper != 'pin' else '0' * 64}))
     (rel / 'SHA256SUMS.txt').write_text(f"{digest if tamper != 'sums' else 'f' * 64}  {wheel.name}\n")
     return rel
 
 
-@pytest.mark.parametrize('tamper', ['', 'tree', 'pin', 'sums'])
-def test_update_tool_verifies_wheel_and_tree(tmp_path, monkeypatch, tamper):
-    import update_agent_hub as upd
-    rel = _fake_release(tmp_path, tamper)
-    work = tmp_path / 'work'
-    work.mkdir()
-    for name in rel.iterdir():
-        shutil.copy(name, work / name.name)
-    pin = json.loads((work / 'agent_hub.pin.json').read_text())
-    got = {'pin': pin, 'wheel': work / pin['wheel'], 'sums': (work / 'SHA256SUMS.txt').read_text()}
+@pytest.mark.parametrize('tamper', ['', 'tree', 'pin', 'sums', 'contract'])
+def test_mona_module_installs_only_a_verified_release(home, tamper):
+    """Install Mona (from the "with Mona" folder here): the wheel against the checksum file and the pin, then the
+    package files against the pin, and the host contract; anything wrong installs nothing."""
+    from spm_studio.assistant import mona_module, mona_versions
+    rel = _fake_release(home, tamper if tamper != 'contract' else '', contract=(2, 0) if tamper == 'contract' else (1, 3))
+    root = home / 'versions'
     if tamper:
-        with pytest.raises(SystemExit, match='not installing'):
-            upd.verify(got, work)
+        with pytest.raises(mona_module.MonaError):
+            mona_module.install(rel, root=root)
+        assert mona_versions.installed(root) == [] and mona_module.choice() is None
         return
-    package = upd.verify(got, work)
-    assert (package / 'web' / 'src' / 'index.html').is_file() and not (package / 'web' / 'dist').exists()
-    target, pin_file = tmp_path / 'src' / 'agent_hub', tmp_path / 'pin.json'
-    monkeypatch.setattr(upd.vendor, 'TARGET', target)
-    monkeypatch.setattr(upd.vendor, 'PIN', pin_file)
-    written = upd.install(package, got, 'v9.9.9', 'owner/repo')
-    assert written['release'] == 'owner/repo@v9.9.9' and upd.vendor.check()
+    got = mona_module.install(rel, root=root)
+    assert got['version'] == '9.9.9' and (root / '9.9.9' / 'agent_hub' / 'web' / 'src' / 'index.html').is_file()
+    assert mona_module.choice() is True
+    assert [c['version'] for c in mona_module.candidates(root, use_standalone=False)][0] == '9.9.9'
+    out = mona_module.uninstall(root)
+    assert out['removed'] == ['9.9.9'] and mona_module.choice() is False and not mona_module.enabled(root)
 
 
-def test_update_tool_commits_only_when_ci_is_green(tmp_path, monkeypatch):
-    import update_agent_hub as upd
-    calls = []
-    monkeypatch.setattr(upd, 'fetch', lambda *a: {'pin': {}, 'wheel': None, 'sums': ''})
-    monkeypatch.setattr(upd, 'verify', lambda got, into: into)
-    monkeypatch.setattr(upd, 'install', lambda *a: {'version': '9', 'commit': 'c' * 40, 'tree_sha256': 't' * 64,
-                                                     'wheel_sha256': 'w' * 64})
-    monkeypatch.setattr(upd.vendor, 'check', lambda: True)
-    monkeypatch.setattr(upd, 'run_ci', lambda allow_dirty: False)
-    monkeypatch.setattr(upd.subprocess, 'run', lambda *a, **k: calls.append(a) or subprocess.CompletedProcess(a, 0))
-    assert upd.main(['v9']) == 1 and calls == []                    # red: nothing committed
+def test_with_mona_download_carries_the_release(home, monkeypatch):
+    """The release builds two zips; the "with Mona" one has the Mona release in mona/, neither has Mona's code."""
+    import release_tools
+    rel = _fake_release(home)
+    out = home / 'dist'
+    zipped = release_tools.archive_with_mona(out, rel)
+    plain = out / zipped.name.replace('-with-Mona', '')
+    with zipfile.ZipFile(zipped) as z:
+        names = z.namelist()
+    with zipfile.ZipFile(plain) as z:
+        plain_names = z.namelist()
+    top = names[0].split('/')[0]
+    assert {f'{top}/mona/agent_hub-9.9.9-py3-none-any.whl', f'{top}/mona/agent_hub.pin.json',
+            f'{top}/mona/SHA256SUMS.txt'} <= set(names)
+    assert not any('/mona/' in n for n in plain_names)
+    assert not any('/src/agent_hub/' in n for n in names + plain_names)
+    assert set(plain_names) <= set(names)
 
 
 def test_incompatible_agent_hub_shows_a_message_and_spm_keeps_working(home, monkeypatch):
@@ -225,16 +228,17 @@ def test_web_interface_in_the_docked_panel(home, tmp_path):
 
 def test_tree_hash_is_the_same_in_a_windows_checkout(tmp_path):
     """git on Windows may check text files out with CRLF line ends: the pin must still match (web files too)."""
-    import vendor_agent_hub
-    src = ROOT / 'src' / 'agent_hub'
+    import agent_hub
+    from spm_studio.assistant import mona_versions
+    src = Path(agent_hub.__file__).resolve().parent
     copy = tmp_path / 'agent_hub'
     shutil.copytree(src, copy, ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
     changed = 0
     for p in copy.rglob('*'):
-        if p.is_file() and p.suffix in vendor_agent_hub.TEXT:
+        if p.is_file() and p.suffix in mona_versions.TEXT_SUFFIXES:
             data = p.read_bytes()
             if b'\n' in data and b'\r\n' not in data:
                 p.write_bytes(data.replace(b'\n', b'\r\n'))
                 changed += 1
     assert changed and any((copy / 'web' / 'src' / 'js').glob('*.js'))
-    assert vendor_agent_hub.tree_sha256(copy) == vendor_agent_hub.tree_sha256(src)
+    assert mona_versions.tree_sha256(copy) == mona_versions.tree_sha256(src)
