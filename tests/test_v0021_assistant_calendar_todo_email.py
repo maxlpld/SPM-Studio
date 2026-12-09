@@ -279,8 +279,8 @@ def test_main_window_starts_without_any_ai_import(tmp_path):
     env = {**os.environ, 'QT_QPA_PLATFORM': 'offscreen', 'PYTHONPATH': str(SRC), 'HOME': str(tmp_path),
            'XDG_DATA_HOME': str(tmp_path / 'd'), 'XDG_CONFIG_HOME': str(tmp_path / 'c'),
            'XDG_CACHE_HOME': str(tmp_path / 'k'), 'AGENT_HUB_DATA': str(tmp_path / 'hub')}
-    (tmp_path / 'hub').mkdir(exist_ok=True)            # offscreen: Mona's native panel (no Qt WebEngine), see conftest
-    (tmp_path / 'hub' / 'settings.json').write_text('{"interface": "native"}', encoding='utf8')
+    (tmp_path / 'hub' / 'hub').mkdir(parents=True, exist_ok=True)   # offscreen: Mona's native panel, see conftest
+    (tmp_path / 'hub' / 'hub' / 'settings.json').write_text('{"interface": "native"}', encoding='utf8')
     out = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, env=env, timeout=240).stdout
     assert 'BAD []' in out, out
     assert 'OPEN True' in out, out

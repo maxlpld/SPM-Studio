@@ -58,7 +58,8 @@ def _isolated_agent_hub(tmp_path_factory, monkeypatch):
     # cannot run on a headless test display (it crashes the test process). In-process Qt tests therefore use Mona's
     # native windows, as the smoke test does; the web panel is tested in its own process
     # (test_v0022::test_web_interface_in_the_docked_panel), which writes its own settings.
-    (folder / 'settings.json').write_text('{"interface": "native"}', encoding='utf8')
+    (folder / 'hub').mkdir()                                   # Mona's settings folder (agent_hub.paths.hub_dir)
+    (folder / 'hub' / 'settings.json').write_text('{"interface": "native"}', encoding='utf8')
     yield
     try:
         from agent_hub import host, organizer
