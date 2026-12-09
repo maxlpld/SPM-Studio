@@ -90,7 +90,9 @@ jobs:
         if: runner.os == 'Linux'
         env:
           SPM_STUDIO_NO_STANDALONE_HUB: '1'
-        run: xvfb-run -a env QT_QPA_PLATFORM=xcb QT_OPENGL=software LIBGL_ALWAYS_SOFTWARE=1 python -X faulthandler -m spm_studio --smoke-test | tee smoke.txt && grep -q 'Mona module: not installed' smoke.txt
+        run: |
+          xvfb-run -a env QT_QPA_PLATFORM=xcb QT_OPENGL=software LIBGL_ALWAYS_SOFTWARE=1 python -X faulthandler -m spm_studio --smoke-test | tee smoke.txt
+          grep -q 'Mona module: not installed' smoke.txt
       - name: Install Mona (the newest release that fits SPM Studio)
         env:
           GITHUB_TOKEN: ${{ github.token }}

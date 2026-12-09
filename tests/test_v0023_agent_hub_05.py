@@ -74,7 +74,7 @@ def test_mona_compatibility_workflow_uses_only_the_builtin_token():
         assert os_name in text
     assert 'gh issue create' in text
     suite = (ROOT / '.github' / 'workflows' / 'test-suite.yml').read_text(encoding='utf8')
-    assert 'tools/fetch_mona.py mona-release --pip' in suite and "grep -q 'Mona module: not installed'" in suite
+    assert 'tools/fetch_mona.py mona-release --pip' in suite and "grep -q 'Mona module: not installed' smoke.txt" in suite
     assert not (ROOT / 'tools' / 'update_agent_hub.py').exists() and not (ROOT / 'tools' / 'vendor_agent_hub.py').exists()
 
 
