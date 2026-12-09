@@ -257,7 +257,9 @@ def test_no_ai_options_left_in_the_main_settings(tmp_path, monkeypatch):
               r'\bJudge\b', r'\bprovider', r'\bmodel\b', r'\bvoice\b', r'\bfull access\b', r'\be-?mail account']
     found = [p for p in banned if re.search(p, joined, re.I)]
     assert not found, found
-    lines = [t for t in texts if re.search(r'\bassistant\b', t, re.I) and 'AI assistant: open its settings' not in t]
+    # v0.0.33: Settings › Updates installs or removes the Mona module ("Mona, the AI assistant"): not an AI option
+    lines = [t for t in texts if re.search(r'\bassistant\b', t, re.I) and 'AI assistant: open its settings' not in t
+             and not t.startswith('Mona')]
     assert not [l for l in lines if 'to-do' not in l.lower() and 'assistant can read' not in l], lines
     button = dialog.findChild(QPushButton, 'OpenAssistantSettingsV0021')
     assert button is not None and button.text() == 'Open its settings'
@@ -277,6 +279,8 @@ def test_main_window_starts_without_any_ai_import(tmp_path):
     env = {**os.environ, 'QT_QPA_PLATFORM': 'offscreen', 'PYTHONPATH': str(SRC), 'HOME': str(tmp_path),
            'XDG_DATA_HOME': str(tmp_path / 'd'), 'XDG_CONFIG_HOME': str(tmp_path / 'c'),
            'XDG_CACHE_HOME': str(tmp_path / 'k'), 'AGENT_HUB_DATA': str(tmp_path / 'hub')}
+    (tmp_path / 'hub').mkdir(exist_ok=True)            # offscreen: Mona's native panel (no Qt WebEngine), see conftest
+    (tmp_path / 'hub' / 'settings.json').write_text('{"interface": "native"}', encoding='utf8')
     out = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, env=env, timeout=240).stdout
     assert 'BAD []' in out, out
     assert 'OPEN True' in out, out

@@ -54,6 +54,11 @@ def _isolated_agent_hub(tmp_path_factory, monkeypatch):
     read or write a real user's data, and the shared organizer / host never leak from one test to the next."""
     folder = tmp_path_factory.mktemp('agent-hub')
     monkeypatch.setenv('AGENT_HUB_DATA', str(folder))
+    # v0.0.33: since Mona 0.11 the to-do list, the calendar and the panel open Mona's web pages (Qt WebEngine), which
+    # cannot run on a headless test display (it crashes the test process). In-process Qt tests therefore use Mona's
+    # native windows, as the smoke test does; the web panel is tested in its own process
+    # (test_v0022::test_web_interface_in_the_docked_panel), which writes its own settings.
+    (folder / 'settings.json').write_text('{"interface": "native"}', encoding='utf8')
     yield
     try:
         from agent_hub import host, organizer
