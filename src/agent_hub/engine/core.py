@@ -23,7 +23,7 @@ from .. import settings as hubsettings
 from ..agents.security import atomic_json
 from ..host import current as current_host
 from ..textsafe import merge_final, plain
-from .. import mentions, usage_refresh
+from .. import commands, mentions, usage_refresh
 from ..limits import Limits, from_claude, from_codex, from_headers
 from ..store import Store
 from ..usage import Ledger
@@ -178,7 +178,33 @@ class Run(Owner):
             return False
         extra = {'kind': kind} if kind else {}
         extra.update(meta or {})
-        mention = mentions.parse((meta or {}).get('display', text), self.engine.backends) if not kind else None
+        shown = (meta or {}).get('display', text)
+        command = commands.parse(shown) if not kind else None        # 0.12: "/research …", "/claude …"
+        force_size = ''
+        if command and command['action'] in ('search', 'note', 'todo', 'page', 'unknown'):
+            message = self.engine.store.add_message(self.chat_id, 'user', text, command=command['command'], **extra)
+            self.publish('chat.message', message=message)
+            self.engine.chats_changed()
+            self.engine.run_command(self, command)
+            return True
+        if command and command['action'] == 'send':
+            text_for_model = command['rest'] or text
+            mention = mentions.parse('@' + command['target'] + ' ' + (command['rest'] or '.'), self.engine.backends)
+            extra.update(prompt=text_for_model, command=command['command'])
+        else:
+            mention = mentions.parse(shown, self.engine.backends) if not kind else None
+        if command and command['action'] == 'auto':
+            requested = 'auto'
+            force_size = {'fast': 'small', 'smart': 'large'}.get(command['tier'], '')
+            extra.update(prompt=command['rest'] or text, command=command['command'])
+        elif command and command['action'] == 'research':
+            force_size = 'large'
+            extra.update(prompt=commands.research_hint(self.engine.conf) + (command['rest'] or text),
+                         command=command['command'], research=True)
+        elif not command and not kind and self.engine.conf.get('research_auto', True) and \
+                (self.engine.conf.get('zotero_enabled') or self.engine.conf.get('consensus_enabled')) and \
+                commands.wants_research(shown):
+            extra.update(prompt=commands.research_hint(self.engine.conf) + text, research=True)
         if mention:                                 # "@claude …": this message goes to the named backend
             requested = mention['key']
             extra['to'] = mention['key']
@@ -189,7 +215,7 @@ class Run(Owner):
         self.engine.chats_changed()
         if self.brainstorming and not self._budget_ok(requested):
             return True
-        self.engine.schedule(self, requested, explicit=bool(mention))
+        self.engine.schedule(self, requested, explicit=bool(mention), force_size=force_size)
         return True
 
     def regenerate(self):
@@ -291,11 +317,15 @@ class Run(Owner):
             roots = list(roots) + [library_folder]
         skills_text = self.engine.skills_text(chat, info)
         library_text = '' if brainstorming else self.engine.library_text(project, bool(info['tools']))
+        route_info = dict(info, route_note=note, route_tier=tier,         # 0.12: the agent can say how it was chosen
+                          route_args=' '.join(engine_backends.tier_args(info['kind'], tier, conf)))
         try:
             context_file = ctx.build(chat, project, self.engine.store.projects(), conf, self.engine.root, workspace,
                                      roots, info['tools'] and not brainstorming, github_text=self.engine.github_text(),
-                                     setup_text=self.engine.setup_text(info))
+                                     setup_text=self.engine.setup_text(route_info))
             extra = brainstorm.INSTRUCTIONS if brainstorming else self.engine.organizer_instructions()
+            if not brainstorming and info['tools']:
+                extra += self.engine.research_setup().get('text', '')     # 0.12: Zotero and Consensus
             if library_text:
                 extra += '\n' + library_text
             if skills_text and not brainstorming:
@@ -307,7 +337,8 @@ class Run(Owner):
         messages = chat['messages']
         seen = int((chat.get('seen_by') or {}).get(key, 0))
         missed = messages[seen:-1] if messages and messages[-1]['role'] == 'user' else messages[seen:]
-        text = messages[-1]['content'] if messages and messages[-1]['role'] == 'user' else ''
+        text = (messages[-1].get('prompt') or messages[-1]['content']) if messages and messages[-1]['role'] == 'user' \
+            else ''                                 # 0.12: a command's message reaches the model without the command
         if not text:
             return
         signature = (bool(conf.get('full_access')), tuple(str(r) for r in roots), str(workspace), bool(brainstorming))
@@ -319,6 +350,13 @@ class Run(Owner):
         self.backend_info = info
         if hasattr(self.backend, 'tier_args'):
             self.backend.tier_args = engine_backends.tier_args(info['kind'], tier, conf)
+        if info['kind'] in ('claude-code', 'codex'):        # 0.12: research tools follow the settings each turn
+            research = self.engine.research_setup()
+            self.backend.research_args = research.get('codex_args', []) if info['kind'] == 'codex' else []
+            self.backend.research_allowed = research.get('allowed', []) if info['kind'] == 'claude-code' else []
+            if info['kind'] == 'claude-code' and getattr(self.backend, 'mcp_config', ''):
+                self.engine.mcp_config(self.chat_id)
+        chosen_tier = list(getattr(self.backend, 'tier_args', []) or [])
         self.partial = ''
         self.error_text = ''
         self.started_at = time.monotonic()
@@ -326,6 +364,9 @@ class Run(Owner):
                      'kind': messages[-1].get('kind', '')}
         if note:
             self.turn['route'].append(note)
+        if chosen_tier:                             # 0.11: which strength Auto chose, shown under the reply
+            what = chosen_tier[-1].replace('model_reasoning_effort=', '').strip('"')
+            self.turn['route'].append(('quick' if tier == 'fast' else 'strongest') + ' · ' + what)
         self.tool_calls = 0
         self._talking = False
         self.set_state('running')
@@ -338,7 +379,7 @@ class Run(Owner):
         self.engine.store.save_chat(chat)
         if info['kind'] in ('ollama', 'api', 'fake'):
             preamble = ctx.hub_text(project, self.engine.store.projects(), conf, roots, False,
-                                   setup_text=self.engine.setup_text(info))
+                                   setup_text=self.engine.setup_text(route_info))
             if brainstorming:
                 preamble += '\n\n' + brainstorm.INSTRUCTIONS
             else:
@@ -355,8 +396,8 @@ class Run(Owner):
                     preamble += '\n\n' + skills_text
             history = [{'role': 'user', 'content': '[Instructions for this conversation]\n' + preamble},
                        {'role': 'assistant', 'content': 'Understood.'}]
-            history += [{'role': m['role'], 'content': m['content']} for m in messages
-                        if m['role'] in ('user', 'assistant')][-22:]
+            history += [{'role': m['role'], 'content': (m.get('prompt') or m['content']) if m['role'] == 'user'
+                         else m['content']} for m in messages if m['role'] in ('user', 'assistant')][-22:]
             self.backend.prompt_messages(history)
             return
         message = (ctx.recap(missed) if missed else '') + text
@@ -387,7 +428,9 @@ class Run(Owner):
                     pass
             backend = engine_backends.PiBackend(self.loop, info.get('executable', ''), workspace, sessions / 'pi',
                                                 session_id='hub' + self.chat_id[1:25] + ('b' if brainstorming else ''),
-                                                system_append=context_file, env=info.get('env') or {}, gate=GATE)
+                                                system_append=context_file, gate=GATE,
+                                                env=dict(info.get('env') or {},
+                                                         **self.engine.research_setup().get('env', {})))
             backend.approval.connect(self._pi_approval)
             backend.route.connect(self._route_event)
             backend._hub_ready = False
@@ -952,6 +995,75 @@ class Engine:
         except Exception:
             return []
 
+    def run_command(self, run: 'Run', command: dict):
+        """0.12: commands Mona answers itself, without a model: /zotero, /consensus, /note, /todo."""
+        def reply(text: str, role: str = 'note'):
+            message = self.store.add_message(run.chat_id, role, text, command=command['command'])
+            run.publish('chat.message', message=message)
+            self.chats_changed(run.chat_id)
+
+        action, rest = command['action'], command['rest']
+        if action == 'unknown':
+            reply(f"/{command['command']} is not a command. Type / to see them, or open Settings › Commands.")
+            return
+        if action == 'page':
+            reply(f"/{command['command']} works in the message box of the chat page.")
+            return
+        if not rest:
+            reply(f"/{command['command']} needs some text after it.")
+            return
+        if action in ('note', 'todo'):
+            try:
+                if action == 'note':
+                    note = self.organizer.notes.create({'body': rest, 'chat': run.chat_id})
+                    reply(f"Saved as a note: “{note.get('title', '')}”.")
+                else:
+                    task = self.organizer.todo.create({'title': rest}, created_by='user')
+                    reply(f"Added to your to-do list: “{task.get('title', rest)}”.")
+                self.events.publish('organizer.changed', kind='notes' if action == 'note' else 'todo')
+            except Exception as exc:
+                reply(f'Could not save it: {exc}')
+            return
+        conf = dict(self.conf)
+
+        def search():                                # network: never on the engine loop
+            from ..research import library, tools
+            try:
+                if command['source'] == 'zotero':
+                    text = commands.format_zotero(library.zotero_search(rest, 10, conf=conf))
+                else:
+                    text = '**Consensus**\n\n' + tools.consensus_search(rest, conf)
+                role = 'assistant'
+            except library.LiteratureError as exc:
+                text, role = str(exc), 'note'
+            except Exception as exc:
+                text, role = f'The search failed: {exc}', 'note'
+            self.loop.call_soon(lambda: reply(text, role))
+        threading.Thread(target=search, daemon=True, name='mona-research-search').start()
+
+    def research_setup(self) -> dict:
+        """0.12: the research tools for this turn ({} when neither Zotero nor Consensus is on): the MCP entry for
+        Claude Code, the -c options for Codex and the tool name Claude Code may use without asking."""
+        conf = self.conf
+        if not (conf.get('zotero_enabled') or conf.get('consensus_enabled')):
+            return {}
+        from ..research import tools as research
+        from ..agents.security import CredentialStore
+        vault = getattr(CredentialStore.vault, 'folder', None)
+        return {'name': research.ZOTERO_SERVER, 'mcp': research.mcp_entry(self.root, vault),
+                'codex_args': research.codex_args(self.root, vault), 'allowed': ['mcp__' + research.ZOTERO_SERVER],
+                'env': research.helper_env(self.root, vault), 'text': research.agent_context(conf)}
+
+    def restart_pi_backends(self):
+        """0.12: Pi reads its router setup when it starts: idle Pi processes stop, the next message starts Pi again."""
+        for run in self.runs.values():
+            if (run.backend_info or {}).get('kind') == 'pi' and not run.busy:
+                try:
+                    run._drop_backend()
+                except Exception:
+                    pass
+        return True
+
     def refresh_github(self):
         from .. import github
         self.github = github.status()
@@ -979,10 +1091,14 @@ class Engine:
         folder = self.root / 'context'
         folder.mkdir(parents=True, exist_ok=True)
         path = folder / f'mcp-{chat_id}.json'
-        path.write_text(json.dumps({'mcpServers': {'spmhub': {
+        servers = {'spmhub': {
             'type': 'stdio', 'command': sys.executable,
             'args': [str(MCP), '--port', str(self.approval_server.port), '--token', self.approval_server.token,
-                     '--chat', chat_id]}}}), encoding='utf8')
+                     '--chat', chat_id]}}
+        research = self.research_setup()
+        if research:                                 # 0.12: Zotero and Consensus for Claude Code
+            servers[research['name']] = research['mcp']
+        path.write_text(json.dumps({'mcpServers': servers}), encoding='utf8')
         try:
             path.chmod(0o600)
         except OSError:
@@ -1025,14 +1141,17 @@ class Engine:
                 names.setdefault(run.group, (self.store.get_chat(run.chat_id) or {}).get('title', ''))
         return names
 
-    def schedule(self, run: Run, requested: str, explicit: bool = False):
+    def schedule(self, run: Run, requested: str, explicit: bool = False, force_size: str = ''):
         chat = self.store.get_chat(run.chat_id) or {}
-        text = (chat.get('messages') or [{}])[-1].get('content', '')
+        last = (chat.get('messages') or [{}])[-1]
+        text = last.get('prompt') or last.get('content', '')
         if chat.get('mode') == 'brainstorm' and requested == 'auto':
             requested = brainstorm.choose_backend(self.backends, self.conf, self.running_counts()) or 'auto'
             size, need_tools = 'small', False
         else:
             size, _why = scheduler.task_size(text, self.ai_conf)
+            if force_size in ('small', 'large'):        # 0.12: /quick, /deep, /research
+                size = force_size
             need_tools = requested == 'auto' and size == 'large'
         decision = scheduler.plan(requested, self.backends, self.running_counts(), self.conf, size=size,
                                   need_tools=need_tools, busy_names=self.busy_names(), explicit=explicit)

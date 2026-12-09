@@ -47,8 +47,10 @@ behind a claim, or what is new in a field.
 
 1. Turn the question into two to four precise search queries (the physical system or object, the method, the
    quantity measured). Add one broader query for background and one for recent reviews.
-2. Search where research lives: arXiv, OpenAlex, Crossref, Semantic Scholar, the journals' own pages. A preprint
-   and its journal version are one work: give both links.
+2. Search where research lives. First the user's own sources when the research tools are there (the
+   `mona-research` tools or command, see "Research sources the user connected"): their Zotero library, then
+   Consensus. Then arXiv, OpenAlex, Crossref, Semantic Scholar, the journals' own pages. A preprint and its journal
+   version are one work: give both links. Say which papers were already in the user's library.
 3. Prefer, in this order: the open-access version, the published version, the abstract. Never pretend to have read
    a full text that was not available; say "abstract only" when that is all.
 4. Judge each source before listing it: peer review or preprint, date, whether it is retracted, whether it

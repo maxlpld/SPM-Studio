@@ -29,6 +29,11 @@ def main(argv=None) -> int:
     from PySide6.QtWidgets import QApplication, QMessageBox
     app = QApplication.instance() or QApplication([sys.argv[0], *qt_args])
     app.setApplicationName('Mona')
+    app.setApplicationDisplayName('Mona')
+    try:
+        refresh_desktop_entry()                  # 0.11: the taskbar shows Mona, not the old name
+    except Exception:
+        pass
     app.setOrganizationName('SPM Studio')
     app.setDesktopFileName('agent-hub')
     from .host import current
@@ -215,6 +220,31 @@ def install_desktop(argv=None) -> int:
         if shutil.which(tool):
             subprocess.run([tool, *args], capture_output=True, timeout=30, check=False)
     return 0
+
+
+def refresh_desktop_entry() -> bool:
+    """0.11: an applications-menu entry or desktop shortcut from before Mona (it still says Agent Hub, and the
+    taskbar shows that name) is rewritten with the current name and icons. Linux only; quiet; True when done."""
+    if not sys.platform.startswith('linux'):
+        return False
+    from pathlib import Path
+    entry = Path.home() / '.local' / 'share' / 'applications' / 'agent-hub.desktop'
+    here = Path(__file__).resolve().parent / 'resources' / 'agent-hub.desktop'
+    try:
+        old = entry.read_text(encoding='utf8')
+        want = here.read_text(encoding='utf8')
+    except OSError:
+        return False
+    name = next((l for l in want.splitlines() if l.startswith('Name=')), '')
+    if name and name in old.splitlines():
+        return False
+    desk = desktop_dir()
+    keep_shortcut = desk is not None and (desk / 'agent-hub.desktop').is_file()
+    import contextlib
+    import io
+    with contextlib.redirect_stdout(io.StringIO()):
+        install_desktop([] if keep_shortcut else ['--no-desktop-shortcut'])
+    return True
 
 
 if __name__ == '__main__':

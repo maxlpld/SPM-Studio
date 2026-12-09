@@ -2,7 +2,7 @@
 Type=Application
 Name=Mona
 GenericName=AI assistant
-Comment=Your AI agents, chats, calendar, to-do and e-mail
+Comment=Mona, your AI assistant: chats, notes, calendar, to-do and e-mail
 Exec=agent-hub %U
 Icon=agent-hub
 Terminal=false

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import html
 import io
 import datetime as dt
 import json
@@ -95,9 +96,26 @@ class Api(NewspaperRoutes):
         r('GET', '/api/v1/accounts', self.accounts)
         r('POST', '/api/v1/accounts/refresh', self.refresh_accounts)
         r('GET', '/api/v1/updates/check', self.updates_check)
-        r('POST', '/api/v1/updates/install', self.updates_install)    # 0.9.1: any paired device; runs on the engine
+        r('POST', '/api/v1/updates/install', self.updates_install)
+        r('GET', '/api/v1/updates/progress', self.updates_progress)    # 0.9.1: any paired device; runs on the engine
         r('POST', '/api/v1/engine/handoff', self.engine_handoff, local=True)
         r('PUT', '/api/v1/settings', self.put_settings)
+        r('GET', '/api/v1/pi/router', self.pi_router)                  # 0.12: Pi's router: check and proposal
+        # ---- 0.12: research sources (Zotero, Consensus) and chat commands
+        r('GET', '/api/v1/research', self.research_status)
+        r('POST', '/api/v1/research/zotero/detect', self.research_zotero_detect)
+        r('POST', '/api/v1/research/zotero/key', self.research_zotero_key)
+        r('DELETE', '/api/v1/research/zotero/key', self.research_zotero_key_remove)
+        r('POST', '/api/v1/research/zotero/test', self.research_zotero_test)
+        r('POST', '/api/v1/research/consensus/signin', self.research_consensus_signin)
+        r('GET', '/api/v1/research/consensus/callback', self.research_consensus_callback, public=True)
+        r('POST', '/api/v1/research/consensus/finish', self.research_consensus_finish)
+        r('POST', '/api/v1/research/consensus/key', self.research_consensus_key)
+        r('DELETE', '/api/v1/research/consensus', self.research_consensus_signout)
+        r('POST', '/api/v1/research/consensus/test', self.research_consensus_test)
+        r('POST', '/api/v1/research/search', self.research_search)
+        r('GET', '/api/v1/commands', self.commands_list)
+        r('POST', '/api/v1/pi/router', self.pi_router_apply)
         r('GET', '/api/v1/providers', self.providers)
         r('POST', '/api/v1/providers', self.add_provider)
         r('DELETE', '/api/v1/providers/{id}', self.remove_provider)
@@ -132,11 +150,24 @@ class Api(NewspaperRoutes):
         r('POST', '/api/v1/todo/quick', self.todo_quick)
         r('PATCH', '/api/v1/todo/tasks/{id}', self.todo_update)
         r('DELETE', '/api/v1/todo/tasks/{id}', self.todo_delete)
+        # 0.11: several notes, with projects, tags and pins
+        r('GET', '/api/v1/notes', self.notes_list)
+        r('POST', '/api/v1/notes', self.notes_create)
+        r('GET', '/api/v1/notes/{id}', lambda q: self.org_call(lambda o: o.notes.get(q.params['id'])))
+        r('PUT', '/api/v1/notes/{id}', self.notes_update)
+        r('DELETE', '/api/v1/notes/{id}', self.notes_delete)
         r('GET', '/api/v1/todo/notes', self.todo_notes)                 # 0.9.2: the Notes page on every device
         r('PUT', '/api/v1/todo/notes', self.todo_set_notes)
         r('GET', '/api/v1/mail/accounts', lambda q: {'accounts': self.org_call(
             lambda o: [self._account(a) for a in o.mail.accounts()])})
         r('GET', '/api/v1/mail/messages', self.mail_messages)
+        # 0.11: mail accounts from any device (the web interface is the app everywhere); passwords go to the keyring
+        # or the engine's encrypted vault, never to a file in plain text, and are never sent back
+        r('GET', '/api/v1/mail/presets', self.mail_presets)
+        r('POST', '/api/v1/mail/accounts', self.mail_add_account)
+        r('POST', '/api/v1/mail/accounts/test', self.mail_test_account)
+        r('PATCH', '/api/v1/mail/accounts/{id}', self.mail_update_account)
+        r('DELETE', '/api/v1/mail/accounts/{id}', self.mail_remove_account)
         r('GET', '/api/v1/outbox', lambda q: {'items': self.org_call(lambda o: o.mail.outbox.items())})
         r('POST', '/api/v1/outbox/{id}/send', self.outbox_send)
         r('PATCH', '/api/v1/outbox/{id}', self.outbox_edit)
@@ -691,6 +722,145 @@ class Api(NewspaperRoutes):
         return {'lines': setup_info.summary_lines(acc), 'accounts': {k: v for k, v in acc.items()
                                                                      if k in ('claude', 'codex', 'pi')}}
 
+    def _pi_backend(self) -> dict:
+        backends = self.call(lambda: list(self.engine.backends))
+        return next((b for b in backends if b.get('kind') == 'pi'), {})
+
+    def pi_router(self, q):
+        """0.12: Pi's router setup, what is wrong with it, and a setup that works (nothing is changed here)."""
+        from .. import pi_router
+        from ..agents import ollama
+        pi = self._pi_backend()
+        if not pi:
+            return {'available': False, 'message': 'Pi is not installed on the computer that runs Mona.'}
+        local = []
+        try:
+            if ollama.running(timeout=1.0):
+                local = [m.get('name', '') for m in sorted(ollama.installed(timeout=2), key=lambda m: m.get('size', 0))]
+        except Exception:
+            local = []
+        out = pi_router.status(pi.get('executable', ''), pi.get('env') or {},
+                               self.engine.conf.get('routing_profile', 'balanced'), [n for n in local if n])
+        out.update(available=True, managed=bool(pi.get('managed')))
+        return out
+
+    def pi_router_apply(self, q):
+        """Write the router setup the user accepted (the previous file is kept as a dated backup)."""
+        from .. import pi_router
+        pi = self._pi_backend()
+        if not pi:
+            raise KeyError('Pi is not installed')
+        config = q.get('config')
+        if not isinstance(config, dict):
+            raise ValueError('config is missing')
+        result = pi_router.apply(config, pi_router.agent_dir(pi.get('env') or {}))
+        self.call(self.engine.restart_pi_backends)
+        return result
+
+    # ---- 0.12: research sources
+    def research_status(self, q):
+        """What Settings › Research sources shows (no secrets, nothing contacted)."""
+        from ..research import consensus, library
+        conf = self.engine.conf
+        return {'zotero': {'enabled': bool(conf.get('zotero_enabled')), 'mode': conf.get('zotero_mode', 'auto'),
+                           'library_type': conf.get('zotero_library_type', 'user'),
+                           'library_id': conf.get('zotero_library_id', ''),
+                           'data_dir': conf.get('zotero_data_dir', ''), 'has_key': bool(library.zotero_api_key())},
+                'consensus': {'enabled': bool(conf.get('consensus_enabled')), 'signed_in': consensus.signed_in(),
+                              'api_key': bool(consensus.api_key())},
+                'research_auto': bool(conf.get('research_auto', True))}
+
+    def research_zotero_detect(self, q):
+        from ..research import library
+        return library.detect_zotero(dict(self.engine.conf))
+
+    def research_zotero_key(self, q):
+        from ..research import secrets, library
+        key = str(q.get('key') or '').strip()
+        if not key or len(key) > 200 or not key.isalnum():
+            raise ValueError('Paste the Zotero API key (letters and digits).')
+        return {'stored': secrets.put(library.ZOTERO_KEY_NAME, key)}
+
+    def research_zotero_key_remove(self, q):
+        from ..research import secrets, library
+        secrets.clear(library.ZOTERO_KEY_NAME)
+        return {'ok': True}
+
+    def research_zotero_test(self, q):
+        from ..research import library
+        return library.zotero_status(dict(self.engine.conf, zotero_enabled=True))
+
+    def research_consensus_signin(self, q):
+        """Start the browser sign-in; Consensus sends the browser back to this server's own address."""
+        from ..research import consensus
+        origin = str(q.get('origin') or '').rstrip('/')
+        if not re.fullmatch(r'https?://[A-Za-z0-9.\-\[\]:]{1,200}', origin):
+            raise ValueError('origin is missing')
+        try:
+            return dict(consensus.begin(origin + '/api/v1/research/consensus/callback'), paste=False)
+        except consensus.ConsensusError as first:
+            # Consensus may accept only a loopback address: the browser then ends on an error page whose address
+            # the user pastes into Settings (it carries the answer)
+            try:
+                return dict(consensus.begin('http://127.0.0.1:53682/callback'), paste=True)
+            except consensus.ConsensusError:
+                raise ApiError(502, str(first))
+
+    def research_consensus_callback(self, q):
+        from ..research import consensus
+        query = {k: v[0] for k, v in q.query.items()}
+        try:
+            consensus.complete(query)
+            title, text = 'Signed in to Consensus', 'You can close this tab and return to Mona.'
+            self.engine.loop.call_soon(lambda: self.engine.events.publish('research.changed'))
+        except consensus.ConsensusError as exc:
+            title, text = 'Sign-in not completed', html.escape(str(exc))
+        page = consensus.CALLBACK_PAGE.format(title=title, text=text)
+        return 200, page.encode('utf8'), 'text/html; charset=utf-8'
+
+    def research_consensus_finish(self, q):
+        from ..research import consensus
+        try:
+            result = consensus.complete_from_url(str(q.get('address') or ''))
+        except consensus.ConsensusError as exc:
+            raise ValueError(str(exc))
+        self.engine.loop.call_soon(lambda: self.engine.events.publish('research.changed'))
+        return result
+
+    def research_consensus_key(self, q):
+        from ..research import consensus, secrets
+        key = str(q.get('key') or '').strip()
+        if not key or len(key) > 400 or any(c.isspace() for c in key):
+            raise ValueError('Paste the Consensus API key.')
+        return {'stored': secrets.put(consensus.API_KEY_NAME, key)}
+
+    def research_consensus_signout(self, q):
+        from ..research import consensus
+        consensus.sign_out()
+        return {'ok': True}
+
+    def research_consensus_test(self, q):
+        from ..research import consensus
+        return consensus.status()
+
+    def research_search(self, q):
+        """The chat commands /zotero and /consensus, and the search box of the settings page."""
+        from ..research import library, tools
+        source, query = str(q.get('source') or ''), str(q.get('query') or '').strip()
+        conf = dict(self.engine.conf)
+        try:
+            if source == 'zotero':
+                return {'source': source, 'items': library.zotero_search(query, int(q.get('limit') or 10), conf=conf)}
+            if source == 'consensus':
+                return {'source': source, 'text': tools.consensus_search(query, conf)}
+        except library.LiteratureError as exc:
+            raise ApiError(409, str(exc))
+        raise ValueError('source is zotero or consensus')
+
+    def commands_list(self, q):
+        from .. import commands
+        return {'commands': commands.catalog()}
+
     def refresh_accounts(self, q):
         """Look again for agents, sign-ins and local models, and refresh the usage rings."""
         from .. import setup_info, usage_refresh
@@ -740,7 +910,14 @@ class Api(NewspaperRoutes):
                 return {'ok': False, 'error': str(exc), 'version': release['version']}
             return {'ok': True, 'error': '', 'version': info['version'], 'hosted': True}
         from . import selfupdate
+        if q.get('background'):                     # 0.11: the page follows /api/v1/updates/progress
+            return selfupdate.start(self.engine, release, self.engine.root / 'updates')
         return selfupdate.apply(self.engine, release, self.engine.root / 'updates')
+
+    def updates_progress(self, q):
+        from . import selfupdate
+        from .. import __version__
+        return dict(selfupdate.progress(), current=__version__)
 
     def badges(self, q):
         """Sidebar badges: events left today, tasks due today or overdue, unread mail and drafts waiting."""
@@ -987,6 +1164,40 @@ class Api(NewspaperRoutes):
         self.engine.events.publish('organizer.changed', kind='todo')
         return task
 
+    def notes_list(self, q):
+        project = q.q('project', None) if 'project' in (q.query or {}) else None
+        links = {k: q.q(k) for k in ('task', 'event', 'chat') if q.q(k)}
+        return self.org_call(lambda o: {'notes': o.notes.list(project=project, query=q.q('q', ''),
+                                                              archived=q.q('archived', '') == '1', tag=q.q('tag', ''),
+                                                              links=links or None),
+                                        'tags': o.notes.tags()})
+
+    def notes_create(self, q):
+        note = self.org_call(lambda o: o.notes.create(q.body if isinstance(q.body, dict) else {}))
+        self.engine.events.publish('organizer.changed', kind='notes', note=note['id'])
+        return note
+
+    def notes_update(self, q):
+        from ..organizer.notes import Conflict
+        fields = {k: v for k, v in (q.body or {}).items() if k != 'base'}
+        def go(o):
+            note = o.notes.update(q.params['id'], fields, q.get('base'))
+            if note.get('from') == 'to-do notes' and 'body' in fields:
+                o.todo.set_notes(note['body'])        # the to-do window's Notes page stays the same text
+            return note
+        try:
+            note = self.org_call(go)
+        except Conflict as exc:
+            raise ApiError(409, json.dumps(exc.note))
+        self.engine.events.publish('organizer.changed', kind='notes', note=note['id'])
+        return note
+
+    def notes_delete(self, q):
+        if not self.org_call(lambda o: o.notes.delete(q.params['id'])):
+            raise KeyError('no such note')
+        self.engine.events.publish('organizer.changed', kind='notes', note=q.params['id'])
+        return {'ok': True}
+
     @staticmethod
     def _notes_version(text: str) -> str:
         import hashlib
@@ -1027,6 +1238,74 @@ class Api(NewspaperRoutes):
     @staticmethod
     def _account(a: dict) -> dict:
         return {k: v for k, v in a.items() if not re.search(r'(?i)password|secret|token', k)}
+
+    def mail_presets(self, q):
+        from ..organizer import secrets
+        from ..organizer.mail import PRESETS
+        return {'presets': [dict(v, key=k) for k, v in PRESETS.items()], 'secure': secrets.secure()}
+
+    @staticmethod
+    def _mail_fields(q) -> dict:
+        allowed = ('label', 'address', 'preset', 'kind', 'imap', 'smtp', 'username', 'folders', 'poll_minutes', 'idle',
+                   'enabled', 'sent_folder', 'admin_detection', 'aliases', 'display_name')
+        fields = {k: q.get(k) for k in allowed if q.get(k) is not None}
+        for side in ('imap', 'smtp'):
+            if isinstance(fields.get(side), dict):
+                v = fields[side]
+                fields[side] = {'host': str(v.get('host', '')).strip()[:200], 'port': int(v.get('port') or 0) or
+                                (993 if side == 'imap' else 587),
+                                'security': v.get('security') if v.get('security') in ('ssl', 'starttls', 'none')
+                                else 'ssl'}
+        if fields.get('kind') not in (None, 'imap'):
+            raise ValueError('From the web pages, accounts connect with IMAP and an (app) password; '
+                             'Google and Microsoft sign-in work in the desktop app on the engine computer.')
+        return fields
+
+    def mail_add_account(self, q):
+        from ..organizer import secrets
+        fields = dict(self._mail_fields(q), kind='imap')
+        password = str(q.get('password') or '')
+        acc = self.org_call(lambda o: o.mail.add_account(fields, password))
+        self.engine.events.publish('organizer.changed', kind='mail')
+        where = 'keyring' if secrets._keyring() is not None else 'vault' if secrets.VAULT is not None else 'session'
+        return {'account': self._account(acc), 'stored': where if password else ''}
+
+    def mail_update_account(self, q):
+        fields = {k: v for k, v in self._mail_fields(q).items() if k not in ('address', 'preset', 'kind')}
+        password = str(q.get('password') or '')
+
+        def go(o):
+            acc = o.mail.update_account(q.params['id'], **fields)
+            if password:
+                o.mail.set_secret(acc['id'], password)
+            return acc
+        acc = self.org_call(go)
+        self.engine.events.publish('organizer.changed', kind='mail')
+        return {'account': self._account(acc)}
+
+    def mail_remove_account(self, q):
+        self.org_call(lambda o: o.mail.remove_account(q.params['id']))
+        self.engine.events.publish('organizer.changed', kind='mail')
+        return {'ok': True}
+
+    def mail_test_account(self, q):
+        """Connect with the fields as typed (and the password typed, or the stored one): the folders, or why not."""
+        from ..organizer.mail import PRESETS, ImapClient
+        from ..organizer.secrets import redact
+        fields = self._mail_fields(q)
+        preset = PRESETS.get(fields.get('preset') or 'custom', PRESETS['custom'])
+        acc = {'id': str(q.get('id') or 'test'), 'kind': 'imap', 'address': str(fields.get('address', '')).strip(),
+               'imap': fields.get('imap') or dict(preset['imap']), 'smtp': fields.get('smtp') or dict(preset['smtp']),
+               'username': fields.get('username') or str(fields.get('address', '')).strip(), 'oauth': {}}
+        password = str(q.get('password') or '')
+        client = ImapClient(acc)
+        if password:
+            client.secret = lambda: password
+        try:
+            folders = client.folders()                       # network: this request's own thread
+        except Exception as exc:
+            return {'ok': False, 'error': redact(str(exc), password)[:300] or exc.__class__.__name__}
+        return {'ok': True, 'folders': folders[:40]}
 
     def mail_messages(self, q):
         account, folder = q.q('account'), q.q('folder', 'INBOX')

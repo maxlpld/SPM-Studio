@@ -141,16 +141,63 @@ def restart_engine(engine, delay: float = 1.5) -> None:
     threading.Thread(target=go, daemon=True, name='agent-hub-restart').start()
 
 
-def apply(engine, release: dict, folder: Path) -> dict:
-    """Download, verify, install and (for a server or the container) restart. The answer for the web page."""
+# 0.11: the progress of an update, for the progress bar on every device: state idle · running · restarting · done ·
+# failed, a percentage and a sentence. One update at a time.
+PROGRESS: dict = {'state': 'idle', 'percent': 0, 'message': '', 'version': '', 'error': ''}
+_PLOCK = threading.Lock()
+
+
+def progress() -> dict:
+    with _PLOCK:
+        return dict(PROGRESS)
+
+
+def _set(**kw):
+    with _PLOCK:
+        PROGRESS.update(kw)
+
+
+def start(engine, release: dict, folder: Path) -> dict:
+    """Start the update in the background (the page follows ``progress()``). Refused while one runs."""
+    with _PLOCK:
+        if PROGRESS['state'] in ('running', 'restarting'):
+            return {'ok': False, 'error': 'An update is already running.', 'version': PROGRESS['version']}
+        PROGRESS.update(state='running', percent=2, message='Starting', version=release['version'], error='')
+
+    def go():
+        try:
+            out = apply(engine, release, folder, report=lambda pct, msg: _set(percent=pct, message=msg))
+        except Exception as exc:                         # never leave the bar running
+            out = {'ok': False, 'error': str(exc)}
+        if not out.get('ok'):
+            _set(state='failed', error=out.get('error', ''), message='Not installed')
+        elif out.get('restarting'):
+            _set(state='restarting', percent=95, message='Restarting')
+        else:
+            _set(state='done', percent=100, message='Installed')
+    threading.Thread(target=go, daemon=True, name='agent-hub-update').start()
+    return {'ok': True, 'started': True, 'version': release['version'], 'where': where()}
+
+
+def apply(engine, release: dict, folder: Path, report=None) -> dict:
+    """Download, verify, install and (for a server or the container) restart. The answer for the web page.
+    ``report(percent, message)`` follows the steps (0.11)."""
     from .. import updates
+    following = report is not None
+    report = report or (lambda pct, msg: None)
     busy = [r.chat_id for r in list(engine.runs.values()) if getattr(r, 'busy', False) or getattr(r, 'state', '') == 'queued']
     if busy:
         return {'ok': False, 'error': 'Agents are working: update when they have finished.', 'version': release['version']}
+    report(5, 'Downloading')
     try:
-        wheel = updates.download(release, folder)
+        if following:                                  # the progress bar follows the download
+            wheel = updates.download(release, folder,
+                                     progress=lambda pct: report(pct, 'Downloading' if pct < 66 else 'Checking'))
+        else:
+            wheel = updates.download(release, folder)
     except Exception as exc:
         return {'ok': False, 'error': str(exc), 'version': release['version']}
+    report(70, 'Installing')
     kind = where()
     if kind == 'container':
         ok, log = install_container(wheel, release['version'])
@@ -158,6 +205,7 @@ def apply(engine, release: dict, folder: Path) -> dict:
         ok, log = install_here(wheel)
     if not ok:
         return {'ok': False, 'error': log[-600:], 'version': release['version'], 'where': kind}
+    report(92, 'Installed')
     if kind == 'desktop':                  # the app restarts itself (the page asks it to)
         return {'ok': True, 'error': '', 'version': release['version']}
     engine.events.publish('engine.restarting', version=release['version'])

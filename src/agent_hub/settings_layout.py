@@ -13,7 +13,7 @@ from __future__ import annotations
 
 PAGES = [
     {'key': 'general', 'title': 'General', 'icon': 'settings',
-     'intro': 'How Agent Hub looks, starts and notifies you.'},
+     'intro': 'How Mona looks, starts and notifies you.'},
     {'key': 'accounts', 'title': 'AI accounts', 'icon': 'key',
      'intro': 'The AI subscriptions, API keys and local models you can use.'},
     {'key': 'agents', 'title': 'Agents', 'icon': 'ai',
@@ -24,6 +24,10 @@ PAGES = [
      'intro': 'What agents may do without asking for your approval.'},
     {'key': 'mode', 'title': 'Mode & server', 'icon': 'server',
      'intro': 'Where the AI runs, and which devices can reach it.'},
+    {'key': 'research', 'title': 'Research sources', 'icon': 'book',
+     'intro': 'Your Zotero library and Consensus, searched by the research agents.'},
+    {'key': 'commands', 'title': 'Commands', 'icon': 'prompt',
+     'intro': 'Type / to send to an agent, research or file a note.'},
     {'key': 'skills', 'title': 'Skills', 'icon': 'skill',
      'intro': 'Extra abilities for every agent, checked before they are installed.'},
     {'key': 'calendar', 'title': 'Calendar', 'icon': 'calendar',
@@ -41,7 +45,7 @@ PAGES = [
     {'key': 'devices', 'title': 'Devices', 'icon': 'devices',
      'intro': 'Your paired phones and computers; add another one here.'},
     {'key': 'updates', 'title': 'Updates', 'icon': 'download',
-     'intro': 'Your Agent Hub version and new releases.'},
+     'intro': 'Your Mona version and new releases.'},
     {'key': 'about', 'title': 'About', 'icon': 'info',
      'intro': 'Version, data folder, diagnostics and licence.'},
 ]
@@ -77,11 +81,11 @@ SETTINGS = {
                    'on every device.'),
     'usage_icons': ('personalization', 'Usage', 'Usage icons', 'The fish, the kibble bowl and the yarn empty as a '
                     'limit is used; or rings.'),
-    'interface': ('general', 'Interface', 'Interface', 'Native window or web pages; applies the next time Agent Hub '
+    'interface': ('general', 'Interface', 'Interface', 'Native window or web pages; applies the next time Mona '
                                                        'starts.'),
     'standalone_theme': ('general', 'Interface', 'Theme', 'Light, dark or a theme file. Inside a host app, its theme '
                                                           'is used.'),
-    'font_scale': ('general', 'Interface', 'Text size', 'Size of all text in Agent Hub, in percent.'),
+    'font_scale': ('general', 'Interface', 'Text size', 'Size of all text in Mona, in percent.'),
     'send_with_enter': ('general', 'Interface', 'Enter sends', 'Shift+Enter adds a line. When off, Ctrl+Enter sends.'),
     'layout': ('general', 'Interface', 'Chat layout', 'One chat, columns or a grid. Also on the toolbar.', 'toolbar'),
     'sidebar': ('general', 'Interface', 'Chat list', 'Show or hide the chat list. Also Ctrl+B.', 'toolbar'),
@@ -93,7 +97,7 @@ SETTINGS = {
                                                                'Downloads, Desktop, Documents, then your home folder.'),
     'first_run_done': ('general', 'Start', 'First-run setup', 'Walk through mode, accounts and models again.'),
     'replace_classic': ('general', 'Start', 'Replace old assistant',
-                        'In a host app with its own assistant panel, Agent Hub takes its place.'),
+                        'In a host app with its own assistant panel, Mona takes its place.'),
     'auto_sort': ('general', 'Chats and projects', 'Sort new chats', 'Suggest a project for a new chat, move it there, '
                                                                      'or never.'),
     'monitor': ('general', 'Local monitoring', 'Local model monitor',
@@ -111,6 +115,10 @@ SETTINGS = {
                         'Eco saves money, Balanced fits the task, Performance tries strong models first, Local never '
                         'uses the cloud.'),
     'preference': ('routing', 'Profiles', 'Agent order', 'The order Auto tries agents in for large tasks.'),
+    'auto_engine': ('routing', 'Profiles', 'Auto decides', "Mona picks the agent and its strength, or every Auto "
+                    "message goes to Pi and Pi's router picks the model."),
+    'tiers_012': ('routing', 'Profiles', 'Short-request model updated', 'Set once when the old default for short '
+                  'requests became haiku.'),
     'auto_tiers': ('routing', 'Profiles', 'Model by request',
                    'Auto uses a faster, cheaper model for short requests and the strongest for development tasks.'),
     'fast_model_claude': ('routing', 'Profiles', 'Claude Code, short requests', 'A Claude Code model name such as '
@@ -158,6 +166,18 @@ SETTINGS = {
     'listen_everywhere': ('mode', 'Advanced', 'Listen on all networks', 'Only after the warning. Tailscale Serve is '
                                                                         'the safe way.'),
     'listen_everywhere_acknowledged': ('mode', 'Advanced', 'Warning accepted', 'Set together with the option above.'),
+    # ---- 0.12: Research sources
+    'zotero_enabled': ('research', 'Zotero', 'Use my Zotero library', 'The agents can search your library, read '
+                       'abstracts, notes and indexed full text. Read-only.'),
+    'zotero_mode': ('research', 'Zotero', 'How to reach Zotero', 'Automatic, the database file, the Zotero app, or '
+                    'zotero.org with an API key (for a server).'),
+    'zotero_library_type': ('research', 'Zotero', 'Library type', 'Your own library or a group library (zotero.org).'),
+    'zotero_library_id': ('research', 'Zotero', 'Library ID', 'The number zotero.org shows under Settings › Security.'),
+    'zotero_data_dir': ('research', 'Zotero', 'Zotero data folder', 'Empty: found automatically.'),
+    'consensus_enabled': ('research', 'Consensus', 'Use Consensus', 'Search peer-reviewed papers with your own '
+                          'Consensus account.'),
+    'research_auto': ('research', 'Research agents', 'Research automatically', 'A message asking for papers or '
+                      'sources gets the research crew and your sources, without /research.'),
     # ---- Agents
     'worktrees': ('agents', 'Advanced', 'Worktree per chat',
                   'A chat working in a repository gets its own branch and folder, merged after CI.'),
@@ -183,7 +203,7 @@ SETTINGS = {
     'calendar_default_view': ('calendar', 'Display', 'Opens in', 'Day, week, month or schedule.'),
     'calendar_default_reminder': ('calendar', 'Reminders', 'Default notification',
                                   'Added to new events; each event can change it.'),
-    'calendar_notifications': ('calendar', 'Reminders', 'Desktop notifications', 'Show reminders while Agent Hub '
+    'calendar_notifications': ('calendar', 'Reminders', 'Desktop notifications', 'Show reminders while Mona '
                                                                                  'runs.'),
     'calendar_start_summary': ('calendar', 'Reminders', 'Summary at start', 'Missed and upcoming reminders when Agent '
                                                                             'Hub opens.'),
@@ -300,7 +320,7 @@ ACTIONS = [
     ('general', 'Start', 'Add to applications menu', 'A launcher and the agent-hub command.'),
     ('general', 'Start', 'Start with the system', 'Starts the engine when you log in.'),
     ('general', 'Interface', 'Keyboard shortcuts', 'F1 lists every shortcut.'),
-    ('general', 'Chats and projects', 'Restore built-in projects', 'Brings back the projects Agent Hub starts with.'),
+    ('general', 'Chats and projects', 'Restore built-in projects', 'Brings back the projects Mona starts with.'),
     ('general', 'Chats and projects', 'Export chats', 'All chats and projects as JSON, without keys.'),
     ('general', 'Back up and move', 'Export or import setup', 'Move your settings to another computer, without '
                                                               'secrets.'),
@@ -319,6 +339,10 @@ ACTIONS = [
     ('mode', 'Devices', 'Pair a device', 'Pair a phone or PC with a code or QR code, or revoke one.'),
     ('mode', 'Where the AI runs', 'Test connection', 'Checks the address, the engine and Tailscale.'),
     ('skills', 'Skills', 'Add a skill', 'From a link, a folder or a zip; checked first.'),
+    ('research', 'Consensus', 'Sign in to Consensus', 'Opens consensus.app in the browser; no password is stored.'),
+    ('research', 'Zotero', 'Find Zotero', 'Looks for the Zotero app and its data folder on this computer.'),
+    ('commands', 'Commands', 'Chat commands', '/claude, /codex, /pi, /research, /zotero, /note, /todo and more.'),
+    ('agents', "Pi's router", "Check Pi's router", "Checks Pi's model setup and proposes one that works."),
     ('calendar', 'Import and sync', 'Import or subscribe', 'Add an .ics file, subscribe to a link, or sync two ways.'),
     ('email', 'Accounts', 'Add a mail account', 'IMAP with an app password, Gmail or Microsoft 365.'),
     ('updates', 'Updates', 'Check for updates', 'Look for a new release now.'),
@@ -370,7 +394,7 @@ def search(text: str, host_label: str = '') -> list[dict]:
 
 
 def layout(host_label: str = '', host_page: bool = False, host_pages=None) -> dict:
-    """The structure for an interface: Agent Hub's pages, plus the host's own pages (``host_pages``, see
+    """The structure for an interface: Mona's pages, plus the host's own pages (``host_pages``, see
     ``host_page_specs``) before Updates when running inside a host. ``host_label`` / ``host_page`` are accepted for
     older callers; a page is never named after the host."""
     pages = [dict(p) for p in PAGES]

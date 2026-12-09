@@ -443,6 +443,37 @@ pre.code code { display: block; padding: 10px 12px; background: none; white-spac
 .picker-row .check { color: var(--accent); flex: none; }
 .picker-row .check svg { width: 16px; height: 16px; }
 .picker-row .check-space { width: 16px; flex: none; }
+/* 0.12: the provider's Mona icon in the picker and the pill; the routing profile chips; commands */
+.picker-mark { width: 24px; height: 18px; display: inline-flex; align-items: center; justify-content: center; flex: none;
+  margin-top: 1px; color: var(--muted); }
+.picker-mark .icon svg { width: 18px; height: 18px; }
+.picker-mark .prov-icon, .model-pill .prov-icon { display: inline-flex; width: 24px; height: 16px; color: var(--text); }
+.model-pill .prov-icon { width: 20px; height: 14px; flex: none; }
+.picker-mark .prov-icon svg, .model-pill .prov-icon svg { width: 100%; height: 100%; }
+.picker-profile { padding: 0 4px 6px; border-bottom: 1px solid var(--border); margin-bottom: 4px; }
+.picker-profile .picker-section { padding-left: 6px; }
+.profile-chips { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 4px 0; }
+.profile-chip { border: 1px solid var(--border); background: transparent; color: var(--text); border-radius: 999px;
+  padding: 3px 10px; font: inherit; font-size: 12px; cursor: pointer; min-height: 28px; }
+.profile-chip:hover, .profile-chip:focus-visible { background: var(--surface-alt); outline: none; }
+.profile-chip.on { background: var(--text); color: var(--surface); border-color: var(--text); }
+.picker-link { display: flex; align-items: center; gap: 8px; margin-top: 4px; padding: 7px 10px; border: 0;
+  border-top: 1px solid var(--border); background: transparent; color: var(--muted); font: inherit; font-size: 12px;
+  cursor: pointer; width: 100%; text-align: left; }
+.picker-link:hover, .picker-link:focus-visible { color: var(--text); background: var(--surface-alt); outline: none; }
+.picker-link .icon svg { width: 16px; height: 16px; }
+.cmd-args { color: var(--subtle); font-size: 12px; }
+.command-list { min-width: min(360px, calc(100vw - 32px)); }
+.commands-table { display: grid; grid-template-columns: minmax(110px, auto) 1fr; gap: 6px 16px; align-items: baseline; }
+.commands-table code { font-size: 13px; white-space: nowrap; }
+.commands-table .cmd-desc { color: var(--text); font-size: 13px; }
+.commands-table .cmd-desc small { display: block; color: var(--muted); }
+@media (max-width: 520px) { .commands-table { grid-template-columns: 1fr; gap: 2px; }
+  .commands-table .cmd-desc { margin-bottom: 8px; } }
+.router-list { margin: 4px 0 8px 18px; padding: 0; font-size: 13px; }
+.router-list li { margin: 2px 0; overflow-wrap: anywhere; }
+.problem.error { color: var(--error); }
+.problem.warning { color: var(--warning); }
 .profile-select { height: 30px; border-radius: 15px; padding: 0 10px; font-size: 13px; max-width: 132px; }
 .btn.full-access.on { background: var(--accent); color: var(--accent-fg, #fff); }
 .topbar .sub .model-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40ch; }
@@ -594,6 +625,7 @@ a.pill { text-decoration: none; } a.pill:hover { color: var(--text); }
 .brand .mona-wordmark svg { height: 100%; width: auto; }
 .icon.mona-icon svg { width: 100%; height: 100%; }
 .nav-item .icon.mona-icon { width: 19px; height: 19px; }
+.settings-btn .icon.mona-icon { width: 19px; height: 19px; display: inline-flex; }
 .mona-thinking { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12.5px; margin: 0 0 6px -2px; }
 .mona-thinking img { width: 34px; height: 34px; flex: none; }
 .empty .mona-mascot { width: 72px; height: 72px; opacity: .92; }
@@ -617,3 +649,109 @@ a.pill { text-decoration: none; } a.pill:hover { color: var(--text); }
 :root[data-mona-theme^="mona"] .btn.primary { border-radius: 999px; }
 :root[data-mona-theme^="mona"] .btn { border-radius: 999px; }
 :root[data-mona-theme^="mona"] .composer { border-radius: 18px; }
+
+/* 0.11: who answered, as Mona's icons; what a reply cost only for API keys */
+.meta .prov-icon { display: inline-flex; width: 22px; height: 14px; color: var(--text); opacity: .8; }
+.meta .prov-icon svg { width: 100%; height: 100%; }
+.meta .plan, .meta .route { color: var(--subtle); }
+.meta .route { max-width: 26ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 0.11: update progress */
+.update-bars { display: flex; flex-direction: column; gap: 10px; margin: 10px 0; }
+.update-bar:empty { display: none; }
+.update-head { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; margin-bottom: 4px; }
+.update-track { height: 8px; border-radius: 999px; background: var(--surface-alt); overflow: hidden; }
+.update-fill { height: 100%; width: 0; background: var(--accent); border-radius: 999px; transition: width .4s ease; }
+.update-fill.failed { background: var(--error); width: 100% !important; opacity: .5; }
+
+/* ---- Notes (0.11): list + tabs + editor; on the phone the list, then the note */
+.notes-shell { flex: 1; min-height: 0; display: grid; grid-template-columns: 300px 1fr; }
+.notes-side { border-right: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; background: var(--sidebar); }
+.notes-side-head { display: flex; gap: 6px; padding: 12px 12px 6px; }
+.notes-search { flex: 1; min-width: 0; border: 1px solid var(--border); border-radius: 999px; padding: 6px 12px; background: var(--surface); }
+.notes-filters { padding: 0 12px 6px; }
+.notes-filters select { width: 100%; border: 1px solid var(--border); border-radius: 8px; padding: 5px 8px; background: var(--surface); }
+.notes-tags { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 12px 6px; }
+.notes-tags:empty { display: none; }
+.notes-list { flex: 1; overflow: auto; padding: 4px 8px 12px; }
+.note-item { display: block; width: 100%; text-align: left; border: 0; background: transparent; border-radius: 10px; padding: 9px 10px; cursor: pointer; color: var(--text); }
+.note-item:hover { background: var(--surface-alt); }
+.note-item.active { background: var(--selection); }
+.note-item-head { display: flex; align-items: center; gap: 6px; }
+.note-item-head strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.note-item-head .pin { width: 14px; height: 14px; color: var(--muted); }
+.note-preview { color: var(--muted); font-size: 12.5px; margin-top: 2px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.note-meta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; font-size: 12px; }
+.chip.small { font-size: 11px; padding: 1px 7px; }
+.notes-empty { padding: 24px 12px; text-align: center; }
+.notes-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.notes-tabs { display: flex; gap: 2px; padding: 8px 12px 0; overflow-x: auto; border-bottom: 1px solid var(--border); }
+.notes-tabs:empty { display: none; }
+.note-tab { display: flex; align-items: center; border: 1px solid transparent; border-bottom: 0; border-radius: 10px 10px 0 0; max-width: 220px; }
+.note-tab.active { background: var(--surface); border-color: var(--border); margin-bottom: -1px; }
+.note-tab button { border: 0; background: transparent; cursor: pointer; color: var(--muted); }
+.note-tab.active .note-tab-title { color: var(--text); }
+.note-tab-title { padding: 7px 4px 7px 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-tab-close { padding: 4px 8px 4px 2px; display: inline-flex; }
+.note-tab-close .icon { width: 13px; height: 13px; }
+.notes-editor-pane { flex: 1; min-height: 0; display: flex; }
+.notes-blank { margin: auto; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.note-editor { flex: 1; min-width: 0; display: flex; flex-direction: column; max-width: 860px; margin: 0 auto; padding: 14px 24px 12px; width: 100%; }
+.note-toolbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.note-toolbar select, .note-tags-in { border: 1px solid var(--border); border-radius: 8px; padding: 4px 8px; background: var(--surface); font-size: 13px; }
+.note-tags-in { width: 180px; }
+.note-toolbar .grow { flex: 1; }
+.note-title { font-size: 24px; font-weight: 700; border: 0; background: transparent; padding: 14px 0 6px; outline: none; width: 100%; }
+.note-body, .note-rendered { flex: 1; min-height: 0; width: 100%; border: 0; outline: none; resize: none; background: transparent; font: inherit; line-height: 1.6; padding: 4px 0; overflow: auto; }
+.note-foot { padding-top: 6px; border-top: 1px solid var(--border); }
+@media (max-width: 760px) {
+  .notes-shell { grid-template-columns: 1fr; }
+  .notes-shell.editing .notes-side { display: none; }
+  .notes-shell:not(.editing) .notes-main { display: none; }
+  .notes-side { border-right: 0; background: transparent; }
+  .note-item { padding: 12px; }
+  .notes-tabs { display: none; }
+  .note-editor { padding: 10px 14px; }
+  .note-title { font-size: 21px; }
+  .note-tags-in { width: 120px; }
+}
+
+/* ---- 0.11: calendar and to-do, calmer and easier on the phone */
+.fab { position: fixed; right: 18px; bottom: calc(18px + env(safe-area-inset-bottom)); width: 54px; height: 54px; border-radius: 50%;
+  border: 0; background: var(--accent); color: var(--accent-fg); box-shadow: var(--shadow); align-items: center; justify-content: center;
+  z-index: 30; cursor: pointer; }
+.fab .icon { width: 24px; height: 24px; }
+.todo-day { margin: 18px 4px 4px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.todo-day:first-child { margin-top: 4px; }
+.todo-empty { text-align: center; padding: 40px 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.todo-main { max-width: 860px; }
+.task { border-radius: 10px; border-bottom: 0; padding: 9px 8px; }
+.task:hover { background: var(--surface-alt); }
+.task .check { border: 0; background: transparent; cursor: pointer; color: var(--muted); padding: 0; }
+.task .check .icon { width: 20px; height: 20px; }
+:root[data-tone="dark"] .todo-empty .mona-mascot, :root[data-tone="dark"] .notes-blank .mona-mascot { filter: invert(1); }
+.schedule .item { border-radius: 10px; }
+@media (max-width: 760px) {
+  .todo-main { padding: 8px 12px 90px; }
+  .todo-quick { position: sticky; top: 0; z-index: 2; background: var(--window); padding: 6px 0; }
+  .task { padding: 12px 6px; }
+  .task .info { flex-wrap: wrap; }
+  .cal-bar { gap: 4px; padding: 6px 8px; }
+  .cal-bar h2 { font-size: 14px; flex-basis: 100%; order: 10; margin: 2px 4px 0; }
+  .cal-bar .btn.primary { display: none; }                 /* the round + button instead */
+  .schedule .item { padding: 12px 8px; }
+  .cal-body { padding-bottom: 90px; }
+}
+
+.note-toolbar select { width: auto; max-width: 220px; flex: none; }
+.notes-filters select { max-width: none; }
+@media (max-width: 760px) {
+  .todo { grid-template-rows: auto 1fr; }
+  .todo-lists { align-items: center; }
+  .todo-lists .nav-item { flex: none; height: auto; padding: 6px 10px; border-radius: 999px; }
+  .note-toolbar select { max-width: 140px; }
+}
+.mail-form input { width: 100%; border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; background: var(--surface); }
+.mail-form .row { flex-wrap: nowrap; }
+.mail-form .row input[type="number"] { width: 90px; flex: none; }
+.mail-form .row select { width: auto; flex: none; }
