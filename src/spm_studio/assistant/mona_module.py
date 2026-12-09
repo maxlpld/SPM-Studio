@@ -52,11 +52,14 @@ class MonaError(RuntimeError):
 
 # ------------------------------------------------------------------ the on / off choice
 def _state_path() -> Path:
+    configured = os.environ.get('XDG_CONFIG_HOME')
+    if configured:                                    # the same folder as spm_studio.core.paths.config_dir()
+        return Path(configured) / 'spm-studio-ai' / STATE_FILE
     try:
         from spm_studio.core import paths
         folder = paths.config_dir()
     except Exception:
-        folder = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config') / 'spm-studio'
+        folder = Path.home() / '.config' / 'spm-studio-ai'
     return Path(folder) / STATE_FILE
 
 
