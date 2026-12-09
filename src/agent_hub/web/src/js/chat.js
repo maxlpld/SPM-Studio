@@ -2,10 +2,11 @@
 // calendar / to-do changes, the outbox mail card, skills, worktree review, interrupted runs) and the composer.
 import { api } from './api.js';
 import { h, icon, button, clear, toast, menu, markdown, dialog, confirmDialog, promptDialog, put, statusMark } from './ui.js';
-import { ModelPicker, mentionMenu } from './picker.js';
+import { MODULE_ICONS } from './mona.js';
+import { ModelPicker, mentionMenu, setCommands, commandList, PROFILES } from './picker.js';
 import { bridge, call } from './bridge.js';
 import { Recorder } from './voice.js';
-import { providerColor } from './usage.js';
+import { providerColor, providerIcon } from './usage.js';
 import { fileCard, upload, openFile, openUrl, looksLikePath, kindOf } from './files.js';
 
 export class ChatView {
@@ -37,15 +38,16 @@ export class ChatView {
     container.append(h('div', { class: 'chat' }, top, this.messagesEl, this.composer));
     if (!chatId) { this.renderEmpty(); this.syncComposer(); return; }
     let chat;
+    let seen;
     try {
-      chat = await api.get(`/api/v1/chats/${chatId}`);
+      [chat, seen] = await steadyChat(this.state, chatId);
     } catch (err) {
       if (this.chatId === chatId) this.renderEmpty(err.message);
       return;
     }
     if (this.chatId !== chatId || this.container !== container) return;      // another chat was opened meanwhile
     this.chat = chat;
-    if (this.chat.run) this.state.runs[chatId] = this.chat.run;
+    keepRun(this.state, chatId, this.chat.run, seen);
     this.renderAll();
     this.input.focus();
     if (this.state.pendingAsk && this.state.pendingAsk.chat === chatId) {     // asked by the host application
@@ -67,8 +69,12 @@ export class ChatView {
 
   async reload() {
     if (!this.chatId) return;
-    try { this.chat = await api.get(`/api/v1/chats/${this.chatId}`); } catch { return; }
-    if (this.chat.run) this.state.runs[this.chatId] = this.chat.run;
+    const chatId = this.chatId;
+    let chat, seen;
+    try { [chat, seen] = await steadyChat(this.state, chatId); } catch { return; }
+    if (this.chatId !== chatId) return;
+    this.chat = chat;
+    keepRun(this.state, chatId, chat.run, seen);
     this.renderAll();
   }
 
@@ -109,11 +115,9 @@ export class ChatView {
       c.mode === 'brainstorm' ? h('span', { class: 'pill' }, icon('brainstorm'), 'Brainstorming') : null,
       wt.branch && wt.path ? h('span', { class: 'pill', title: wt.path }, icon('branch'), `${repoName(wt.repo)} · ${wt.branch}`) : null);
     const conf = this.state.settings || {};
-    const profile = h('select', { class: 'profile-select', 'aria-label': 'Routing profile',
-      title: 'Routing profile (used when a chat is on Auto): Eco (local / low-cost first) · Balanced · Performance (stronger models) · Local only (never the cloud) · Manual (only the model you pick)',
-      onchange: async (e) => { this.state.settings = await api.put('/api/v1/settings', { routing_profile: e.target.value }); } },
-    [['eco', 'Eco'], ['balanced', 'Balanced'], ['performance', 'Performance'], ['local', 'Local only'], ['manual', 'Manual']]
-      .map(([v, t]) => h('option', { value: v, selected: (conf.routing_profile || 'balanced') === v }, t)));
+    // 0.12: the routing profile moved into the model picker of the message box; here, the settings
+    const settingsBtn = button('Settings', { icon: 'settings', iconOnly: true, kind: 'ghost settings-btn', onclick: () => { location.hash = '#/settings'; } });
+    if (MODULE_ICONS.settings) settingsBtn.replaceChildren(h('span', { class: 'icon mona-icon', 'aria-hidden': 'true', html: MODULE_ICONS.settings }));
     const full = button(conf.full_access ? 'Full access is on (click to turn off)' : 'Full access: like an octopus, agents can reach anything without asking; sending anything still asks',
       { icon: 'full', iconOnly: true, kind: 'ghost full-access' + (conf.full_access ? ' on' : ''), onclick: async () => {
         if (!conf.full_access && !(await confirmDialog('Full access', 'Agents will run commands and change files anywhere without asking. Anything that leaves this computer (e-mails, pushes, uploads) still asks every time.', 'Turn on'))) return;
@@ -123,7 +127,7 @@ export class ChatView {
     full.setAttribute('aria-pressed', String(!!conf.full_access));
     put(this.actionsEl,
       wt.branch && wt.path ? button('Review changes', { icon: 'merge', kind: 'small', onclick: () => this.review() }) : null,
-      profile, full,
+      full, settingsBtn,
       button('More', { icon: 'more', iconOnly: true, kind: 'ghost', onclick: (e) => this.chatMenu(e.currentTarget) }));
   }
 
@@ -189,12 +193,16 @@ export class ChatView {
       const u = m.usage || {};
       const tokens = (u.input_tokens || 0) + (u.output_tokens || 0);
       const meta = h('div', { class: 'meta' },
-        m.group ? h('span', { class: 'prov', style: { background: providerColor(m.group, (m.backend || '').split(':')[1]) } }) : null,
+        m.group ? providerIcon(m.group, (m.backend || '').split(':')[1] || '', m.local) : null,
         m.model ? h('span', { class: 'answered-by', title: 'Answered by ' + m.model + (m.actual_model ? ' · ' + m.actual_model : '') },
           m.model + (m.actual_model && !String(m.model).includes(m.actual_model) ? ' · ' + m.actual_model : ''))
           : m.actual_model ? h('span', {}, m.actual_model) : null,
         tokens ? h('span', {}, `${tokens.toLocaleString()} tokens${u.source ? '' : ' (estimated)'}`) : null,
-        u.cost_usd ? h('span', {}, `$${Number(u.cost_usd).toFixed(4)}`) : null,
+        // 0.11: a subscription (Claude Code, Codex) costs nothing extra: no price. Claude Code reports what the
+        // turn would cost on the API; that stays in the tooltip only. A price is shown for API keys, which bill.
+        subscription(m) ? h('span', { class: 'plan', title: u.cost_usd ? `Included in your subscription (on the API it would cost $${Number(u.cost_usd).toFixed(4)})` : 'Included in your subscription' }, 'included in your plan')
+          : u.cost_usd ? h('span', { title: 'Billed to your API key' }, `$${Number(u.cost_usd).toFixed(4)}`) : null,
+        (m.route || []).length ? h('span', { class: 'route', title: m.route.join(' · ') }, m.route[m.route.length - 1]) : null,
         m.duration_s ? h('span', {}, `${m.duration_s} s`) : null,
         h('span', { class: 'msg-actions' },
           button('Copy', { icon: 'copy', iconOnly: true, kind: 'ghost small', onclick: () => { navigator.clipboard.writeText(m.content); toast('Copied'); } })));
@@ -506,7 +514,16 @@ export class ChatView {
     this.input.addEventListener('keydown', (e) => this.composerKeys(e));
     this.input.addEventListener('paste', (e) => this.pasteFiles(e));
     this.attachEl = h('div', { class: 'attachments' });
-    this.modelSel = new ModelPicker((key) => this.chatId && api.patch(`/api/v1/chats/${this.chatId}`, { backend: key }));
+    this.modelSel = new ModelPicker((key) => this.chatId && api.patch(`/api/v1/chats/${this.chatId}`, { backend: key }), {
+      profile: () => (this.state.settings || {}).routing_profile || 'balanced',
+      autoEngine: () => (this.state.settings || {}).auto_engine || 'mona',
+      setProfile: async (key) => {
+        try { this.state.settings = await api.put('/api/v1/settings', { routing_profile: key }); }
+        catch (e) { toast(e.message, 'error'); }
+      },
+      openSettings: () => { location.hash = '#/settings/routing'; },
+    });
+    if (!commandList().length) api.get('/api/v1/commands').then((r) => setCommands(r.commands)).catch(() => {});
     this.modelSel.set(this.state.backends, 'auto');
     this.input.addEventListener('input', () => { this.mention = mentionMenu(this.input); });
     this.fileInput = h('input', { type: 'file', multiple: true, class: 'sr-only', onchange: (e) => this.addFiles(e.target.files) });
@@ -556,6 +573,7 @@ export class ChatView {
   async send() {
     const text = this.input.value.trim();
     if (!text && !this.attachments.length) return;
+    if (await this.pageCommand(text)) return;
     const pending = this.attachments.filter((a) => a.promise && ['uploading', 'reading'].includes(a.status));
     if (pending.length) {
       this.sendBtn.disabled = true;
@@ -581,6 +599,29 @@ export class ChatView {
     this.autosize();
     try { await api.post(`/api/v1/chats/${this.chatId}/send`, body); }
     catch (e) { toast(e.message, 'error'); this.input.value = text; this.attachments = kept; this.renderAttachments(); }
+  }
+
+  // 0.12: the commands the page handles itself (/new, /brainstorm, /profile, /help); the others go to the engine
+  async pageCommand(text) {
+    const m = text.match(/^\/(new|brainstorm|profile|help)\b\s*(.*)$/i);
+    if (!m) return false;
+    const [, name, rest] = [m[0], m[1].toLowerCase(), m[2].trim().toLowerCase()];
+    const done = () => { this.input.value = ''; this.autosize(); };
+    if (name === 'new') { done(); this.hooks.newChat(); return true; }
+    if (name === 'help') { done(); location.hash = '#/settings/commands'; return true; }
+    if (name === 'profile') {
+      const found = PROFILES.find(([key, label]) => key === rest || label.toLowerCase() === rest || label.toLowerCase().startsWith(rest + ' '));
+      if (!found) { toast('Write /profile eco, balanced, performance, local or manual.', 'error'); return true; }
+      try { this.state.settings = await api.put('/api/v1/settings', { routing_profile: found[0] }); toast(`Routing profile: ${found[1]}`); done(); }
+      catch (e) { toast(e.message, 'error'); }
+      return true;
+    }
+    if (!this.chatId) { done(); this.hooks.newChat('', 'brainstorm'); return true; }
+    const on = (this.chat && this.chat.mode) === 'brainstorm';
+    try { await api.patch(`/api/v1/chats/${this.chatId}`, { mode: on ? '' : 'brainstorm' }); await this.reload(); done();
+      toast(on ? 'Brainstorming is off' : 'Brainstorming is on: nothing is executed'); }
+    catch (e) { toast(e.message, 'error'); }
+    return true;
   }
 
   stop() { api.post(`/api/v1/chats/${this.chatId}/stop`).catch(() => {}); }
@@ -775,4 +816,38 @@ export async function editDraft(item) {
 
 function notifyLocal(title) {
   try { if (Notification.permission === 'granted') new Notification('Mona: approval needed', { body: title }); } catch {}
+}
+
+// Answered through a subscription (no extra cost): Claude Code, Codex, Pi signed in with an account, or any agent
+// whose account group is a subscription. API keys bill per token; local models are free.
+function subscription(m) {
+  const kind = m.connection || '';
+  if (kind === 'api' || kind === 'ollama' || m.local) return false;
+  return ['claude-code', 'codex', 'pi'].includes(kind) || ['anthropic', 'openai'].includes(m.group || '');
+}
+
+// 0.11: a chat fetched while its run was changing must not overwrite the newer state the live events brought
+// (a reply that finished during the fetch stayed "running" and the composer kept its Stop button).
+function runEvents(state, chatId) { return (state.runSeq || {})[chatId] || 0; }
+// 0.11.1: the chat as it is once no live event came in during the fetch: a reply that arrived meanwhile is in the
+// fetched copy, not lost (it vanished until the next reload). Returns [chat, the event count it was fetched at].
+async function steadyChat(state, chatId) {
+  let chat, seen;
+  for (let i = 0; i < 4; i++) {
+    seen = runEvents(state, chatId);
+    chat = await api.get(`/api/v1/chats/${chatId}`);
+    if (runEvents(state, chatId) === seen) break;
+  }
+  return [chat, seen];
+}
+export function keepRun(state, chatId, run, seen) {
+  if (!run) return;
+  const now = state.runs[chatId];
+  if (now && runEvents(state, chatId) !== seen) {
+    // events arrived meanwhile: everything they keep up to date (state, text, approval and other cards) stays;
+    // the fetched copy only fills in what the live state does not have (0.12: an approval card was lost here)
+    state.runs[chatId] = { ...run, ...now };
+    return;
+  }
+  state.runs[chatId] = run;
 }

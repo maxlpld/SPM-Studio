@@ -160,10 +160,67 @@ class Bridge(QObject):
     """The ``host`` object of the page (qwebchannel)."""
     themeChanged = Signal(str)
     askAssistant = Signal(str, bool)
+    updateProgress = Signal(str)          # 0.11: JSON {state, percent, message, version, error} of this app's update
 
     def __init__(self, view: 'HubWebView'):
         super().__init__(view)
         self.view = view
+        self._updating = False
+
+    # ---- 0.11: one Update button — this desktop app updates itself too (the server through the API)
+    @Slot(result=str)
+    def appUpdateInfo(self) -> str:
+        """This app's own version and whether it can update itself (the standalone app; a host updates Mona its
+        own way)."""
+        from . import __version__
+        return json.dumps({'version': __version__, 'can': current_host().name == 'standalone'})
+
+    @Slot(result=bool)
+    def updateApp(self) -> bool:
+        """Download, verify and install the latest release into this app's environment, in the background; the
+        page follows ``updateProgress`` and then asks for ``restartApp``."""
+        if self._updating or current_host().name != 'standalone':
+            return False
+        self._updating = True
+        dispatcher = _UiDispatcher()
+        self._dispatcher = dispatcher
+
+        def emit(**kw):
+            text = json.dumps(kw)
+            dispatcher.run.emit(lambda: self.updateProgress.emit(text))
+
+        def go():
+            from . import updates
+            from .paths import data_dir
+            try:
+                emit(state='running', percent=3, message='Checking')
+                release = updates.check()
+                if release.get('error'):
+                    raise RuntimeError(release['error'])
+                if not release.get('newer'):
+                    emit(state='done', percent=100, message='Already up to date', version=release.get('version', ''))
+                    return
+                wheel = updates.download(release, data_dir() / 'updates',
+                                         progress=lambda pct: emit(state='running', percent=pct,
+                                                                   message='Downloading' if pct < 66 else 'Checking',
+                                                                   version=release['version']))
+                emit(state='running', percent=72, message='Installing', version=release['version'])
+                ok, log = updates.install(wheel)
+                if not ok:
+                    raise RuntimeError(log[-400:] or 'the installation failed')
+                emit(state='running', percent=94, message='Menu entry and icons', version=release['version'])
+                import subprocess
+                import sys
+                subprocess.run([sys.executable, '-c', 'from agent_hub.app import refresh_desktop_entry as r; r()'],
+                               capture_output=True, timeout=60, check=False)
+                emit(state='done', percent=100, message='Installed', version=release['version'])
+            except Exception as exc:
+                emit(state='failed', percent=0, message='Not installed', error=str(exc)[:400])
+            finally:
+                self._updating = False
+        import threading
+        threading.Thread(target=go, daemon=True, name='mona-app-update').start()
+        return True
 
     @Slot(result=str)
     def token(self) -> str:

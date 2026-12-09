@@ -89,9 +89,19 @@ def download(release: dict, folder: Path, progress=None) -> Path:
         raise ValueError(f'{name} is not listed in SHA256SUMS.txt.')
     if progress:
         progress(10)
-    data = _get(release['wheel'], timeout=120)
     tmp = target.with_suffix('.part')
-    tmp.write_bytes(data)
+    if progress:                                   # 0.11: in pieces, so a progress bar can follow the download
+        req = urllib.request.Request(release['wheel'], headers={'User-Agent': 'agent-hub-updater'})
+        with urllib.request.urlopen(req, timeout=120) as resp, open(tmp, 'wb') as out:   # noqa: S310
+            total = int(resp.headers.get('Content-Length') or 0)
+            done = 0
+            for block in iter(lambda: resp.read(1 << 16), b''):
+                out.write(block)
+                done += len(block)
+                if total:
+                    progress(10 + int(55 * done / total))
+    else:
+        tmp.write_bytes(_get(release['wheel'], timeout=120))
     got = sha256(tmp)
     if got != want:
         tmp.unlink(missing_ok=True)

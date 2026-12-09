@@ -186,7 +186,7 @@ def context_text(backends: list[dict], conf: dict, active: dict | None, skills: 
     if acc is None:
         acc = accounts(backends, conf)
     active = active or {}
-    parts = ['## Agent Hub setup (current, from Agent Hub itself)']
+    parts = ['## Mona setup (current, from Mona itself)']
     kind = active.get('kind', '')
     who = active.get('label', '') or kind
     via = {'pi': 'Pi (an agent that routes to the accounts signed in to Pi)', 'claude-code':
@@ -196,15 +196,33 @@ def context_text(backends: list[dict], conf: dict, active: dict | None, skills: 
     if kind == 'pi':
         parts.append('In this chat the Claude subscription is used only if Pi itself is signed in to Anthropic and '
                      'its router picks a Claude model; Claude Code is a separate agent.')
+    lines = summary_lines(acc)
+    if kind in ('claude-code', 'codex'):            # 0.12: the agent answering now is signed in, whatever was read
+        name = 'Claude Code' if kind == 'claude-code' else 'Codex'
+        lines = [f'{name}: installed and signed in (it is answering this message).'
+                 if line.startswith(name + ': installed but not signed in') else line for line in lines]
     parts.append('Accounts, agents and models:')
-    parts += ['- ' + line for line in summary_lines(acc)]
+    parts += ['- ' + line for line in lines]
+    if active.get('route_note') or active.get('route_args'):
+        strength = {'fast': 'the quick setting for short requests', 'smart': 'the strong setting for development '
+                    'tasks'}.get(active.get('route_tier', ''), '')
+        parts.append('How Mona chose this turn: ' + (active.get('route_note') or 'the user picked this agent') +
+                     (f'; strength: {strength}' if strength else '') +
+                     (f" ({active['route_args']})" if active.get('route_args') else '') + '.')
+    else:
+        parts.append('How Mona chose this turn: the user picked this agent in the chat (no automatic choice).')
     available = [b.get('label', b['key']) for b in backends]
     if available:
         parts.append('Agents and models the user can pick in this chat: ' + ', '.join(available) + '.')
     parts.append('The user can hand one message to another agent or model by starting it with @claude, @codex, @pi or '
-                 '@local (or "ask Claude …"); Agent Hub then sends it there and shows who answered.')
+                 '@local (or "ask Claude …"), or with the commands /claude, /codex, /pi, /local; Mona then sends it '
+                 'there and shows who answered. Other commands: /research (the research crew), /quick and /deep '
+                 '(strength), /zotero and /consensus (searches), /note and /todo.')
     profile = conf.get('routing_profile', 'balanced')
-    parts.append(f'Routing profile: {PROFILE_TEXT.get(profile, profile)}. Permissions: ' +
+    if conf.get('auto_engine') == 'pi':
+        parts.append("On Auto, Mona hands messages to Pi and Pi's own router picks the model.")
+    parts.append(f'Routing profile: {PROFILE_TEXT.get(profile, profile)} (used when the chat is on Auto). '
+                 'Permissions: ' +
                  ('full access (file and shell tools run without asking; sending anything still asks)'
                   if conf.get('full_access') else 'approvals (actions outside the allowed folders ask the user)') + '.')
     if skills:

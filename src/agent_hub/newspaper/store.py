@@ -106,7 +106,9 @@ class Store:
             return edition
 
     def edition(self, edition_id: str) -> dict:
-        data = self._read(self.edition_dir(edition_id) / 'edition.json', None)
+        # under the lock: on Windows a read while the paper thread replaces the file fails (it read as missing)
+        with self._lock:
+            data = self._read(self.edition_dir(edition_id) / 'edition.json', None)
         if not isinstance(data, dict):
             raise KeyError('no such edition')
         data['read'] = edition_id in set(self.state().get('read') or [])

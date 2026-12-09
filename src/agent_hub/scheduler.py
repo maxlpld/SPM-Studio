@@ -196,11 +196,15 @@ def find(backends: list[dict], key: str) -> dict | None:
 
 
 # ------------------------------------------------------------------ task size
-_LARGE = re.compile(r'\b(implement|refactor|debug|patch|fix|build|create|write a (script|tool|module|plugin)|'
-                    r'multi[- ]file|architecture|release|migrate|tests?|github|crée|créer|corrige|implémente|'
-                    r'développe|script|module|plugin)\b', re.I)
+_LARGE = re.compile(r'\b(implement|refactor|debug|patch|build (?:an?|the|my|this)\s+\w+|write a (script|tool|module|plugin|'
+                    r'program|function|class|test)|multi[- ]file|architecture|release|migrate|unit tests?|'
+                    r'(?:write|add|run|fix) (?:the |some |unit )?tests|test suite|pytest|github|pull request|'
+                    r'repository|repo|stack ?trace|traceback|compile|crée|créer|implémente|développe|script|module|'
+                    r'plugin|code|bug|function|class)\b', re.I)
+_FIX_CODE = re.compile(r'\b(fix|corrige)\b.{0,40}\b(bug|error|crash|code|test|build|script|function|app)\b', re.I | re.S)
 _SMALL = re.compile(r'\b(what is|what\'s|define|translate|summari[sz]e|reply|rewrite|reformulate|explain|'
-                    r'qu\'est-ce|traduis|résume|reformule|réponds|corrige ce texte|e-?mail|mail)\b', re.I)
+                    r'qu\'est-ce|traduis|résume|reformule|réponds|corrige ce texte|e-?mail|mail|which|how|why|who|'
+                    r'when|where|tell me|test)\b', re.I)
 
 
 def task_size(text: str, conf=None) -> tuple[str, str]:
@@ -214,7 +218,7 @@ def task_size(text: str, conf=None) -> tuple[str, str]:
             return ('large' if d['tier'] == 'Smart' else 'small'), f"local Judge: {d['tier']} ({d['reason']})"
     except Exception:
         pass
-    if _LARGE.search(text) or len(text) > 1200 or '```' in text:
+    if _LARGE.search(text) or _FIX_CODE.search(text) or len(text) > 1200 or '```' in text:
         return 'large', 'rules: development task'
     if _SMALL.search(text) or len(text) < 160:
         return 'small', 'rules: short request'
@@ -281,12 +285,18 @@ def plan(requested: str, backends: list[dict], running: dict, conf: dict, size: 
         return {'action': 'queue', 'backend': chosen['key'], 'alternative': '',
                 'reason': f"{chosen['label']} is already working" + (f' on “{busy}”' if busy else '') +
                 '; your message waits for it.'}
+    if requested == 'auto' and conf.get('auto_engine') == 'pi' and profile not in ('local', 'manual'):
+        # 0.12: Auto hands the message to Pi, whose own router picks the model (Settings › Routing › Auto decides)
+        pi = next((b for b in backends if b.get('kind') == 'pi' and b.get('ready', True)), None)
+        if pi is not None and capacity(pi, running, conf) > 0:
+            return {'action': 'run', 'backend': pi['key'], 'alternative': '', 'tier': '',
+                    'reason': "Auto: Pi's router picks the model"}
     if requested == 'auto' or (not find(backends, requested) and profile != 'local'):
         usable = [b for b in backends if b.get('ready', True)] or backends     # 0.10: signed-in agents first
         order = _ordered(usable, size, need_tools, conf) or usable
         for b in order:
             if capacity(b, running, conf) > 0:
-                why = 'small request → ' + b['label'] if size == 'small' else 'development task → ' + b['label']
+                why = ('short request → ' if size == 'small' else 'development task → ') + b['label']
                 return {'action': 'run', 'backend': b['key'], 'alternative': '', 'reason': why,
                         'tier': 'fast' if size == 'small' else 'smart'}
         return {'action': 'queue', 'backend': order[0]['key'], 'alternative': '',

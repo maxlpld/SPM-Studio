@@ -41,7 +41,19 @@ DEFAULTS = {
     'routing_profile': 'balanced',
     # ---- 0.10: Auto picks the model's strength by the request, like the Pi router's Fast / Smart tiers
     'auto_tiers': True,
-    'fast_model_claude': 'sonnet',         # Claude Code model for short requests ('' = its own default)
+    'fast_model_claude': 'haiku',          # Claude Code model for short requests ('' = its own default); 0.12: haiku
+    'tiers_012': False,                    # 0.12: the old default 'sonnet' for short requests became 'haiku' once
+    # ---- 0.12: who decides on Auto: 'mona' (Mona picks the agent and its strength) or 'pi' (every Auto message goes
+    # to Pi, whose own router picks the model among the accounts signed in to Pi)
+    'auto_engine': 'mona',
+    # ---- 0.12: research sources (Settings › Research sources); secrets are in the keyring or the engine vault
+    'zotero_enabled': False,
+    'zotero_mode': 'auto',                 # auto · database · local · web
+    'zotero_library_type': 'user',         # user · group (web mode)
+    'zotero_library_id': '',
+    'zotero_data_dir': '',                 # '' = found automatically
+    'consensus_enabled': False,
+    'research_auto': True,                 # a message asking for papers or sources gets the research crew
     'fast_effort_codex': 'low',            # Codex reasoning effort for short requests ('' = its own default)
     'smart_model_claude': '',              # for development tasks ('' = Claude Code's default)
     'smart_effort_codex': 'high',
@@ -144,6 +156,17 @@ def load(root: Path) -> dict:
         out['auto_sort'] = 'ask'
     if out['when_busy'] not in BUSY_MODES:
         out['when_busy'] = 'ask'
+    if not found.get('tiers_012'):
+        if found.get('fast_model_claude') == 'sonnet':     # the 0.10 default, never chosen in a dialog
+            out['fast_model_claude'] = 'haiku'
+        out['tiers_012'] = True
+    if out['auto_engine'] not in ('mona', 'pi'):
+        out['auto_engine'] = 'mona'
+    if out['zotero_mode'] not in ('auto', 'database', 'local', 'web'):
+        out['zotero_mode'] = 'auto'
+    if out['zotero_library_type'] not in ('user', 'group'):
+        out['zotero_library_type'] = 'user'
+    out['zotero_library_id'] = ''.join(c for c in out['zotero_library_id'] if c.isdigit())[:20]
     if out['routing_profile'] not in PROFILES:
         out['routing_profile'] = 'balanced'
     if out['voice_language'] not in ('en', 'fr', 'de'):

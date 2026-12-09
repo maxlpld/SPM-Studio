@@ -62,6 +62,16 @@ export function usageMeter(group, share) {
     'aria-hidden': 'true', html: METERS[kind][meterState(share)] });
 }
 
+// 0.11: who answered, as Mona's icons (instead of a coloured dot): the fish (Claude), the kibble bowl (ChatGPT), the
+// yarn (any other cloud account); a local model keeps a small dot.
+export function providerIcon(group, provider = '', local = false) {
+  const g = String(group || '');
+  if (local || g === 'local') return h('span', { class: 'prov', style: { background: 'var(--muted)' }, title: 'This computer' });
+  const key = g === 'api' && provider ? 'api:' + provider : g;
+  const span = h('span', { class: 'prov-icon', 'data-meter': meterKind(key), title: longOf(key) || key, html: METERS[meterKind(key)][0] });
+  return span;
+}
+
 function ringKeys(data, backends) {
   if (Array.isArray(data.rings)) return data.rings;
   return [...new Set(backends.filter((b) => !['local', 'pi'].includes(b.group))

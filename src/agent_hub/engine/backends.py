@@ -47,6 +47,7 @@ class CliBackend(_Base):
         self.read_only = read_only
         self.mcp_config = str(mcp_config)
         self.system_text = ''
+        self.system_path = Path(system_append) if system_append else None
         if system_append:
             try:
                 self.system_text = Path(system_append).read_text(encoding='utf8')
@@ -96,6 +97,11 @@ class CliBackend(_Base):
             self.model.emit('Codex · model from your Codex settings')
 
     def build(self) -> list[str]:
+        if self.system_path is not None:            # 0.11: the context as it is now (settings may have changed)
+            try:
+                self.system_text = self.system_path.read_text(encoding='utf8')
+            except OSError:
+                pass
         if self.agent == 'claude-code':
             args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages']
             if self.read_only:
@@ -109,7 +115,7 @@ class CliBackend(_Base):
             if not self.read_only:
                 for d in self.roots:
                     args += ['--add-dir', d]
-            allowed = list(current_host().agent_allowed_tools())
+            allowed = list(current_host().agent_allowed_tools()) + list(getattr(self, 'research_allowed', []))
             if not self.read_only:
                 allowed += ['Read', 'Glob', 'Grep', 'LS', 'WebFetch', 'WebSearch', 'TodoWrite']
             if allowed:
@@ -128,7 +134,7 @@ class CliBackend(_Base):
                      '-c', 'sandbox_workspace_write.network_access=false',
                      '-c', 'sandbox_workspace_write.writable_roots=[' +
                      ','.join(json.dumps(d) for d in dict.fromkeys(roots)) + ']']
-        extra = extra + list(self.tier_args)
+        extra = extra + list(self.tier_args) + list(getattr(self, 'research_args', []))
         if self._session:
             return ['exec', 'resume', self._session, '--json', '--skip-git-repo-check'] + extra + ['-']
         return ['exec', '--json', '--skip-git-repo-check'] + extra + ['-']
@@ -249,6 +255,21 @@ class CliBackend(_Base):
 
 
 # ====================================================================== Pi
+def no_answer_text(problem: str, stderr_tail: str = '') -> str:
+    """0.12: what a Pi turn that produced no text says (it stayed blank before)."""
+    problem = redact(str(problem or '').strip())[:300]
+    low = (problem + ' ' + str(stderr_tail or '')[-1500:]).lower()
+    hint = ''
+    if any(w in low for w in ('ollama', '11434', 'judge', 'econnrefused', 'connection refused')):
+        hint = (" Pi's router could not reach its judge model (a local model that is not running?). "
+                "Settings › Agents › Pi's router can check it and propose a setup that works.")
+    elif any(w in low for w in ('model not found', 'unknown model', 'not supported', 'does not exist', '404')):
+        hint = " A model in Pi's router setup is not available to your account. Settings › Agents › Pi's router can fix it."
+    elif any(w in low for w in ('401', 'unauthor', 'login', 'expired', 'credential')):
+        hint = ' Pi is not signed in to that account any more: run "pi", then /login.'
+    return 'Pi finished without an answer' + (': ' + problem if problem else '.') + hint
+
+
 class PiBackend(_Base):
     def __init__(self, loop, executable: str, workspace: Path, session: Path, *, session_id='default',
                  system_append=None, env=None, gate=None):
@@ -329,6 +350,8 @@ class PiBackend(_Base):
             self.error.emit('Pi RPC has not started.')
             return
         self.pending = True
+        self._turn_text = False                 # 0.12: a turn without any text says why instead of staying blank
+        self._turn_problem = ''
         if self._context_pending:
             try:
                 context = Path(self.system_append).read_text(encoding='utf8')
@@ -407,9 +430,14 @@ class PiBackend(_Base):
             return
         kind, value = result
         if kind == 'text':
+            self._turn_text = self._turn_text or bool(str(value).strip())
             self.text.emit(value)
         elif kind == 'replace':
+            self._turn_text = self._turn_text or bool(str(value[1]).strip())
             self.retext.emit(*value)
+        elif kind == 'log' and value.startswith('Model: '):
+            self._turn_problem = value[len('Model: '):]
+            self.log.emit(redact(value))
         elif kind == 'log' and value.startswith(('Running tool', 'Tool finished')):
             self.activity.emit(value)
             self.log.emit(value)
@@ -428,6 +456,8 @@ class PiBackend(_Base):
             if not self.pending:
                 return
             self.pending = False
+            if not getattr(self, '_turn_text', True):
+                self.error.emit(no_answer_text(getattr(self, '_turn_problem', ''), self._stderr_tail))
             self.command('get_state')
             self.settled.emit()
         elif kind == 'model':
@@ -439,6 +469,9 @@ class PiBackend(_Base):
                 self.process.write(json.dumps({'type': 'extension_ui_response', 'id': event['id'],
                                                'cancelled': True}).encode('utf8') + b'\n')
             self.log.emit('Pi extension asked for ' + str(event.get('method', 'input')) + ' — declined.')
+            self._turn_problem = self._turn_problem if getattr(self, '_turn_problem', '') else \
+                ('a Pi extension asked a question Mona cannot answer (' + str(event.get('title') or
+                                                                               event.get('method', 'input'))[:80] + ')')
         elif kind == 'status':
             self.status.emit(redact(value)[:300])
 

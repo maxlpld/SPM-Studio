@@ -211,6 +211,11 @@ class SettingsDialog(SectionsMixin, QDialog):
             'personalization': [('', lambda: self._note_label('Themes are chosen in the web pages, under '
                                                               'Personalisation.'))],
             'devices': [('', lambda: self._note_label('Your devices and pairing codes are under Mode & server.'))],
+            # 0.12: Zotero, Consensus and the chat commands are set up in the web pages (the default window)
+            'research': [('', lambda: self._note_label('Zotero and Consensus are connected in the web pages, under '
+                                                       'Research sources.'))],
+            'commands': [('', lambda: self._note_label('Type / in the message box to see the commands; the web '
+                                                       'pages list them all under Commands.'))],
             'updates': [('', self._sec_updates)],
             'about': [('', self._sec_about), ('Diagnostics', self._diagnostics)],
             **host_built,

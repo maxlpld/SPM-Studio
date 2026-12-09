@@ -56,12 +56,12 @@ def hub_text(project: dict | None, projects: list[dict], conf: dict, roots: list
     name = (project or {}).get('name', 'No project (unsorted chats)')
     from .host import current
     host_label = current().label
-    intro = ('You run in Agent Hub, the user\'s general assistant'
-             + (f' (inside {host_label})' if host_label != 'Agent Hub' else '') +
+    intro = ('You run in Mona, the user\'s general assistant'
+             + (f' (inside {host_label})' if host_label not in ('Agent Hub', 'Mona') else '') +
              '. You help with science, programming, writing and everyday tasks: e-mails and letters (write drafts '
              'the user copies), administrative questions, planning, translations, research. Answer in the '
              'language the user writes in.')
-    parts = ['# Agent Hub — this conversation', intro,
+    parts = ['# Mona — this conversation', intro,
              f'\n## Project: {name}']
     if project and project.get('instructions'):
         parts.append(project['instructions'].strip())
@@ -77,11 +77,11 @@ def hub_text(project: dict | None, projects: list[dict], conf: dict, roots: list
                          '\n'.join(f'- `{r}`' for r in roots) +
                          '\nReading, searching and check commands (ls, git status, py_compile …) never need '
                          'approval. For anything else (other commands, git push, deleting, files elsewhere) '
-                         'simply use the tool: Agent Hub shows the request to the user (Allow / Always allow '
+                         'simply use the tool: Mona shows the request to the user (Allow / Always allow '
                          '/ Deny) and waits for the answer.')
         parts.append('Never tell the user you are "not allowed" to work somewhere before trying the tool. If an '
                      'action is denied, say what you wanted to do and why; the user can widen the access in '
-                     'Agent Hub › Settings › Permissions.')
+                     'Mona › Settings › Permissions.')
     else:
         parts.append('\n## No file or shell tools in this conversation\nThis model answers in chat only. Give '
                      'complete file contents the user can copy, or suggest switching this chat to an agent '
@@ -90,7 +90,7 @@ def hub_text(project: dict | None, projects: list[dict], conf: dict, roots: list
     if others:
         parts.append('\n## Keeping chats sorted\nIf this conversation clearly belongs to another project, write '
                      'on a line of its own: `<spm-hub move="Project name"/>` (one of: ' +
-                     '; '.join(others[:20]) + '). Agent Hub moves the chat (after asking the user unless '
+                     '; '.join(others[:20]) + '). Mona moves the chat (after asking the user unless '
                      'automatic sorting is on). Do it at most once and only when it is obvious.')
     if tools and github_text:
         parts.append('\n' + github_text)

@@ -475,7 +475,7 @@ class Library:
 
     def instructions(self) -> str:
         return ('To install a skill, a tool server or a repository the user asks for, reply with '
-                '<hub-skill install="URL or path"/>; Agent Hub fetches it and shows the user an approval card '
+                '<hub-skill install="URL or path"/>; Mona fetches it and shows the user an approval card '
                 'with the files before anything is installed.')
 
     def requests_in(self, text: str) -> list[str]:
