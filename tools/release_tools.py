@@ -9,6 +9,7 @@
     python tools/release_tools.py check-changelog         # CHANGELOG section + README badge match the version
     python tools/release_tools.py bump 0.0.2              # new version: pyproject, README badge, CHANGELOG stub
     python tools/release_tools.py archive OUT_DIR         # the cross-platform release archive (one zip)
+    python tools/release_tools.py archive-with-mona OUT_DIR MONA_DIR   # 0.0.33: that zip, and the "with Mona" zip
 
 The release archive is the source code plus installers (the same files for every operating system);
 each installer builds a private Python environment on the user's machine. There are no compiled
@@ -25,7 +26,7 @@ REPO_FILES = ['README.md', 'README_INSTALL.md', 'INSTALL_README_Ubuntu.md', 'INS
               'docs/UPDATES.md', 'GITHUB_FIRST_UPLOAD.md', 'CONTRIBUTING.md', 'SECURITY.md',
               'src/spm_studio/update_config.json']
 SKIP_DIRS = {'__pycache__', '.pytest_cache', '.git', '.ruff_cache', '.mypy_cache', 'venv', '.venv', 'node_modules',
-             'dist', 'build', '.idea', '.vscode'}
+             'dist', 'build', '.idea', '.vscode', 'mona-release'}
 SKIP_FILES = {'auth.json', '.env', '.DS_Store', 'Thumbs.db'}
 REPO_RE = r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+'
 
@@ -129,6 +130,29 @@ def archive(out: Path) -> Path:
     return z
 
 
+def archive_with_mona(out: Path, mona: Path) -> Path:
+    """v0.0.33: the "with Mona" download: the same files plus ``mona/`` (the Mona release fetched by
+    ``tools/fetch_mona.py``: its wheel, pin and checksum file), which the installers install as SPM Studio's Mona
+    module without the network. Mona's code is not in this repository."""
+    files = sorted(Path(mona).glob('agent_hub-*.whl')) + [Path(mona) / 'agent_hub.pin.json', Path(mona) / 'SHA256SUMS.txt']
+    if len(files) < 3 or not all(f.is_file() for f in files):
+        sys.exit(f'{mona} holds no complete Mona release (run tools/fetch_mona.py first)')
+    plain = archive(out)
+    v = version()
+    top = f'SPM-Studio-{v}/'
+    z = out / f'SPM-Studio-{v}-with-Mona.zip'
+    with zipfile.ZipFile(plain) as src, zipfile.ZipFile(z, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+        for info in src.infolist():
+            zf.writestr(info, src.read(info.filename))
+        for f in files:
+            info = zipfile.ZipInfo.from_file(f, top + 'mona/' + f.name)
+            info.external_attr = (stat.S_IFREG | 0o644) << 16
+            info.compress_type = zipfile.ZIP_DEFLATED
+            zf.writestr(info, f.read_bytes())
+    print(z)
+    return z
+
+
 if __name__ == '__main__':
     cmd, arg = (sys.argv[1:] + ['', ''])[:2]
     if cmd == 'set-repo':
@@ -159,5 +183,7 @@ if __name__ == '__main__':
         print(notes(arg or version()))
     elif cmd in ('archive', 'zips'):
         archive(Path(arg or 'dist'))
+    elif cmd == 'archive-with-mona':
+        archive_with_mona(Path(arg or 'dist'), Path((sys.argv[3:] or ['mona-release'])[0]))
     else:
         sys.exit(__doc__)

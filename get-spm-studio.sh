@@ -14,6 +14,8 @@
 #
 # Options (environment variables):  SPM_VERSION=0.0.1   SPM_INSTALL_ARGS=--stage   SPM_REPO=owner/name
 #                                    SPM_SKIP_SYSTEM_PACKAGES=1 (no apt check)
+#                                    SPM_WITH_MONA=1 / 0 (add Mona, the AI assistant module, or not; a first install
+#                                    asks; an update keeps Mona when it is there)
 # Private repositories: the GitHub sign-in is taken from SPM_STUDIO_GITHUB_TOKEN, GH_TOKEN, GITHUB_TOKEN
 # or `gh auth token` (SPM_STUDIO_USE_GH_CLI=0 disables the latter). It is sent only to api.github.com,
 # through a temporary file readable only by you (never on the command line), and deleted afterwards.
@@ -107,7 +109,16 @@ if command -v spm-studio >/dev/null 2>&1 || [[ -x "$HOME/.local/bin/spm-studio" 
   say "Updating SPM Studio to $VERSION ($OS) from github.com/$REPO"
 else
   say "Installing SPM Studio $VERSION ($OS) from github.com/$REPO"
+  # v0.0.33: Mona (AI agents, calendar, to-do, e-mail) is a module: chosen now, or later in Settings › Updates
+  if [[ -z "${SPM_WITH_MONA:-}" ]]; then
+    if ask 'Also install Mona, the AI assistant (agents, calendar, to-do list, e-mail)? You can add or remove it later in Settings > Updates.'; then
+      SPM_WITH_MONA=1
+    else
+      SPM_WITH_MONA=0
+    fi
+  fi
 fi
+export SPM_WITH_MONA="${SPM_WITH_MONA:-}"
 
 if (( ${#AUTH[@]} )); then   # private: authenticated API archive (GitHub redirects to a signed URL; curl drops the header there)
   URL="$API/zipball/$TAG"

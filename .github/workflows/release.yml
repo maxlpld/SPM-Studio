@@ -114,7 +114,9 @@ jobs:
       - name: Release notes, archive and checksums
         run: |
           python tools/release_tools.py notes "$TAG" > release_notes.md
-          python tools/release_tools.py archive dist
+          # v0.0.33: two downloads: SPM Studio, and SPM Studio with Mona (the newest Mona release that fits, as a module)
+          python tools/fetch_mona.py mona-release
+          python tools/release_tools.py archive-with-mona dist mona-release
           python - <<'PY'
           from pathlib import Path
           import json, zipfile

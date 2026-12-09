@@ -64,28 +64,28 @@ def test_settings_show_literature_as_its_own_page_and_pi_setup_under_agents(monk
         ah_host.set_host(ah_host.Host())
 
 
-def test_follow_agent_hub_workflow_uses_only_the_builtin_token():
-    text = (ROOT / '.github' / 'workflows' / 'follow-agent-hub.yml').read_text(encoding='utf8')
-    assert "cron: '17 */6 * * *'" in text and 'workflow_dispatch' in text
+def test_mona_compatibility_workflow_uses_only_the_builtin_token():
+    """v0.0.33: Mona is a module; nothing is bundled, so the workflow only tests SPM Studio with the newest Mona."""
+    text = (ROOT / '.github' / 'workflows' / 'mona-compatibility.yml').read_text(encoding='utf8')
+    assert 'workflow_dispatch' in text and 'schedule' in text
     assert 'secrets.' not in text                         # only GITHUB_TOKEN (github.token)
-    assert 'tools/update_agent_hub.py' in text and '--skip-ci' in text
+    assert 'update_agent_hub' not in text and 'git push' not in text and 'gh pr create' not in text
     for os_name in ('ubuntu-latest', 'windows-latest', 'macos-latest'):
         assert os_name in text
-    assert 'gh pr create' in text and 'gh issue create' in text
-    assert 'Allow GitHub Actions to create and approve pull requests' in text
+    assert 'gh issue create' in text
+    suite = (ROOT / '.github' / 'workflows' / 'test-suite.yml').read_text(encoding='utf8')
+    assert 'tools/fetch_mona.py mona-release --pip' in suite and "grep -q 'Mona module: not installed' smoke.txt" in suite
+    assert not (ROOT / 'tools' / 'update_agent_hub.py').exists() and not (ROOT / 'tools' / 'vendor_agent_hub.py').exists()
 
 
-def test_update_tool_can_bundle_without_running_ci(monkeypatch, tmp_path):
-    import sys
-    sys.path.insert(0, str(ROOT / 'tools'))
-    import update_agent_hub as tool
-    calls = []
-    monkeypatch.setattr(tool, 'fetch', lambda tag, repo, into: {'pin': {}, 'wheel': None, 'sums': ''})
-    monkeypatch.setattr(tool, 'verify', lambda got, into: tmp_path)
-    monkeypatch.setattr(tool, 'install', lambda package, got, tag, repo: {'version': '9.9.9', 'commit': 'c' * 40,
-                                                                          'tree_sha256': 'a' * 64})
-    monkeypatch.setattr(tool.vendor, 'check', lambda: True)
-    monkeypatch.setattr(tool, 'run_ci', lambda allow_dirty: calls.append(allow_dirty) or True)
-    monkeypatch.setattr(tool.subprocess, 'run', lambda *a, **k: calls.append('git'))
-    assert tool.main(['v9.9.9', '--skip-ci']) == 0
-    assert calls == []                                    # no CI, no commit: the workflow tests and commits
+def test_installers_install_mona_from_the_download_or_keep_it():
+    """v0.0.33: the "with Mona" download installs its release offline; an update keeps Mona for those who used it."""
+    for name in ('install_spm_studio_clean.sh', 'install_spm_studio_macos.sh'):
+        text = (ROOT / name).read_text(encoding='utf8')
+        assert 'mona_module install --from "$ROOT/mona"' in text and 'mona_module ensure' in text, name
+        assert 'src/agent_hub' not in text and 'SPM_STUDIO_NO_STANDALONE_HUB=1' in text, name
+    ps1 = (ROOT / 'install_spm_studio_windows.ps1').read_text(encoding='utf8')
+    assert 'mona_module install --from $monaDir' in ps1 and 'mona_module ensure' in ps1 and 'src\\agent_hub' not in ps1
+    for name in ('get-spm-studio.sh', 'get-spm-studio.ps1'):
+        text = (ROOT / name).read_text(encoding='utf8')
+        assert 'SPM_WITH_MONA' in text and 'Also install Mona' in text, name

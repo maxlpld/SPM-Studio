@@ -113,6 +113,10 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle('SPM Studio')
         self.resize(1340,860)
+        # v0.0.33: Mona (the AI assistant, with the calendar and the to-do list) is a module that can be installed
+        # or not (Settings › Updates); without it nothing of it is shown
+        from spm_studio.assistant import mona_module
+        self.mona_available=mona_module.available()
         self.setAcceptDrops(True)
         self.settings=QSettings('SPM Studio','SPM Studio AI 0.7')
         # Existing persistent records from pre-v0.5.1 must never restore a scan
@@ -703,13 +707,18 @@ class MainWindow(QMainWindow):
         conf=doc_settings.load()
         self.latex_button.setVisible(bool(conf.get('latex_enabled')))
         self.slides_button.setVisible(bool(conf.get('slides_enabled')))
-        self.todo_button.setVisible(bool(conf.get('todo_enabled',True)))
-        self.calendar_button.setVisible(bool(conf.get('calendar_enabled',True)))
+        mona=bool(getattr(self,'mona_available',False))     # v0.0.33: Mona's to-do list and calendar
+        self.todo_button.setVisible(mona and bool(conf.get('todo_enabled',True)))
+        self.calendar_button.setVisible(mona and bool(conf.get('calendar_enabled',True)))
 
     def open_todo(self):
+        if not getattr(self,'mona_available',False):
+            return self._offer_mona()
         return self.documents.open_todo()
 
     def open_calendar(self):
+        if self.organizer is None:
+            return self._offer_mona()
         return self.organizer.open('calendar')
 
     def open_latex_editor(self):
@@ -1206,7 +1215,7 @@ class MainWindow(QMainWindow):
         self._action(view,'Logs','panel.logs',self._show_logs)
         self._action(view,'Show / hide logs','view.results',lambda:self.log_dock.setVisible(not self.log_dock.isVisible()))
         view.addSeparator()
-        view.addAction('Mona (AI assistant)',self.toggle_ai_assistant)
+        self._mona_menu_action=view.addAction('Mona (AI assistant)',self.toggle_ai_assistant)
         self._theme_menu=view.addMenu('Theme')
         # ---- Settings
         options=bar.addMenu('Se&ttings')
@@ -1245,6 +1254,12 @@ class MainWindow(QMainWindow):
     def _create_ai_dock(self):
         # v0.0.21: the AI assistant is Agent Hub (spm_studio/assistant). Nothing is imported or started until it is
         # first opened; then it is a docked panel that can be detached into its own window and docked back.
+        # v0.0.33: only when the Mona module is installed and on
+        if not self.mona_available:
+            self.ai_dock=None
+            self.organizer=None
+            self._apply_mona_presence()
+            return
         from spm_studio.assistant.controller import AssistantController
         from spm_studio.assistant.organizer import Organizer
         self.agent_hub_builtin=True                 # extensions: do not add a second assistant panel
@@ -1256,11 +1271,47 @@ class MainWindow(QMainWindow):
         # calendar, to-do reminders and (only when an account is connected) e-mail checks — no AI needed
         self.organizer=Organizer(self)
         self.organizer.start_background()
+        self._apply_mona_presence()
+
+    def _apply_mona_presence(self):
+        """v0.0.33: the Mona button, the to-do list and the calendar only when the Mona module is loaded."""
+        on=bool(getattr(self,'mona_available',False))
+        self.ai_toolbar_button.setVisible(on)
+        for name in ('todo_button','calendar_button'):
+            button=getattr(self,name,None)
+            if button is not None and not on:
+                button.setVisible(False)
+        action=getattr(self,'_mona_menu_action',None)
+        if action is not None:
+            action.setVisible(on)
 
     def open_ai_assistant(self):
+        if self.ai_dock is None:
+            return self._offer_mona()
         self.ai_dock.first_open()
 
+    def _offer_mona(self):
+        """v0.0.33: something asked for Mona while it is not installed: say where to install it."""
+        from spm_studio.core import paths as _paths
+        if _paths.automated_run():               # tests and the smoke test: a line in the log, never a modal box
+            try:
+                self._log('Mona is not installed: Settings › Updates › Install Mona.')
+            except Exception:
+                pass
+            return None
+        from PySide6.QtWidgets import QMessageBox
+        box=QMessageBox(QMessageBox.Icon.Information,'Mona is not installed',
+                        'Mona, the AI assistant with the calendar and the to-do list, is a module of SPM Studio. '
+                        'Install it in Settings › Updates.',QMessageBox.StandardButton.Close,self)
+        go=box.addButton('Open Settings › Updates',QMessageBox.ButtonRole.AcceptRole)
+        box.exec()
+        if box.clickedButton() is go:
+            self.open_settings('updates')
+        return None
+
     def toggle_ai_assistant(self):
+        if self.ai_dock is None:
+            return self._offer_mona()
         if self.ai_dock.is_open():
             self.ai_dock.close_panel()
         else:
@@ -1270,6 +1321,8 @@ class MainWindow(QMainWindow):
     def _keep_builtin_assistant(self):
         """v0.0.21: the assistant is built in. An older extension that adds its own assistant panel must not take
         over the Assistant button or Ctrl+Alt+A (newer extensions check ``agent_hub_builtin`` themselves)."""
+        if getattr(self,'ai_dock',None) is None:
+            return
         try:
             self.ai_toolbar_button.clicked.disconnect()
         except (RuntimeError,TypeError):
@@ -1284,6 +1337,8 @@ class MainWindow(QMainWindow):
 
     def open_assistant_settings(self):
         """The AI assistant's own settings window (every AI option is there)."""
+        if self.ai_dock is None:
+            return self._offer_mona()
         self.ai_dock.setup()
 
     @staticmethod
@@ -1469,7 +1524,16 @@ class MainWindow(QMainWindow):
 
     def _restyle_agent_hub(self):
         """v0.0.25: Agent Hub's own windows (calendar, to-do, e-mail, its main window) follow the new theme at once
-        through the host bridge: their icons and styles are rebuilt from the live colours."""
+        through the host bridge: their icons and styles are rebuilt from the live colours. v0.0.33: Mona's web pages
+        (the docked panel and its windows) get the new colours too."""
+        if not getattr(self,'mona_available',False):
+            return
+        for widget in QApplication.allWidgets():
+            if type(widget).__module__.startswith('agent_hub.') and callable(getattr(widget, 'push_theme', None)):
+                try:
+                    widget.push_theme()
+                except Exception:
+                    pass
         try:
             from agent_hub.ui import svg_icons
             svg_icons.refresh()

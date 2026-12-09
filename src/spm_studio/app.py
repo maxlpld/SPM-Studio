@@ -70,6 +70,8 @@ def main():
     win = MainWindow()
     win.show()
     note = hub_versions.info().get('note')
+    if not smoke_test:
+        _keep_mona_for_its_users(crash_log)
     if note and hasattr(win, 'log'):
         try:
             win.log(note)
@@ -89,3 +91,21 @@ def main():
 
 if __name__ == '__main__':
     raise SystemExit(main())
+
+
+def _keep_mona_for_its_users(log):
+    """v0.0.33: before, Mona came inside SPM Studio; now it is a module. Someone who used Mona and updated SPM Studio
+    without the installer's help gets it installed in the background (it starts with the next start). Nothing happens
+    when Mona was turned off, is installed, or was never used."""
+    import threading
+    from .assistant import mona_module
+    if mona_module.available() or mona_module.choice() is False or not mona_module.used_before():
+        return
+
+    def work():
+        result = mona_module.ensure()
+        try:
+            log.write(f"Mona module: {result.get('action')} {result.get('version') or result.get('reason', '')}\n")
+        except Exception:
+            pass
+    threading.Thread(target=work, name='mona-module', daemon=True).start()

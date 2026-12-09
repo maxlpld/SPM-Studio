@@ -54,6 +54,12 @@ def _isolated_agent_hub(tmp_path_factory, monkeypatch):
     read or write a real user's data, and the shared organizer / host never leak from one test to the next."""
     folder = tmp_path_factory.mktemp('agent-hub')
     monkeypatch.setenv('AGENT_HUB_DATA', str(folder))
+    # v0.0.33: since Mona 0.11 the to-do list, the calendar and the panel open Mona's web pages (Qt WebEngine), which
+    # cannot run on a headless test display (it crashes the test process). In-process Qt tests therefore use Mona's
+    # native windows, as the smoke test does; the web panel is tested in its own process
+    # (test_v0022::test_web_interface_in_the_docked_panel), which writes its own settings.
+    (folder / 'hub').mkdir()                                   # Mona's settings folder (agent_hub.paths.hub_dir)
+    (folder / 'hub' / 'settings.json').write_text('{"interface": "native"}', encoding='utf8')
     yield
     try:
         from agent_hub import host, organizer
@@ -64,3 +70,13 @@ def _isolated_agent_hub(tmp_path_factory, monkeypatch):
         common._bridge = None
     except Exception:
         pass
+
+
+def pytest_report_header(config):
+    """v0.0.33: which Mona the tests use (Mona is a module, installed in the test environment)."""
+    try:
+        from spm_studio.assistant import mona_module
+        found = [(c['version'], c['source']) for c in mona_module.candidates(use_standalone=False)]
+        return f'Mona for the tests: {found or "none (tests that need Mona fail)"}'
+    except Exception as exc:                              # never stops the run
+        return f'Mona for the tests: unknown ({exc})'

@@ -1,0 +1,89 @@
+name: Mona compatibility
+# v0.0.33: Mona is a separate module (installed from Settings › Updates, or by the "with Mona" download); nothing of it
+# is bundled in this repository any more, so a Mona release needs no SPM Studio release. Once a day (and on
+# Actions › Mona compatibility › Run workflow) the full test suite runs on Linux, Windows and macOS with the newest
+# Mona release that fits SPM Studio (the test suite installs it with tools/fetch_mona.py). When something fails, an
+# issue says which Mona release broke what; nothing is changed in the repository. Only the built-in GITHUB_TOKEN is used.
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: mona-compatibility
+  cancel-in-progress: false
+
+env:
+  MONA_REPO: maxlpld/Agent-Hub
+
+jobs:
+  latest:
+    name: Newest Mona release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$(gh release view -R "$MONA_REPO" --json tagName -q .tagName)"
+          echo "Newest Mona: $tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  linux:
+    name: Linux
+    needs: latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.12', '3.15']
+    uses: ./.github/workflows/test-suite.yml
+    with:
+      os: ubuntu-latest
+      python-version: ${{ matrix.python-version }}
+
+  windows-macos:
+    name: Windows / macOS
+    needs: latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+        python-version: ['3.12']
+    uses: ./.github/workflows/test-suite.yml
+    with:
+      os: ${{ matrix.os }}
+      python-version: ${{ matrix.python-version }}
+
+  report:
+    name: Issue when Mona breaks SPM Studio
+    needs: [latest, linux, windows-macos]
+    if: always() && needs.latest.result == 'success' && (needs.linux.result == 'failure' || needs.windows-macos.result == 'failure')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open an issue (once per Mona release)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.latest.outputs.tag }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Mona ${TAG#v}: SPM Studio tests fail with this Mona release"
+          if gh issue list -R "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number -q '.[0].number' | grep -q .; then
+            echo "An issue is already open: $title"; exit 0
+          fi
+          gh issue create -R "$GITHUB_REPOSITORY" --title "$title" --body "The test suite failed with Mona $TAG installed as SPM Studio's module: $RUN_URL
+
+          Mona and SPM Studio are released separately: fix it in Mona (a new Mona release), or in SPM Studio when the host contract changed."

@@ -54,7 +54,7 @@ class UpdatesPage(QWidget):
         self.setObjectName('SettingsUpdatesPageV0013')
         layout = QVBoxLayout(self)
         layout.setContentsMargins(4, 0, 10, 8)
-        _heading(layout, 'Updates', 'SPM Studio and private beta extensions are updated separately. Updating '
+        _heading(layout, 'Updates', 'SPM Studio, Mona and private beta extensions are updated separately. Updating '
                                     'SPM Studio never removes your profiles, scripts, scans, AI settings or to-dos.')
         box = QGroupBox('SPM Studio (stable)')
         v = QVBoxLayout(box)
@@ -77,6 +77,7 @@ class UpdatesPage(QWidget):
         self.auto.toggled.connect(self._auto)
         v.addWidget(self.auto)
         layout.addWidget(box)
+        layout.addWidget(MonaModuleBox(window, self))
         state = client.load_state()
         beta = QGroupBox('Private beta extensions')
         bv = QVBoxLayout(beta)
@@ -108,6 +109,122 @@ class UpdatesPage(QWidget):
         buttons.rejected.connect(dialog.reject)
         v.addWidget(buttons)
         dialog.exec()
+
+
+class MonaModuleBox(QGroupBox):
+    """v0.0.33: Mona, the AI assistant (with the calendar, the to-do list and e-mail), is a module: install it,
+    remove it, see which version runs. Mona updates itself on its own Updates page; SPM Studio's updates never
+    change it."""
+
+    def __init__(self, window, parent=None):
+        super().__init__('Mona, the AI assistant (module)', parent)
+        self.setObjectName('MonaModuleBoxV0033')
+        self.window_ = window
+        self.worker = None
+        v = QVBoxLayout(self)
+        v.addWidget(_hint('Mona brings the AI agents, the calendar, the to-do list and e-mail into SPM Studio. It is '
+                          'a separate module: it updates on its own (in Mona › Settings › Updates), and SPM Studio '
+                          'updates never change it. Without it, SPM Studio shows nothing of it.'))
+        self.status = QLabel('')
+        self.status.setObjectName('MonaModuleStatusV0033')
+        self.status.setWordWrap(True)
+        v.addWidget(self.status)
+        row = QHBoxLayout()
+        self.install_button = QPushButton('Install Mona')
+        self.install_button.setObjectName('MonaInstallV0033')
+        self.install_button.setProperty('primary', True)
+        self.install_button.clicked.connect(self.install)
+        self.uninstall_button = QPushButton('Uninstall Mona')
+        self.uninstall_button.setObjectName('MonaUninstallV0033')
+        self.uninstall_button.clicked.connect(self.uninstall)
+        self.open_button = QPushButton("Open Mona's updates")
+        self.open_button.setObjectName('MonaUpdatesV0033')
+        self.open_button.clicked.connect(self.open_updates)
+        self.restart_button = QPushButton('Restart SPM Studio')
+        self.restart_button.setObjectName('MonaRestartV0033')
+        self.restart_button.clicked.connect(self.restart)
+        for b in (self.install_button, self.uninstall_button, self.open_button, self.restart_button):
+            row.addWidget(b)
+        row.addStretch(1)
+        v.addLayout(row)
+        self.refresh()
+
+    def refresh(self, message: str = ''):
+        from spm_studio.assistant import mona_module
+        info = mona_module.info()
+        running = mona_module.available()
+        try:
+            copies = mona_module.candidates()
+        except OSError:
+            copies = []
+        if running:
+            where = {'user': 'the Mona module', 'environment': 'the Python environment',
+                     'standalone': 'the Mona app on this computer'}.get(info.get('source'), '')
+            text = f"Mona {info.get('active')} is running" + (f' ({where}).' if where else '.')
+        elif info.get('choice') is False:
+            text = 'Mona is not installed.'
+        elif copies:
+            text = f"Mona {copies[0]['version']} is installed: it starts with SPM Studio's next start."
+        else:
+            text = 'Mona is not installed.'
+        if info.get('note'):
+            text += ' ' + info['note']
+        self.status.setText(message or text)
+        installed_here = bool(copies) and info.get('choice') is not False
+        self.install_button.setVisible(not installed_here)
+        self.uninstall_button.setVisible(installed_here or running)
+        self.open_button.setVisible(running)
+        self.restart_button.setVisible(False)
+
+    def _busy(self, on: bool):
+        for b in (self.install_button, self.uninstall_button):
+            b.setEnabled(not on)
+
+    def install(self):
+        from spm_studio.assistant import mona_module
+        self._busy(True)
+        self.status.setText('Installing Mona…')
+        self.worker = Worker('install', lambda: mona_module.install(), self)
+        self.worker.done.connect(self._done)
+        self.worker.start()
+
+    def uninstall(self):
+        from spm_studio.assistant import mona_module
+        answer = QMessageBox.question(self, 'Uninstall Mona',
+                                      'Remove Mona from SPM Studio? Its chats, notes, calendar and settings stay on '
+                                      'this computer, so installing it again brings everything back.')
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        result = mona_module.uninstall()
+        self.refresh()
+        self.status.setText('Mona is removed from SPM Studio' + (' (versions ' + ', '.join(result['removed']) + ')'
+                                                                 if result['removed'] else '') +
+                            '. Restart SPM Studio to finish.')
+        self.restart_button.setVisible(True)
+        self.install_button.setVisible(True)
+        self.uninstall_button.setVisible(False)
+
+    def _done(self, tag, result, error):
+        self._busy(False)
+        if error is not None:
+            self.refresh(f'Mona could not be installed: {error}')
+            return
+        self.refresh()
+        self.status.setText(f"Mona {result.get('version', '')} is installed. Restart SPM Studio to start it.")
+        self.restart_button.setVisible(True)
+
+    def open_updates(self):
+        dock = getattr(self.window_, 'ai_dock', None)
+        if dock is None:
+            return
+        try:
+            dock.open_page('settings/updates')
+        except Exception:
+            dock.first_open()
+
+    def restart(self):
+        from spm_studio.ui.update_dialog import restart_app
+        restart_app(self.window_)
 
 
 # ====================================================================== Tutorials
