@@ -31,40 +31,58 @@ without AI.
 ## Contents
 
 [Installation](#installation) · [Launch](#launch) · [Guided tutorial](#guided-tutorial) · [Updating](#updating) · [Uninstall](#uninstall) ·
-[Features](#features) · [LaTeX & slides](#writing-papers-and-talks-latex-editor-presentation-editor-overleaf-optional) · [AI assistant](#ai-assistant-optional) · [Scientific scope](#scientific-scope-and-limitations) ·
+[Features](#features) · [LaTeX & slides](#writing-papers-and-talks-latex-editor-presentation-editor-overleaf-optional) · [AI assistant](#ai-assistant-optional-mona-a-module) · [Scientific scope](#scientific-scope-and-limitations) ·
 [Developers](#developers) · [Help and contributing](#help-bugs-and-contributing)
 
 ## Installation
 
+SPM Studio comes **with or without Mona**, the optional AI assistant (AI agents, calendar, to-do list, e-mail).
+Mona is a separate module: you can add or remove it later at any time in **Settings › Updates › Mona, the AI
+assistant (module)**, and it updates on its own, separately from SPM Studio (see [AI assistant](#ai-assistant-optional-mona-a-module)).
+
 Copy **one** command for your system into a terminal and press Enter. It downloads the newest released
 version, installs it **for your user only** (no administrator rights, its own private Python environment),
 runs a self-test and creates the app launcher. Run it as your normal user — never with `sudo` or
-*Run as administrator*. Running the same command again later updates SPM Studio.
+*Run as administrator*. Running the same command again later updates SPM Studio (and keeps Mona if it is there).
 
 **Ubuntu / Linux** (Terminal):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/maxlpld/SPM-Studio/main/get-spm-studio.sh | bash
+# SPM Studio alone
+curl -fsSL https://raw.githubusercontent.com/maxlpld/SPM-Studio/main/get-spm-studio.sh | SPM_WITH_MONA=0 bash
+# SPM Studio with Mona, the AI assistant
+curl -fsSL https://raw.githubusercontent.com/maxlpld/SPM-Studio/main/get-spm-studio.sh | SPM_WITH_MONA=1 bash
 ```
 
 **macOS** (Terminal; Python **3.12 recommended**, install via `brew install python@3.12` or [python.org](https://www.python.org/downloads/macos/). Supported: 3.12+ (subject to available wheels)):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/maxlpld/SPM-Studio/main/get-spm-studio.sh | bash
+# SPM Studio alone
+curl -fsSL https://raw.githubusercontent.com/maxlpld/SPM-Studio/main/get-spm-studio.sh | SPM_WITH_MONA=0 bash
+# SPM Studio with Mona, the AI assistant
+curl -fsSL https://raw.githubusercontent.com/maxlpld/SPM-Studio/main/get-spm-studio.sh | SPM_WITH_MONA=1 bash
 ```
 
 **Windows 10 / 11** (PowerShell — Start menu › type *PowerShell*; Python 3.12 is offered via winget if missing):
 
 ```powershell
-irm https://raw.githubusercontent.com/maxlpld/SPM-Studio/main/get-spm-studio.ps1 | iex
+# SPM Studio alone
+$env:SPM_WITH_MONA='0'; irm https://raw.githubusercontent.com/maxlpld/SPM-Studio/main/get-spm-studio.ps1 | iex
+# SPM Studio with Mona, the AI assistant
+$env:SPM_WITH_MONA='1'; irm https://raw.githubusercontent.com/maxlpld/SPM-Studio/main/get-spm-studio.ps1 | iex
 ```
+
+Not sure yet? The plain command (`curl -fsSL https://raw.githubusercontent.com/maxlpld/SPM-Studio/main/get-spm-studio.sh | bash`,
+on Windows `irm https://raw.githubusercontent.com/maxlpld/SPM-Studio/main/get-spm-studio.ps1 | iex`) asks you
+during the first install.
 
 Then open **SPM Studio** from the application menu, the Start menu or `~/Applications`.
 
 On Ubuntu/Debian the script offers to install the few Qt system libraries SPM Studio needs with `sudo apt`
 (it asks first; this is the only step that may ask for your password).
 
-A specific version: `curl … | SPM_VERSION=0.0.1 bash` (Windows: `$env:SPM_VERSION='0.0.1'; irm … | iex`).
+A specific version: `curl … | SPM_VERSION=0.0.1 bash` (Windows: `$env:SPM_VERSION='0.0.1'; irm … | iex`); it
+combines with `SPM_WITH_MONA`.
 
 ### Download the source archive instead
 
