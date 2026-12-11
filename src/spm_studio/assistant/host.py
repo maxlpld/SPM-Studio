@@ -130,6 +130,42 @@ class SPMHost(ah_host.Host):
         except Exception:
             return []
 
+    def code_folders(self) -> list[dict]:
+        """Mona's Code page (host contract 1.5, Mona 0.16): SPM Studio's folders, one click to open — the user's
+        scripts, the personalisation, the guides and scripts that come with the app, documents, data and settings.
+        Older Mona versions never call it."""
+        out = []
+        try:
+            from spm_studio.core import paths
+            out += [
+                {'name': 'My scripts', 'path': str(paths.scripts_dir()), 'hint': 'Your analysis scripts and README_SCRIPT.md'},
+                {'name': 'Personalisation', 'path': str(paths.customization_dir()), 'hint': 'Themes, prompts, extensions'},
+                {'name': 'SPM Studio (app)', 'path': str(paths.bundled_studio_root()), 'hint': 'Built-in scripts, guides and docs'},
+                {'name': 'Data', 'path': str(paths.data_dir()), 'hint': 'Runs, models, assistant files'},
+                {'name': 'Settings', 'path': str(paths.config_dir()), 'hint': 'Configuration files'},
+            ]
+        except Exception:
+            pass
+        try:
+            from spm_studio.documents import settings as ds
+            dc = ds.load()
+            out += [{'name': 'Documents', 'path': str(ds.documents_home()), 'hint': 'Your documents'},
+                    {'name': 'LaTeX', 'path': str(ds.latex_root(dc)), 'hint': 'LaTeX projects'},
+                    {'name': 'Slides', 'path': str(ds.slides_root(dc)), 'hint': 'Slide decks'}]
+        except Exception:
+            pass
+        try:
+            from .develop import staging_root
+            out.append({'name': 'Changes in progress', 'path': str(staging_root()), 'hint': 'Staged app changes'})
+        except Exception:
+            pass
+        seen, unique = set(), []
+        for f in out:
+            if f['path'] not in seen:
+                seen.add(f['path'])
+                unique.append(f)
+        return unique
+
     def workspace(self, key: str):
         try:
             from spm_studio.core import paths
