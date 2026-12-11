@@ -7,6 +7,16 @@ so write it for users. Add new versions **at the top**.
 The internal builds that preceded the GitHub project (0.7.0 – 0.8.3) are documented in
 [`docs/DEVELOPMENT_HISTORY.md`](docs/DEVELOPMENT_HISTORY.md).
 
+## 0.0.34 — 2026-12-11
+
+### SPM Studio's folders on Mona's Code page
+
+- With Mona 0.16 or newer, Mona's **Code** page lists SPM Studio's folders under *SPM Studio*: your scripts (with
+  `README_SCRIPT.md`), the personalisation, the app's own scripts and guides, documents, LaTeX, slides, data,
+  settings and the changes in progress. One click opens a folder with its files, the editor, Run and Mona, so the
+  scripts, the `.md` guides and the personalisation are right there to read or change.
+- Nothing changes with an older Mona; update Mona in Mona › Settings › Updates.
+
 ## 0.0.33 — 2026-12-09
 
 ### Mona is a module: install it or not, and it updates on its own
