@@ -290,14 +290,8 @@ _loaded: dict[str, object] = {}
 def load_enabled(api, beta_ok: bool) -> dict[str, str]:
     """Activate every enabled extension; ``{id: 'ok' | reason}``. Never raises."""
     report = {}
-    try:
-        # v0.0.21: the assistant engine is part of SPM Studio. Import it before any extension folder is put on
-        # sys.path, so an extension that still ships its own copy can never replace the built-in one.
-        # v0.0.33: Mona is a module: loaded through mona_module (and not at all when it is off or not installed)
-        from spm_studio.assistant import mona_module
-        mona_module.available()
-    except Exception:
-        pass
+    # v0.0.36: Mona is a separate app and never runs inside SPM Studio, so nothing of it is imported here (an
+    # extension that still ships an old copy of the assistant cannot reach SPM Studio's Mona button either).
     for ext_id, info in installed().items():
         d = info['descriptor']
         if not info['enabled']:

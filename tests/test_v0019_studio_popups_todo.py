@@ -194,33 +194,7 @@ def _outline_settings_and_order_of_channel_tiles(window, app):
     dialog.close()
 
 
-def _todo_is_a_compact_post_it_window(window, app):
-    # v0.0.21: the upgraded to-do window still works as a small post-it (one column below 640 px)
-    from PySide6.QtCore import Qt
-    win = window.documents.open_todo()
-    for _ in range(3):                      # the window narrows step by step, like a drag of its edge
-        win.resize(380, 560)
-        app.processEvents()
-    assert win.width() <= 480 and win.height() <= 700
-    assert win.compact_mode and not win.side.isVisible() and win.nav_combo.isVisible()
-    win.select_view('all')
-    win.quick.setText('Measure the step height')
-    win.quick_add()
-    assert win.tasks.count() == 1 and win.org.todo.counts()['completed'] == 0
-    win.select_view('notes')
-    assert win.stack.currentWidget() is win.notes
-    win.set_pinned(True)
-    assert win.windowFlags() & Qt.WindowType.WindowStaysOnTopHint
-    win.set_pinned(False)
-    assert not win.windowFlags() & Qt.WindowType.WindowStaysOnTopHint
-    win.resize(1100, 700)
-    app.processEvents()
-    assert not win.compact_mode and win.side.isVisible()
-    win.close()
-
-
 def test_main_window_studio_outline_and_todo(window, app):
-    """One main window for the three checks (window creation is slow on CI runners)."""
+    """One main window for the checks (0.0.36: the to-do list is in Mona) (window creation is slow on CI runners)."""
     _studio_theme_applies_overlay_and_tones(window, app)
     _outline_settings_and_order_of_channel_tiles(window, app)
-    _todo_is_a_compact_post_it_window(window, app)

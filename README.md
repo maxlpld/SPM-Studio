@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version 0.0.35" src="https://img.shields.io/badge/version-0.0.35-57758B">
+  <img alt="Version 0.0.36" src="https://img.shields.io/badge/version-0.0.36-57758B">
   <img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-3776AB">
   <img alt="Linux, Windows, macOS" src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS-555555">
   <img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-2E7D32">
@@ -31,19 +31,20 @@ without AI.
 ## Contents
 
 [Installation](#installation) · [Launch](#launch) · [Guided tutorial](#guided-tutorial) · [Updating](#updating) · [Uninstall](#uninstall) ·
-[Features](#features) · [LaTeX & slides](#writing-papers-and-talks-latex-editor-presentation-editor-overleaf-optional) · [AI assistant](#ai-assistant-optional-mona-a-module) · [Scientific scope](#scientific-scope-and-limitations) ·
+[Features](#features) · [LaTeX & slides](#writing-papers-and-talks-latex-presentations-overleaf) · [AI assistant](#ai-assistant-optional-mona-a-module) · [Scientific scope](#scientific-scope-and-limitations) ·
 [Developers](#developers) · [Help and contributing](#help-bugs-and-contributing)
 
 ## Installation
 
-SPM Studio comes **with or without Mona**, the optional AI assistant (AI agents, calendar, to-do list, e-mail).
-Mona is a separate module: you can add or remove it later at any time in **Settings › Updates › Mona, the AI
-assistant (module)**, and it updates on its own, separately from SPM Studio (see [AI assistant](#ai-assistant-optional-mona-a-module)).
+SPM Studio comes **with or without Mona**, the optional AI assistant app (AI agents, LaTeX and presentations,
+calendar, to-do list, e-mail). Mona is a program of its own: *with Mona* installs the full Mona app next to SPM
+Studio; you can also add it later in **Settings › Updates › Mona, the AI assistant**. Each works alone and updates
+on its own; together they work as one (see [AI assistant](#ai-assistant-optional-mona-a-module)).
 
 Copy **one** command for your system into a terminal and press Enter. It downloads the newest released
 version, installs it **for your user only** (no administrator rights, its own private Python environment),
 runs a self-test and creates the app launcher. Run it as your normal user — never with `sudo` or
-*Run as administrator*. Running the same command again later updates SPM Studio (and keeps Mona if it is there).
+*Run as administrator*. Running the same command again later updates SPM Studio (and keeps Mona if it is there; Mona updates itself).
 
 **Ubuntu / Linux** (Terminal):
 
@@ -87,8 +88,8 @@ combines with `SPM_WITH_MONA`.
 ### Download the source archive instead
 
 Prefer a ZIP? Each release on [GitHub Releases](https://github.com/maxlpld/SPM-Studio/releases) has two downloads:
-**SPM-Studio-<version>.zip** (SPM Studio alone) and **SPM-Studio-<version>-with-Mona.zip** (with Mona, the AI
-assistant with the calendar, the to-do list and e-mail, installed as a module). Extract one and run the installer for your system (`install_spm_studio_clean.sh`, `install_spm_studio_macos.command`, or `install_spm_studio_windows.bat`). Detailed instructions: [Ubuntu](INSTALL_README_Ubuntu.md) · [macOS](INSTALL_README_macOS.md) · [Windows](INSTALL_README_Windows.md).
+**SPM-Studio-<version>.zip** (SPM Studio alone) and **SPM-Studio-<version>-with-Mona.zip** (with the Mona app,
+the AI assistant with LaTeX, presentations, the calendar, the to-do list and e-mail). Extract one and run the installer for your system (`install_spm_studio_clean.sh`, `install_spm_studio_macos.command`, or `install_spm_studio_windows.bat`). Detailed instructions: [Ubuntu](INSTALL_README_Ubuntu.md) · [macOS](INSTALL_README_macOS.md) · [Windows](INSTALL_README_Windows.md).
 
 ### About the one-line commands
 
@@ -228,64 +229,49 @@ it to any AI agent to build or adapt something for SPM Studio.
 results and plots) in a row, a triangle or a grid; **Save as export profile…** keeps the whole figure under a
 name for later scans.
 
-## Writing papers and talks: LaTeX editor, presentation editor, Overleaf (optional)
+## Writing papers and talks: LaTeX, presentations, Overleaf
 
-Switch them on in **Settings › Documents**; a **LaTeX** and/or a **Slides** button then appears in the header.
-Each opens a start screen (*new from a template* · *open* · *import* · *recent*) and then its own window, in
-the same design as the scan window. Projects are ordinary folders, created with the project name in a default
-place you choose in Settings (and changeable for every project).
+Since 0.0.36 the **LaTeX editor** and the **presentation editor** are pages of **Mona** (after *Code*), with the
+same options as before — so you can write your paper or your slides from anywhere, also from your phone, and ask
+Mona to write or correct them. SPM Studio no longer has *LaTeX* and *Slides* buttons. Your projects of earlier
+versions are copied into Mona once (the originals stay where they were).
 
-- **LaTeX editor** — in the spirit of Overleaf: project files, outline, a source editor with syntax colours,
-  completion of commands, `\ref`/`\cite` and file names, brackets and `\begin…\end`, find/replace; a
-  formatting bar (sections, bold, math, symbols, lists, figures, tables, references); a **live PDF** next to the
-  source, **Recompile** (Ctrl+Enter) and an **Auto-compile** button that rebuilds the PDF while you type;
-  errors and warnings with their line (click to jump) and *Ask the assistant to fix*; pdfLaTeX, XeLaTeX,
-  LuaLaTeX, latexmk or Tectonic; *Download source (.zip)*, *Download PDF*, *Save as*, *Save as template*.
-  Uses the TeX installation of your computer (TeX Live, MacTeX or MiKTeX).
-- **Presentation editor** — in the spirit of PowerPoint: slide thumbnails (drag to reorder), layouts, text
-  boxes, **LaTeX boxes** (type LaTeX, it is compiled and shown automatically), pictures, **animated GIFs**,
-  **videos**, shapes and arrows, themes (colours, fonts, title band, footer, slide numbers), speaker notes,
-  undo/redo, full-screen slide show with transitions, export to **PDF**, **PowerPoint (.pptx)** and PNG, import
-  of `.pptx` files.
-- **Connected to the scan window** — *Export…* asks where the figure goes: a folder, the LaTeX document (copied
-  to `figures/`, inserted with `\includegraphics` and a caption), a presentation (new or current slide) and/or
-  **Overleaf** (project and folder of your choice) — any combination at once. Analysis results and graphs of the
-  Logs panel can be sent the same way (right-click › *Send to…*), and both editors have a *From SPM Studio*
-  button.
-- **Overleaf** — through Overleaf's Git integration: paste a Git token and the address of your projects in
-  Settings, then upload figures into any folder, import a whole project into the LaTeX editor, and push/pull
-  your edits.
-- **Templates** — LaTeX and presentation templates are imported, created, edited, exported and shared in
-  *Settings › Library* like profiles; their folders contain a `README.md` explaining how to build one.
-- **The assistant helps here too**: it can read the open document, write and fix LaTeX, compile, build slides,
-  add LaTeX boxes and speaker notes — with every assistant, in plain chat too, and every change can be undone.
+What stays in SPM Studio, and works together with Mona:
+
+- **Export… › into a document** — when Mona is running, *Export…* (and right-click › *Send to…* on results and
+  graphs) can put the figure into a Mona LaTeX project (copied to `figures/`, inserted with `\includegraphics`
+  and a caption) or a Mona presentation (new or current slide), on this computer or on your Mona server. In
+  Mona, the LaTeX and Presentations pages have a *From SPM Studio* button that asks SPM Studio for the open scan.
+- **Overleaf** — upload figures into any folder of an Overleaf project, through Overleaf's Git integration
+  (Settings › Documents). Mona's LaTeX page links, imports, pushes and pulls whole projects.
+- **Templates** — LaTeX and presentation templates of *Settings › Library* are offered by Mona's pages too.
 
 Guide: [`docs/DOCUMENTS.md`](docs/DOCUMENTS.md).
 
 ## AI assistant (optional): Mona, a module
 
-Since 0.0.33 the AI assistant, **Mona**, is a separate module that you install or not:
+**Mona** is a separate app — the AI assistant with chats and agents, Code, LaTeX, Presentations, Calendar,
+To-do, Notes and E-mail — on the computer, on your own server, and on the phone. SPM Studio and Mona are two
+programs: each works perfectly alone; when you have both, they work together.
 
-* **Install / uninstall** in **Settings › Updates › Mona, the AI assistant (module)** — or take the *with Mona*
-  download, or answer *yes* when the one-command installer asks. Without Mona, SPM Studio shows nothing of it
-  (no Mona button, no to-do list or calendar). Uninstalling keeps Mona's chats, notes and calendar on the computer.
-* **Updates on its own.** Mona lives in its own folder (Mona's data folder › `versions`), outside SPM Studio's
-  install. Mona's own Updates page updates only Mona; SPM Studio's updates never change Mona. You can also run the
-  standalone Mona app: SPM Studio uses whichever copy is newest.
-* **Looks like SPM Studio.** Inside SPM Studio, Mona follows the theme you choose in SPM Studio (Mona ›
-  Settings › Personalisation can keep Mona's own theme instead).
-* Updating from 0.0.32 or earlier, where Mona came inside SPM Studio: the installer (or the first start) installs
-  Mona as a module for you, when you used it.
+* **Install** — take the *with Mona* download, answer *yes* when the one-command installer asks, or use
+  **Settings › Updates › Mona, the AI assistant** › *Install Mona*. It installs the real Mona app (with its own
+  launcher), not a part of SPM Studio. Without Mona, SPM Studio shows nothing of it.
+* **The Mona button** (or Ctrl+Alt+A) opens the Mona app. Calendar and To-do are in Mona: SPM Studio has no
+  buttons for them any more.
+* **Your scripts in Mona's Code page.** SPM Studio registers its folders with the Mona you use, by category:
+  *Scripts* (yours, and the built-in ones to read), *Personalisation* (themes, export profiles, colour maps,
+  templates …) and *Results* of the folder you work in — each with its guide (`README.md`) for the agents.
+* **From anywhere.** When Mona runs on a server, Mona keeps a copy of these folders that SPM Studio keeps in step
+  both ways: ask Mona from your phone to patch a script, and SPM Studio has the change when you open it again (or
+  at once when it is open). Changed on both sides at once: nothing is lost — the other version is saved next to
+  it as `<name>.from-mona.<ext>`.
+* **They work together while SPM Studio is open.** Mona's agents know what is open (scan, channels, script,
+  newest results) and can read it, reload or run a script with options and look at the figures it made, open a
+  scan, or export the open scan into a LaTeX project or a presentation.
+* **Updates** — each updates on its own; SPM Studio's updates never change Mona.
 
-
-The **Assistant** button (or Ctrl+Alt+A) opens the assistant as a **panel docked in the main window**; one click
-moves it into a window of its own on any screen, and back — without stopping anything. It is Mona (installed as a
-module, see above): chats and projects, several chats at the same time,
-approval cards, brainstorming before execution, voice input, routing profiles, and a usage ring per connected
-account. Nothing of it starts, and nothing AI-related appears anywhere else, until you open it. Every AI option —
-providers and accounts, models and routing, permissions, voice, usage, e-mail accounts, calendar sync, literature
-sources, SPM Studio's own Pi setup — is in **its own settings** (gear button in the panel); SPM Studio's Settings
-keep one line: *AI assistant: open its settings*.
+Mona's own settings (gear button in Mona) hold every AI option:
 
 | Choice | For whom | What it does |
 |---|---|---|
@@ -305,9 +291,9 @@ keep one line: *AI assistant: open its settings*.
 - **Limits:** coding agents are not an operating-system sandbox, and a generated tool is not scientifically
   validated by passing a syntax check. Read [`SECURITY.md`](SECURITY.md) before giving an agent full access.
 
-## Calendar, to-do and e-mail
+## Calendar, to-do and e-mail (in Mona)
 
-These work **without any AI connected** (header buttons *Calendar* and *To-do*):
+These are pages of the Mona app and work **without any AI connected**:
 
 - **Calendar** — day, week, month and schedule views like a web calendar, several calendars with colours,
   create by click or drag, move and resize by drag, repeating events with exceptions, time zones, several

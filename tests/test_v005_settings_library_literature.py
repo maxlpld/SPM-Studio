@@ -541,10 +541,9 @@ def test_dock_close_buttons_are_large_enough_to_see(window):
     from PySide6.QtWidgets import QApplication
     from spm_studio.shared.appearance import DOCK_CLOSE_BUTTON, DOCK_CLOSE_ICON
     assert DOCK_CLOSE_ICON >= 18 and DOCK_CLOSE_BUTTON >= 26
-    window.log_dock.show()
-    window.ai_dock.show()                           # v0.0.21: the assistant (Agent Hub) panel
+    window.log_dock.show()                          # 0.0.36: Mona is an app of its own, not a panel
     QApplication.processEvents()
-    for dock in (window.log_dock, window.ai_dock.dock):
+    for dock in (window.log_dock,):
         close = dock.spm_close_button
         assert close.isVisible() and close.width() >= 26 and close.height() >= 26
         assert close.iconSize().width() >= 18 and not close.icon().isNull()

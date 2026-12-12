@@ -268,43 +268,80 @@ def test_no_ai_options_left_in_the_main_settings(tmp_path, monkeypatch):
 
 
 def test_main_window_starts_without_any_ai_import(tmp_path):
-    """No start-up cost: creating the main window imports no AI engine, backend or provider module."""
+    """No start-up cost: creating the main window imports no AI engine, backend or provider module (0.0.36: and
+    nothing of Mona at all — Mona is an app of its own)."""
     code = ('import sys\nfrom PySide6.QtWidgets import QApplication\napp = QApplication([])\n'
             'from spm_studio.ui.main_window import MainWindow\nw = MainWindow()\napp.processEvents()\n'
-            "bad = sorted(m for m in sys.modules if m.startswith(('agent_hub.core', 'agent_hub.agents', "
-            "'agent_hub.ui.window', 'spm_studio.ai.pi_rpc', 'spm_studio.ai.providers', 'spm_studio.ai.setup_ui', "
-            "'spm_studio.ai.judge')))\nprint('BAD', bad, flush=True)\nw.show()\nw.ai_dock.toggle()\n"
-            "app.processEvents()\nprint('OPEN', 'agent_hub.core' in sys.modules and w.ai_dock.is_open(), flush=True)\n"
+            "bad = sorted(m for m in sys.modules if m.startswith(('agent_hub', 'spm_studio.ai.pi_rpc', "
+            "'spm_studio.ai.providers', 'spm_studio.ai.setup_ui', 'spm_studio.ai.judge')))\n"
+            "print('BAD', bad, flush=True)\nw.show()\nw.ai_toolbar_button.click()\napp.processEvents()\n"
+            "print('STILL', not any(m.startswith('agent_hub') for m in sys.modules), flush=True)\n"
             "w.close()\napp.processEvents()\n")
+    fake = tmp_path / 'agent-hub'
+    fake.write_text('#!/bin/sh\necho \'{"mode": "local", "running": false}\'\n')
+    fake.chmod(0o755)
     env = {**os.environ, 'QT_QPA_PLATFORM': 'offscreen', 'PYTHONPATH': str(SRC), 'HOME': str(tmp_path),
            'XDG_DATA_HOME': str(tmp_path / 'd'), 'XDG_CONFIG_HOME': str(tmp_path / 'c'),
-           'XDG_CACHE_HOME': str(tmp_path / 'k'), 'AGENT_HUB_DATA': str(tmp_path / 'hub')}
-    (tmp_path / 'hub' / 'hub').mkdir(parents=True, exist_ok=True)   # offscreen: Mona's native panel, see conftest
-    (tmp_path / 'hub' / 'hub' / 'settings.json').write_text('{"interface": "native"}', encoding='utf8')
+           'XDG_CACHE_HOME': str(tmp_path / 'k'), 'AGENT_HUB_DATA': str(tmp_path / 'hub'),
+           'SPM_MONA_COMMAND': str(fake)}
     out = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, env=env, timeout=240).stdout
     assert 'BAD []' in out, out
-    assert 'OPEN True' in out, out
+    assert 'STILL True' in out, out
 
 
-def test_calendar_and_todo_work_without_ai(tmp_path, monkeypatch):
+def test_calendar_and_todo_open_mona(tmp_path, monkeypatch):
+    """0.0.36: the calendar and the to-do list are Mona's pages; SPM Studio's former entries open Mona."""
     monkeypatch.setenv('HOME', str(tmp_path / 'home'))
+    monkeypatch.setenv('SPM_MONA_COMMAND', sys.executable)
     (tmp_path / 'home').mkdir()
     from PySide6.QtWidgets import QApplication
     QApplication.instance() or QApplication([])
+    from spm_studio.assistant import mona_app
+    launched = []
+    monkeypatch.setattr(mona_app, 'launch', lambda *a: launched.append(a) or True)
     from spm_studio.ui.main_window import MainWindow
     win = MainWindow()
-    cal = win.open_calendar()
-    cal.org.create_event({'title': 'Beamtime', 'start': '2026-12-02T08:00:00', 'end': '2026-12-02T12:00:00'})
-    cal.set_date(dt.date(2026, 12, 2))
-    cal.set_view('week')
-    assert [o['title'] for o in cal.grid.occ] == ['Beamtime']
-    todo = win.open_todo()
-    todo.quick.setText('Order liquid helium tomorrow #lab')
-    todo.quick_add()
-    assert any(t['title'] == 'Order liquid helium' for t in todo.org.todo.tasks())
-    assert 'agent_hub.core' not in sys.modules or win.ai_dock.core is None
-    cal.close()
-    todo.close()
+    try:
+        assert not win.calendar_button.isVisibleTo(win) and not win.todo_button.isVisibleTo(win)
+        win.open_calendar()
+        win.open_todo()
+        assert len(launched) == 2
+    finally:
+        if win.mona is not None:
+            win.mona.stop()
+        win.close()
+
+
+def test_an_older_extension_cannot_replace_the_mona_button(tmp_path, monkeypatch):
+    monkeypatch.setenv('HOME', str(tmp_path / 'home'))
+    monkeypatch.setenv('SPM_MONA_COMMAND', sys.executable)
+    (tmp_path / 'home').mkdir()
+    from PySide6.QtGui import QKeySequence, QShortcut
+    from PySide6.QtWidgets import QApplication, QLabel
+    QApplication.instance() or QApplication([])
+    from spm_studio.assistant import mona_app
+    launched = []
+    monkeypatch.setattr(mona_app, 'launch', lambda *a: launched.append(a) or True)
+    from spm_studio.ui.main_window import MainWindow
+    win = MainWindow()
+    hijacked = []
+    try:                                               # what an older extension did at activation
+        win.ai_toolbar_button.clicked.disconnect()
+    except (RuntimeError, TypeError):
+        pass
+    win.ai_toolbar_button.clicked.connect(lambda *_: hijacked.append('button'))
+    foreign = QShortcut(QKeySequence('Ctrl+Alt+A'), win)
+    win.extension_api.settings_pages['ext:old-ext:agent-hub'] = ('old-ext', 'Old assistant', lambda p: QLabel('x'))
+    win._keep_builtin_assistant()
+    assert not foreign.isEnabled() and win._assistant_shortcut.isEnabled()
+    win.ai_toolbar_button.click()
+    assert hijacked == [] and launched == [()]
+    from spm_studio.ui.settings_dialog import SettingsDialog
+    dialog = SettingsDialog(win, 'general')
+    assert 'ext:old-ext:agent-hub' not in dialog._page_keys
+    dialog.close()
+    if win.mona is not None:
+        win.mona.stop()
     win.close()
 
 
@@ -376,44 +413,12 @@ def test_public_tree_privacy_scan():
 
 
 # ------------------------------------------------------------------ older extensions with their own assistant
-def test_an_older_extension_cannot_replace_the_built_in_assistant(tmp_path, monkeypatch):
-    monkeypatch.setenv('HOME', str(tmp_path / 'home'))
-    (tmp_path / 'home').mkdir()
-    from PySide6.QtGui import QKeySequence, QShortcut
-    from PySide6.QtWidgets import QApplication, QLabel
-    QApplication.instance() or QApplication([])
-    from spm_studio.ui.main_window import MainWindow
-    win = MainWindow()
-    hijacked = []
-    try:                                               # what an older extension did at activation
-        win.ai_toolbar_button.clicked.disconnect()
-    except (RuntimeError, TypeError):
-        pass
-    win.ai_toolbar_button.clicked.connect(lambda *_: hijacked.append('button'))
-    foreign = QShortcut(QKeySequence('Ctrl+Alt+A'), win)
-    win.extension_api.settings_pages['ext:old-ext:agent-hub'] = ('old-ext', 'Old assistant', lambda p: QLabel('x'))
-    win._keep_builtin_assistant()
-    assert not foreign.isEnabled() and win._assistant_shortcut.isEnabled()
-    win.ai_toolbar_button.click()
-    assert hijacked == [] and win.ai_dock.is_open() in (True, False)
-    from spm_studio.ui.settings_dialog import SettingsDialog
-    dialog = SettingsDialog(win, 'general')
-    assert 'ext:old-ext:agent-hub' not in dialog._page_keys
-    dialog.close()
-    win.ai_dock.close_panel()
-    win.close()
-
-
-def test_extension_copy_of_the_engine_never_shadows_the_built_in_one(tmp_path, monkeypatch):
-    real = _mona_package()
-    shadow = tmp_path / 'ext' / 'agent_hub'
-    shadow.mkdir(parents=True)
-    (shadow / '__init__.py').write_text("__version__ = '0.0.0-shadow'\n", encoding='utf8')
+def test_loading_extensions_imports_nothing_of_mona(monkeypatch):
+    """0.0.36: Mona is an app of its own; SPM Studio never imports it, so an extension's old copy of the assistant
+    engine has nothing to replace."""
     for name in [m for m in sys.modules if m == 'agent_hub' or m.startswith('agent_hub.')]:
         monkeypatch.delitem(sys.modules, name)
     from spm_studio.beta import extensions
     monkeypatch.setattr(extensions, 'installed', lambda: {})
-    extensions.load_enabled(None, False)                # imports the built-in engine first
-    monkeypatch.syspath_prepend(str(tmp_path / 'ext'))
-    import agent_hub
-    assert agent_hub.__version__ != '0.0.0-shadow' and Path(agent_hub.__file__).resolve().parent == real
+    extensions.load_enabled(None, False)
+    assert not any(m == 'agent_hub' or m.startswith('agent_hub.') for m in sys.modules)

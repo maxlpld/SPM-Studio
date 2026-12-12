@@ -66,32 +66,29 @@ def test_command_line_status_and_uninstall(home):
 
 
 # ------------------------------------------------------------------ SPM Studio without Mona
+# 0.0.36: Mona is a separate app (see test_v0036_mona_app); SPM Studio finds it by its command, which the tests set.
 WITHOUT = '''
 import sys
 from PySide6.QtWidgets import QApplication
 app = QApplication([])
-from spm_studio.assistant import hub_versions
-hub_versions.activate()
 from spm_studio.ui.main_window import MainWindow
 w = MainWindow()
 w.show(); app.processEvents()
 print('LOADED', 'agent_hub' in sys.modules, flush=True)
-print('DOCK', w.ai_dock is None and w.organizer is None, flush=True)
+print('DOCK', w.ai_dock is None and w.organizer is None and w.mona is None, flush=True)
 print('BUTTONS', w.ai_toolbar_button.isVisible(), w.todo_button.isVisible(), w.calendar_button.isVisible(), flush=True)
 print('MENU', w._mona_menu_action.isVisible(), flush=True)
 from spm_studio.beta.settings_pages import MonaModuleBox
 box = MonaModuleBox(w)
-print('UPDATES', box.install_button.isVisibleTo(box), box.uninstall_button.isVisibleTo(box), box.status.text(), flush=True)
+print('UPDATES', box.install_button.isVisibleTo(box), box.open_button.isVisibleTo(box), box.status.text(), flush=True)
 w.close(); app.processEvents()
 '''
 
 
 def test_spm_studio_without_mona_shows_nothing_of_it(home):
     pytest.importorskip('PySide6')
-    (home / 'config' / 'spm-studio-ai').mkdir(parents=True)
-    (home / 'config' / 'spm-studio-ai' / 'mona.json').write_text('{"enabled": false}')
     env = {**os.environ, 'QT_QPA_PLATFORM': os.environ.get('QT_QPA_PLATFORM', 'offscreen'), 'PYTHONPATH': str(SRC),
-           'SPM_STUDIO_NO_STANDALONE_HUB': '1'}
+           'SPM_STUDIO_NO_STANDALONE_HUB': '1', 'SPM_MONA_COMMAND': 'none'}
     out = subprocess.run([sys.executable, '-c', WITHOUT], capture_output=True, text=True, env=env, timeout=240).stdout
     assert 'LOADED False' in out and 'DOCK True' in out, out
     assert 'BUTTONS False False False' in out and 'MENU False' in out, out
@@ -99,21 +96,24 @@ def test_spm_studio_without_mona_shows_nothing_of_it(home):
 
 
 # ------------------------------------------------------------------ with Mona
-def test_with_mona_the_updates_page_offers_uninstall_and_the_theme_reaches_mona(home):
+def test_with_mona_the_updates_page_offers_to_open_it_and_the_theme_reaches_old_pages(home, tmp_path, monkeypatch):
     pytest.importorskip('PySide6')
     os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+    fake = tmp_path / 'agent-hub'
+    fake.write_text('#!/bin/sh\necho \'{"mode": "local", "running": false}\'\n')
+    fake.chmod(0o755)
+    monkeypatch.setenv('SPM_MONA_COMMAND', str(fake))
     from PySide6.QtWidgets import QApplication, QWidget
     QApplication.instance() or QApplication([])
-    from spm_studio.assistant import mona_module
     from spm_studio.ui.main_window import MainWindow
     win = MainWindow()
-    assert mona_module.available() and win.mona_available and win.ai_dock is not None
+    assert win.mona_available and win.mona is not None and win.ai_dock is None
     assert not win.ai_toolbar_button.isHidden()
     from spm_studio.beta.settings_pages import MonaModuleBox
     box = MonaModuleBox(win)
-    assert box.uninstall_button.isVisibleTo(box) and not box.install_button.isVisibleTo(box)
-    assert 'is running' in box.status.text()
-    # Mona's web pages get SPM Studio's new colours when the theme changes
+    assert box.open_button.isVisibleTo(box) and not box.install_button.isVisibleTo(box)
+    assert 'Mona is installed' in box.status.text()
+    # pages of Mona shown by an older copy still get SPM Studio's new colours when the theme changes
     pushed = []
     page_type = type('HubWebView', (QWidget,), {'__module__': 'agent_hub.shell',
                                                  'push_theme': lambda self: pushed.append(1)})

@@ -1,19 +1,26 @@
-# LaTeX editor, presentation editor and Overleaf (SPM Studio 0.0.8)
+# LaTeX, presentations and Overleaf — now in Mona (SPM Studio 0.0.36)
 
-Both editors are optional. Switch them on in **Settings › Documents**:
+Since SPM Studio 0.0.36 the LaTeX editor and the presentation editor are **pages of Mona**, the AI assistant app
+(*LaTeX* and *Presentations*, after *Code*), with the same options as the editors that were in SPM Studio — so
+you can work on them from any device, phone included, and ask Mona to write or correct them. SPM Studio no longer
+has *LaTeX* or *Slides* buttons. When Mona is installed, SPM Studio copies your earlier projects into Mona once
+(`~/Documents/Mona/LaTeX` and `~/Documents/Mona/Presentations`, or the server's documents folder); the originals
+are kept.
 
-* **Show the LaTeX button in the main window** — the *LaTeX* button appears in the header;
-* **Show the Slides button in the main window** — the *Slides* button appears in the header.
+What SPM Studio still does, together with Mona:
 
-Each button opens a start screen: **New** (choose a template, a name and where to save it), **Open**,
-**Import** (an Overleaf *Download source* `.zip`, a LaTeX folder, a project from Overleaf, or a PowerPoint
-file for slides) and **Recent**. The project then opens in its own window; several can be open at once.
+* **Export… › into a LaTeX project or a presentation of Mona** (the boxes appear while Mona runs), and
+  right-click › *Send to…* on results and graphs;
+* **Overleaf**: upload a figure into a folder of an Overleaf project (*Settings › Documents*);
+* the LaTeX and presentation **templates** of *Settings › Library*, which Mona's pages offer too.
+
+The rest of this page describes the editors as they are in Mona (the menus are the same; Mona's own guide has
+the details). Where it says *the assistant*, read *Mona*.
 
 ## Where projects are saved
 
 Every new project is a **folder with the project name** inside the default folder of *Settings ›
-Documents* (`~/Documents/SPM Studio/LaTeX` and `~/Documents/SPM Studio/Presentations` unless you choose
-others). The start screen lets you pick another place for each project (*Save in › Change…*). *Menu ›
+Documents* (`~/Documents/Mona/LaTeX` and `~/Documents/Mona/Presentations`). The start screen lets you pick another place for each project (*Save in › Change…*). *Menu ›
 Save as…* copies a project to any other place under a new name.
 
 | Project | Contains |

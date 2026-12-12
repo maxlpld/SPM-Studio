@@ -230,27 +230,3 @@ def test_theme_hooks_change_nothing_by_default(qt_home):
     win.close()
 
 
-def test_slides_help_text_wraps(qt_home, tmp_path):
-    tmp, app = qt_home
-    from PySide6.QtWidgets import QLabel
-    from spm_studio.documents import deck
-    from spm_studio.documents.ui.common import HeaderBar, Ribbon
-    from spm_studio.documents.ui.slides_editor import PresentationWindow
-    win = PresentationWindow(deck.create_project(tmp_path, 'Talk'))
-    win.resize(1280, 800)
-    win.show()
-    app.processEvents()
-    hint = next(w for w in win.findChildren(QLabel) if w.text().startswith('Select an item on the slide'))
-    assert hint.wordWrap()
-    HeaderBar.set_quiet(True)
-    Ribbon.set_compact('on')
-    try:
-        assert not win.header.brand.isVisible() and not win.header.kind.isVisible()
-        assert win.header.title.isVisible()
-        ribbon = win.findChild(Ribbon)
-        assert ribbon._buttons() and all(b.toolTip() or b.accessibleName() for b in ribbon._buttons())
-    finally:
-        HeaderBar.set_quiet(False)
-        Ribbon.set_compact('off')
-    assert win.header.brand.isVisible()
-    win.close()

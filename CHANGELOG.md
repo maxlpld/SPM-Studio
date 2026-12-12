@@ -7,6 +7,37 @@ so write it for users. Add new versions **at the top**.
 The internal builds that preceded the GitHub project (0.7.0 – 0.8.3) are documented in
 [`docs/DEVELOPMENT_HISTORY.md`](docs/DEVELOPMENT_HISTORY.md).
 
+## 0.0.36 — 2026-12-12
+
+### SPM Studio and Mona: two apps that work as one
+
+- **Mona is its own app now.** The Mona button (Ctrl+Alt+A) opens the Mona app itself — no more Mona inside SPM
+  Studio. *SPM Studio with Mona* (downloads, one-command installer, *Settings › Updates › Mona*) installs the full
+  Mona app with its own launcher. Each works alone; with both, they work together.
+- **Your scripts in Mona's Code page, by category.** SPM Studio registers its folders with the Mona you use —
+  *Scripts* (yours, and the built-in ones), *Personalisation* (themes, export profiles, colour maps, templates …)
+  and *Results* of the folder you work in — each with its guide for the agents.
+- **Works from anywhere.** With Mona on a server, SPM Studio keeps Mona's copy of these folders in step both
+  ways: a script Mona patched from your phone is in SPM Studio when you open it again. A file changed on both
+  sides keeps both versions (`<name>.from-mona.<ext>`).
+- **Mona can work with the open SPM Studio**: it sees what is open (scan, channels, script, newest results) and
+  can read it, reload or run a script with options and look at the result, open a scan, or export the open scan
+  into a LaTeX project or a presentation.
+
+### LaTeX and presentations moved to Mona
+
+- The **LaTeX editor** and the **presentation editor** are now pages of Mona, with the same options — so you can
+  write from your phone too, and ask Mona to write or correct your document or slides. Your projects are copied
+  into Mona once; the originals stay.
+- **Export…** can still put a figure into a LaTeX project or a presentation (of Mona, while it runs), and into
+  Overleaf.
+
+### Removed (as asked)
+
+- The **Calendar**, **To-do**, **LaTeX** and **Slides** buttons (they are in Mona), the docked Mona panel, and the
+  LaTeX, presentation and to-do settings of *Settings › Documents* (Overleaf and templates stay). Also in
+  SPM Studio without AI.
+
 ## 0.0.35 — 2026-12-12
 
 ### Mona's panel no longer closes SPM Studio
