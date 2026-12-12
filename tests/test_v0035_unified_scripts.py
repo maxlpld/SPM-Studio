@@ -395,7 +395,7 @@ def test_web_view_with_an_application_event_filter_does_not_crash(tmp_path):
 
 
 def test_release_reads_mona_releases_with_the_token_and_retries():
-    import yaml
+    yaml = pytest.importorskip('yaml')
     release = yaml.safe_load((ROOT / '.github/workflows/release.yml').read_text(encoding='utf8'))
     step = next(s for s in release['jobs']['publish']['steps'] if 'fetch_mona.py' in s.get('run', ''))
     assert step['env']['GH_TOKEN'] == '${{ github.token }}'

@@ -15,6 +15,9 @@ os.environ['PYTHON_KEYRING_BACKEND'] = 'keyring.backends.fail.Keyring'
 # v0.0.24: tests never refresh the usage rings: that sends a real request with the developer's Claude
 # subscription (Agent Hub's own tests set the same switch)
 os.environ['AGENT_HUB_NO_AUTO_REFRESH'] = '1'
+# v0.0.35: the installers never stop at "Also install Mona? [Y/n]" in a test (on a desktop with a terminal they read
+# the answer from /dev/tty, and a test with no input would wait until its timeout)
+os.environ.setdefault('SPM_WITH_MONA', '0')
 # Tests that compile LaTeX change HOME; TeX would then miss packages the user installed in ~/texmf. Keep the user's
 # own TeX tree visible (it is read-only for the tests).
 os.environ.setdefault('TEXMFHOME', str(Path.home() / 'texmf'))

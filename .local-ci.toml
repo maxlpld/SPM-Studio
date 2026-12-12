@@ -2,7 +2,14 @@
 # GitHub Actions still runs the full Linux / Windows / macOS matrix for this public repository.
 [ci]
 python = "python3"
-install = ["pip install -e '.[all,dev]' pytest-xdist"]
+install = [
+  "pip install -e '.[all,dev]' pytest-xdist pyyaml",
+  # 0.0.33+: Mona is a module, no longer inside this repository. A checkout from before keeps an untracked
+  # src/agent_hub/ (old __pycache__ only) that would hide the real Mona: remove it when git does not track it.
+  "if [ -d src/agent_hub ] && [ -z \"$(git ls-files src/agent_hub)\" ]; then rm -rf src/agent_hub; fi",
+  # the tests use the newest Mona release that fits, like the GitHub workflow (tools/fetch_mona.py)
+  "python tools/fetch_mona.py .local-ci-mona --pip",
+]
 test = [
   "python -m compileall -q src scripts tools install.py",
   "python install.py --dry-run",
