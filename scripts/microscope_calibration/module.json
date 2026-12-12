@@ -2,7 +2,8 @@
   "api_version": "1.0",
   "id": "microscope_calibration",
   "name": "Microscope calibration",
-  "version": "1.5.8",
+  "short_name": "calibration",
+  "version": "1.6.0",
   "description": "New X/Y piezo constants from lattice images of a known crystal (as in Nanonis: the row closest to the scan X axis, 0° scan for X, 90° scan for Y) or from Au(111) herringbones, the Z constant from monatomic steps, and a check of the calibration on new scans.",
   "category": "Lattice",
   "mode": "analysis",
@@ -382,6 +383,12 @@
       "label": "Figure title (optional)",
       "default": "",
       "advanced": true
+    },
+    "per_scan_figures": {
+      "type": "bool",
+      "label": "Also save each scan as its own figure",
+      "default": false,
+      "advanced": true
     }
   },
   "selection": {
@@ -394,5 +401,6 @@
   },
   "snapshot_parameter_channels": [
     "z_channel"
-  ]
+  ],
+  "multi_scan": true
 }

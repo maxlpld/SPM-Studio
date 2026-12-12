@@ -137,9 +137,39 @@ class SPMHost(ah_host.Host):
         out = []
         try:
             from spm_studio.core import paths
+            try:
+                paths.ensure_guides()
+            except OSError:
+                pass
+            scripts, custom = paths.scripts_dir(), paths.customization_dir()
+            guide = paths.guide_for(scripts)                     # v0.0.35: the one complete guide (README.md)
+            guide = str(guide) if guide else ''
+
+            def entry(name, folder, hint, own_guide=None):
+                g = paths.guide_for(folder) if own_guide is None else own_guide
+                return {'name': name, 'path': str(folder), 'hint': hint, 'guide': str(g) if g else guide}
             out += [
-                {'name': 'My scripts', 'path': str(paths.scripts_dir()), 'hint': 'Your analysis scripts and README_SCRIPT.md'},
-                {'name': 'Personalisation', 'path': str(paths.customization_dir()), 'hint': 'Themes, prompts, extensions'},
+                entry('My scripts', scripts, 'Analysis scripts · read README.md first', guide),
+                entry('Personalisation', custom, 'Profiles, export pages, styles, colormaps, themes …', guide),
+            ]
+            # v0.0.35: each kind of personalisation on its own, with its guide
+            for name, sub in (('Profiles', 'profiles'), ('Export profiles', 'export_presets'),
+                              ('Plot styles', 'plot_styles'), ('Colormaps', 'colormaps'), ('Themes', 'themes'),
+                              ('Keyboard shortcuts', 'shortcuts'), ('LaTeX templates', 'latex_templates'),
+                              ('Presentation templates', 'presentation_templates')):
+                if (custom / sub).is_dir():
+                    out.append(entry(name, custom / sub, 'Personalisation · read README.md first'))
+            window = self.main_window
+            try:
+                results = window._results_root() if window is not None and getattr(window, 'scan', None) else None
+            except Exception:
+                results = None
+            if results is not None and results.is_dir():
+                out.append({'name': 'Script results', 'path': str(results), 'hint': 'Results of the current work folder',
+                            'guide': guide})
+            out += [
+                entry('Built-in scripts (originals)', paths.bundled_studio_root() / 'scripts',
+                      'Shipped with the app · copy a folder to My scripts before adapting it', guide),
                 {'name': 'SPM Studio (app)', 'path': str(paths.bundled_studio_root()), 'hint': 'Built-in scripts, guides and docs'},
                 {'name': 'Data', 'path': str(paths.data_dir()), 'hint': 'Runs, models, assistant files'},
                 {'name': 'Settings', 'path': str(paths.config_dir()), 'hint': 'Configuration files'},

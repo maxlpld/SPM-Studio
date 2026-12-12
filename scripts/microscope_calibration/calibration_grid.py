@@ -195,7 +195,9 @@ def _native_grid(ctx, scans, fit, ref, fallback, relative, log):
         preset['height_mm'] = float(preset['height_mm']) * rows
         transparent = bool(cfg.get('transparent_background', False))
         main = SimpleNamespace(path=Path(str(scans[0].extra.get('path') or ctx.scan_path)), channels={})
-        for fmt in figures.figure_formats(getattr(ctx, 'plot_formats', None) or ('svg',)):
+        # v1.6: the grid without the final values is the same picture as calibration_scans: only on request
+        wanted = bool(ctx.parameters.get('per_scan_figures', False))
+        for fmt in figures.figure_formats(getattr(ctx, 'plot_formats', None) or ('svg',)) if wanted else ():
             if fmt == 'png':
                 continue
             out = export_publication(main, specs, ctx.output_dir / f'calibration_scans_panels.{fmt}', preset,
@@ -223,9 +225,10 @@ def grid_figure(ctx, scans, fit, ref, fallback, relative, log):
     panels = []
     for k, s in enumerate(scans, 1):           # each scan also on its own, exactly like a usual scan export
         files = _panel(ctx, s, fit, ref, fallback, relative, k, folder, log)
-        for f in files:
-            if f.suffix.lower() != '.png' or 'png' in tuple(getattr(ctx, 'plot_formats', None) or ()):
-                ctx.result_file(f, f'Scan {k}: {_scan_title(s)} · {f.suffix[1:].upper()}')
+        if ctx.parameters.get('per_scan_figures', False):      # v1.6: each scan on its own only on request
+            for f in files:
+                if f.suffix.lower() != '.png' or 'png' in tuple(getattr(ctx, 'plot_formats', None) or ()):
+                    ctx.result_file(f, f'Scan {k}: {_scan_title(s)} · {f.suffix[1:].upper()}')
         panels.append(next(f for f in files if f.suffix.lower() == '.png'))
     native = _native_grid(ctx, scans, fit, ref, fallback, relative, log)
     scale = 1 if relative else 1e9

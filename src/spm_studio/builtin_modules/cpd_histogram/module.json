@@ -2,17 +2,31 @@
   "api_version": "1.0",
   "id": "cpd_histogram",
   "name": "CPD / Bias histogram",
-  "version": "0.4.3",
-  "description": "Named CPD masks and Gaussian fits; three-panel Z/raw Bias/masked-scan publication comparison with aligned histogram and selectable source channels.",
+  "short_name": "cpd",
+  "version": "0.6.0",
+  "description": "Full Z/Bias/masked scan panel layout and rich mask-fitting legend: amplitude, fitted μ, σ, uncertainties, R² and pairwise peak differences.",
   "category": "KPFM",
-  "entrypoint": "module:run",
   "mode": "analysis",
   "status": "experimental",
+  "entrypoint": "module:run",
+  "interaction": "histogram_masks",
+  "snapshot_channels": "selected",
+  "snapshot_parameter_channels": [
+    "topography_channel",
+    "bias_panel_channel"
+  ],
   "requires": [
     "numpy",
     "scipy",
     "matplotlib"
   ],
+  "selection": {
+    "tools": [
+      "rectangle"
+    ],
+    "multiple": false,
+    "preview": "histogram"
+  },
   "parameters": {
     "trace_mode": {
       "type": "choice",
@@ -23,7 +37,8 @@
         "forward",
         "backward",
         "both"
-      ]
+      ],
+      "group": "Histogram"
     },
     "bins": {
       "type": "integer",
@@ -49,7 +64,8 @@
       "type": "channel",
       "label": "Topography panel channel",
       "default": "Z",
-      "description": "Choose the actual Z/topography channel from the scan."
+      "description": "Choose the actual Z/topography channel from the scan.",
+      "group": "Figure panels"
     },
     "bias_panel_channel": {
       "type": "channel",
@@ -72,26 +88,75 @@
       "label": "Export: show selected masks",
       "default": true
     },
-    "rotate_export_180": {
+    "comparison_with_masked_image": {
       "type": "bool",
-      "label": "Rotate exported images 180\u00b0 (legacy)",
+      "label": "Export masked-image comparison",
+      "default": true
+    },
+    "raw_populations": {
+      "type": "integer",
+      "label": "Raw-only Gaussians (when no masks)",
+      "default": 0,
+      "min": 0,
+      "max": 8,
+      "group": "Fits",
+      "advanced": true
+    },
+    "add_mask_fits_to_raw": {
+      "type": "bool",
+      "label": "Reuse mask Gaussians in raw fit",
       "default": true,
-      "description": "Matches the original CPD publication orientation; does not modify numerical masks."
+      "description": "Fit only non-negative raw amplitudes; mask means and sigmas remain fixed",
+      "advanced": true
+    },
+    "difference_pairs": {
+      "type": "string",
+      "label": "Peak differences (all/none or Mask 1-Mask 2)",
+      "default": "all",
+      "advanced": true
+    },
+    "histogram_raw_curve": {
+      "type": "bool",
+      "label": "Show raw distribution in comparison",
+      "default": true,
+      "advanced": true
+    },
+    "plot_title": {
+      "type": "string",
+      "label": "Plot title (optional)",
+      "default": "",
+      "group": "Figure",
+      "advanced": true
+    },
+    "x_axis_label": {
+      "type": "string",
+      "label": "X label (optional)",
+      "default": "",
+      "advanced": true
+    },
+    "y_axis_label": {
+      "type": "string",
+      "label": "Y label (optional)",
+      "default": "",
+      "advanced": true
     },
     "topography_title": {
       "type": "string",
       "label": "Topography panel title",
-      "default": "Z / Topography"
+      "default": "Z / Topography",
+      "advanced": true
     },
     "bias_panel_title": {
       "type": "string",
       "label": "Raw Bias panel title",
-      "default": "Bias raw"
+      "default": "Bias raw",
+      "advanced": true
     },
     "masked_panel_title": {
       "type": "string",
       "label": "Mask panel title",
-      "default": "Selected mask regions"
+      "default": "Selected mask regions",
+      "advanced": true
     },
     "topography_cmap": {
       "type": "choice",
@@ -112,7 +177,8 @@
         "Blues",
         "bone",
         "seismic"
-      ]
+      ],
+      "advanced": true
     },
     "bias_panel_cmap": {
       "type": "choice",
@@ -133,7 +199,8 @@
         "Blues",
         "bone",
         "seismic"
-      ]
+      ],
+      "advanced": true
     },
     "masked_panel_cmap": {
       "type": "choice",
@@ -154,65 +221,32 @@
         "Blues",
         "bone",
         "seismic"
-      ]
+      ],
+      "advanced": true
     },
     "topography_colorbar": {
       "type": "bool",
       "label": "Z value scale",
-      "default": true
+      "default": true,
+      "advanced": true
     },
     "bias_colorbar": {
       "type": "bool",
       "label": "Bias value scale",
-      "default": true
+      "default": true,
+      "advanced": true
     },
     "masked_colorbar": {
       "type": "bool",
       "label": "Masked value scale",
-      "default": false
-    },
-    "histogram_raw_curve": {
-      "type": "bool",
-      "label": "Show raw distribution in comparison",
-      "default": true
-    },
-    "comparison_with_masked_image": {
-      "type": "bool",
-      "label": "Export masked-image comparison",
-      "default": true
+      "default": false,
+      "advanced": true
     },
     "image_scale_bar": {
       "type": "bool",
       "label": "Show physical image scale bar",
-      "default": true
-    },
-    "raw_populations": {
-      "type": "integer",
-      "label": "Raw-only Gaussians (when no masks)",
-      "default": 0,
-      "min": 0,
-      "max": 8
-    },
-    "add_mask_fits_to_raw": {
-      "type": "bool",
-      "label": "Reuse mask Gaussians in raw fit",
       "default": true,
-      "description": "Fit only non-negative raw amplitudes; mask means and sigmas remain fixed"
-    },
-    "plot_title": {
-      "type": "string",
-      "label": "Plot title (optional)",
-      "default": ""
-    },
-    "x_axis_label": {
-      "type": "string",
-      "label": "X label (optional)",
-      "default": ""
-    },
-    "y_axis_label": {
-      "type": "string",
-      "label": "Y label (optional)",
-      "default": ""
+      "advanced": true
     },
     "scale_bar_color": {
       "type": "choice",
@@ -221,20 +255,49 @@
         "white",
         "black"
       ],
-      "default": "white"
+      "default": "white",
+      "advanced": true
+    },
+    "rotate_export_180": {
+      "type": "bool",
+      "label": "Rotate exported images 180° (legacy)",
+      "default": true,
+      "description": "Matches the original CPD publication orientation; does not modify numerical masks.",
+      "advanced": true
+    },
+    "show_full_legend": {
+      "type": "bool",
+      "label": "Show detailed Gaussian legend",
+      "default": true,
+      "advanced": true
+    },
+    "legend_font_size": {
+      "type": "float",
+      "label": "Legend font size (pt)",
+      "default": 8.1,
+      "min": 5,
+      "max": 20,
+      "advanced": true
+    },
+    "legend_texts_json": {
+      "type": "text",
+      "label": "Custom mask legend text JSON",
+      "default": "{}",
+      "description": "Optional mapping of mask name to multiline legend text. Leave {} for fully automatic legend.",
+      "advanced": true
+    },
+    "mask_detail_figures": {
+      "type": "bool",
+      "label": "Also save one figure per mask",
+      "default": false,
+      "group": "Extra files",
+      "advanced": true
+    },
+    "save_mask_arrays": {
+      "type": "bool",
+      "label": "Also save the masks as pixel arrays (.npy)",
+      "default": false,
+      "advanced": true
     }
-  },
-  "interaction": "histogram_masks",
-  "snapshot_channels": "selected",
-  "selection": {
-    "tools": [
-      "rectangle"
-    ],
-    "multiple": false,
-    "preview": "histogram"
-  },
-  "snapshot_parameter_channels": [
-    "topography_channel",
-    "bias_panel_channel"
-  ]
+  }
 }

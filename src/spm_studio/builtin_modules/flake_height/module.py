@@ -5,9 +5,8 @@ The two endpoint-to-edge heights are reported individually; neither is
 silently replaced by a difference between means of profile endpoints.
 """
 from __future__ import annotations
-import csv
 import numpy as np
-from spm_studio.core.analysis_utils import profile_between,save_plot
+from spm_studio.core.analysis_utils import profile_between
 from spm_studio.core.plots import plot_style
 
 
@@ -43,11 +42,14 @@ def measure_profile(y,run=3):
             'right_height':float(abs(y[right]-y[-1]))}
 
 
-def _distance(ctx,*points_and_n):
-    """Distances along a line or polyline: ``_distance(ctx, p0, p1[, p2 …], n)``."""
-    from spm_studio.core.analysis_utils import polyline_length,geometry_spacing
-    *points,n=points_and_n
-    return np.linspace(0,polyline_length(points,geometry_spacing(ctx.geometry)),n)
+def _distance(ctx,p0,p1,n):
+    ny,nx=ctx.geometry.shape
+    if ctx.geometry.size_m:
+        sx,sy=ctx.geometry.size_m
+        length=np.hypot((p1[0]-p0[0])*sx/nx,(p1[1]-p0[1])*sy/ny)
+    else:
+        length=np.hypot(p1[0]-p0[0],p1[1]-p0[1])
+    return np.linspace(0,length,n)
 
 
 def run(ctx):
@@ -90,15 +92,11 @@ def run(ctx):
                     for a,b in zip(peak_idx[:-1],peak_idx[1:]):
                         stripe_rows.append([number,direction,float(xx[b]-xx[a])])
         ctx.progress(30+40*(i+1)/len(traces),f'Profile {i+1} / {len(traces)}')
-    with (ctx.output_dir/'heights.csv').open('w',newline='',encoding='utf8') as f:
-        w=csv.writer(f)
-        w.writerow(['line','trace','left_height_SI','right_height_SI',
-                    'left_signed_SI','right_signed_SI','left_peak_index','right_peak_index'])
-        w.writerows(rows)
-    ctx.result_file(ctx.output_dir/'heights.csv','Individual edge heights')
-    ctx.result_table(['Line','Trace','Left height ('+ctx.unit+')','Right height ('+ctx.unit+')'],
-                     [r[:4] for r in rows],'Edge heights')
-    # Original workflow combines repeated forward/backward profiles by index.
+    # v0.0.35: one table (every profile and trace) and one figure; the stripe table only when stripes were found
+    u=ctx.unit
+    ctx.save_table('heights',['line','trace',f'left_height_{u}',f'right_height_{u}',f'left_signed_{u}',
+                              f'right_signed_{u}','left_peak_index','right_peak_index'],rows,'Edge heights')
+    ctx.result_table(['Line','Trace','Left height ('+u+')','Right height ('+u+')'],[r[:4] for r in rows],'Edge heights')
     grouped={}
     for r in rows:grouped.setdefault(int(r[0]),[]).append(r)
     summaries=[]
@@ -108,63 +106,53 @@ def run(ctx):
         summaries.append([number,len(group),float(np.mean(left)),float(np.mean(right)),
                           float(np.std(left,ddof=1)) if len(left)>1 else float('nan'),
                           float(np.std(right,ddof=1)) if len(right)>1 else float('nan')])
-    with (ctx.output_dir/'flake_height_summary.csv').open('w',newline='',encoding='utf8') as f:
-        w=csv.writer(f)
-        w.writerow(['line','n_traces','left_mean_SI','right_mean_SI',
-                    'left_sd_between_traces_SI','right_sd_between_traces_SI'])
-        w.writerows(summaries)
-    ctx.result_file(ctx.output_dir/'flake_height_summary.csv','Mean edge heights by drawn line')
     ctx.result_table(['Line','N traces','Left mean','Right mean','Left SD','Right SD'],
                      summaries,'Combined apparent heights')
-    xscale=1e9 if ctx.geometry.calibrated else 1
-    zscale=1e9 if ctx.unit=='m' else 1
-    xunit='nm' if ctx.geometry.calibrated else 'px'
-    with plot_style(ctx.plot_config) as plt:
-        fig,axes=plt.subplots(2,1,figsize=((ctx.plot_config or {}).get('figure_width_in',7),
-                                                  (ctx.plot_config or {}).get('figure_height_in',4.4)*1.55),
-                                  constrained_layout=False)
-        for number,direction,x,y,m in traces:
-            label=f'Line {number} {direction}'
-            axes[0].plot(x*xscale,y,label=label,lw=1)
-            for idx,marker in ((m['left_index'],'o'),(m['right_index'],'^')):
-                axes[0].scatter([x[idx]*xscale],[y[idx]],s=22,marker=marker)
-        axes[0].set(xlabel=f'Distance ({xunit})',ylabel=f'{ctx.channel} ({ctx.unit})',
-                    title='Profiles and detected edge maxima')
-        axes[0].legend()
-        xlabels=[f'{n} {d[0].upper()}' for n,d,*_ in rows]
-        ix=np.arange(len(rows))
-        axes[1].plot(ix,[r[2]*zscale for r in rows],'o-',label='Left edge')
-        axes[1].plot(ix,[r[3]*zscale for r in rows],'s-',label='Right edge')
-        axes[1].set_xticks(ix,xlabels)
-        axes[1].set(xlabel='Profile / trace',ylabel=f'Apparent height ({"nm" if ctx.unit=="m" else ctx.unit})',
-                    title='Independent left and right apparent heights')
-        axes[1].legend()
-        save_plot(ctx,fig,'flake_height')
-        if summaries:
-            fig,ax=plt.subplots(figsize=((ctx.plot_config or {}).get('figure_width_in',7),
-                                         (ctx.plot_config or {}).get('figure_height_in',4.4)))
-            ii=np.arange(len(summaries))
-            yl=np.array([row[2]*zscale for row in summaries])
-            yr=np.array([row[3]*zscale for row in summaries])
-            el=np.nan_to_num(np.array([row[4]*zscale for row in summaries]),nan=0.)
-            er=np.nan_to_num(np.array([row[5]*zscale for row in summaries]),nan=0.)
-            ax.errorbar(ii-.07,yl,yerr=el,fmt='o',capsize=4,label='Left')
-            ax.errorbar(ii+.07,yr,yerr=er,fmt='^',capsize=4,label='Right')
-            ax.set_xticks(ii,[str(row[0]) for row in summaries])
-            ax.set(xlabel='Drawn profile',
-                   ylabel='Apparent height ('+('nm' if ctx.unit=='m' else ctx.unit)+')',
-                   title='Forward/backward mean height and SD')
-            ax.legend()
-            save_plot(ctx,fig,'flake_mean_heights')
-        if stripe_rows:
-            fig,ax=plt.subplots(figsize=((ctx.plot_config or {}).get('figure_width_in',7),
-                                            (ctx.plot_config or {}).get('figure_height_in',4.4)))
-            for number,direction,spacing in stripe_rows:
-                ax.scatter(number,spacing*xscale,label=f'Line {number} {direction}',s=25)
-            ax.set(xlabel='Line number',ylabel=f'Stripe spacing ({xunit})',title='Adjacent top maxima spacings')
-            save_plot(ctx,fig,'flake_stripes')
     if stripe_rows:
-        with (ctx.output_dir/'stripes.csv').open('w',newline='',encoding='utf8') as f:
-            w=csv.writer(f);w.writerow(['line','trace','spacing_m_or_px']);w.writerows(stripe_rows)
-        ctx.result_file(ctx.output_dir/'stripes.csv','Stripe spacings')
+        ctx.save_table('stripes',['line','trace','spacing_'+('m' if ctx.geometry.calibrated else 'px')],
+                       stripe_rows,'Stripe spacings')
+    col=ctx.colors()
+    calibrated=bool(ctx.geometry.calibrated)
+    all_x=np.concatenate([t[2] for t in traces])
+    xs,xunit=ctx.display_units(all_x,'m',basis='max') if calibrated else (1.,'px')
+    heights=np.array([[r[2],r[3]] for r in rows],float)
+    zs,zunit=ctx.display_units(heights,u,basis='max')
+    style=ctx.plot_config or {}
+    panels=3 if stripe_rows else 2
+    with plot_style(ctx.plot_config) as plt:
+        fig,axes=plt.subplots(panels,1,figsize=(style.get('figure_width_in',7),
+                                                style.get('figure_height_in',4.4)*(1.0+.5*panels)))
+        ax=axes[0]
+        palette=list(col['cycle'])
+        for i,(number,direction,x,y,m) in enumerate(traces):
+            colour=palette[(number-1)%len(palette)]
+            ys,yunit=ctx.display_units(y-y[0],u,basis='max') if i==0 else (ys,yunit)
+            ax.plot(x*xs,(y-y[0])*ys,color=colour,lw=1,ls='-' if direction=='forward' else '--',
+                    label=f'Line {number} · {direction}')
+            ax.scatter([x[m['left_index']]*xs],[(y[m['left_index']]-y[0])*ys],s=24,marker='o',color=colour,zorder=4)
+            ax.scatter([x[m['right_index']]*xs],[(y[m['right_index']]-y[0])*ys],s=24,marker='^',color=colour,zorder=4)
+        ax.set(xlabel=f'Distance ({xunit})',ylabel=f'{ctx.channel} ({yunit})',
+               title='Profiles (relative to the start) · ○ left edge, △ right edge')
+        ax.legend(loc='best',fontsize='x-small')
+        ax=axes[1]
+        ii=np.arange(len(summaries))
+        yl=np.array([row[2] for row in summaries])*zs
+        yr=np.array([row[3] for row in summaries])*zs
+        el=np.nan_to_num(np.array([row[4] for row in summaries])*zs,nan=0.)
+        er=np.nan_to_num(np.array([row[5] for row in summaries])*zs,nan=0.)
+        ax.errorbar(ii-.08,yl,yerr=el,fmt='o',color=col['new'],label='Left edge')
+        ax.errorbar(ii+.08,yr,yerr=er,fmt='^',color=col['accent'],label='Right edge')
+        ax.set_xticks(ii,[str(row[0]) for row in summaries])
+        ax.set_xlim(-.6,len(summaries)-.4)
+        ax.set(xlabel='Line',ylabel=f'Apparent height ({zunit})',
+               title='Height per line'+(' (mean ± SD of the traces)' if any(r[1]>1 for r in summaries) else ''))
+        ax.legend(loc='best',fontsize='x-small')
+        if stripe_rows:
+            ax=axes[2]
+            numbers=np.array([r[0] for r in stripe_rows],float)
+            spacing=np.array([r[2] for r in stripe_rows],float)*xs
+            ax.scatter(numbers,spacing,s=22,color=col['new'])
+            ax.set_xticks(sorted(set(int(n) for n in numbers)))
+            ax.set(xlabel='Line',ylabel=f'Spacing ({xunit})',title='Distance between neighbouring stripes')
+        ctx.save_figure(fig,'heights')
     ctx.progress(100,'Finished')

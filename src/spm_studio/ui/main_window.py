@@ -38,7 +38,7 @@ from ..core.export_layout import export_publication, export_publication_formats,
 from ..core.shortcuts import ACTIONS, ACTION_BY_ID, DEFAULT_BINDINGS, read_profiles
 from .shortcut_options import ShortcutOptions, normalize_key
 from ..core.research_records import make_record, format_record, execution_key
-from ..core.result_library import organize_run, run_path, public_files, preview_files
+from ..core.result_library import organize_run, run_path, public_files, preview_files, staging_run_path
 from .result_view import ResultPreview
 from spm_studio.shared import ResearchStore
 from spm_studio.shared.ui_strings import ui_label, add_key_items, combo_key, set_combo_key
@@ -71,7 +71,7 @@ class FileCrawler(QThread):
                 self.foundMany.emit(batch)
 
 
-def make_snapshot(run_dir, scan, channel, direction, selected_data, parameters, source_paths, roi, steps, rois=None, plot_config=None, plot_formats=None, snapshot_channels='selected', extra_channels=()):
+def make_snapshot(run_dir, scan, channel, direction, selected_data, parameters, source_paths, roi, steps, rois=None, plot_config=None, plot_formats=None, snapshot_channels='selected', extra_channels=(), results_dir=None, module_id='', short_name='', script_slugs=None):
     """Run snapshot creation is performed off the UI thread."""
     run_dir.mkdir(parents=True,exist_ok=False)
     from spm_studio.shared import fingerprint
@@ -101,7 +101,10 @@ def make_snapshot(run_dir, scan, channel, direction, selected_data, parameters, 
           'rois':[r.to_dict() for r in (rois or [])],
           'plot_config': plot_config or DEFAULT_PLOT,
           'plot_formats': list(plot_formats or ('png','pdf')),
-          'selected_key':key,'array_file':str(filename), 'output_dir':str(run_dir)}
+          'selected_key':key,'array_file':str(filename), 'output_dir':str(run_dir),
+          # v0.0.35: published results of this work folder (other scripts' results are found there)
+          'results_dir':str(results_dir) if results_dir else '','module_id':module_id,'short_name':short_name,
+          'script_slugs':dict(script_slugs or {})}
     context=run_dir/'context.json'
     context.write_text(json.dumps(info,ensure_ascii=False,default=str,indent=2),encoding='utf8')
     return context
@@ -203,7 +206,14 @@ class MainWindow(QMainWindow):
         self.last_export_dir=Path(str(self.settings.value('export_folder', str(Path.home()))))
         # Factory modules are real editable folders, never executed at startup.
         paths.install_factory_modules()
-        self._module_upgrade_messages=paths.ensure_factory_channel_overlay_v27()
+        # v0.0.35: one generic update of the built-in scripts (unedited copies only; edits are kept) before the
+        # older one-off upgrades, which then find nothing left to do
+        from ..core import factory_sync
+        try:
+            synced=factory_sync.sync(paths.bundled_studio_root()/'scripts',paths.scripts_dir())
+        except Exception as exc:
+            synced=[f'Built-in scripts not checked: {exc}']
+        self._module_upgrade_messages=synced+paths.ensure_factory_channel_overlay_v27()
         self._module_upgrade_messages+=paths.upgrade_factory_modules()
         self._module_upgrade_messages+=paths.upgrade_factory_modules_v043()
         self._module_upgrade_messages+=paths.upgrade_factory_modules_v050()
@@ -325,6 +335,15 @@ class MainWindow(QMainWindow):
             lambda item:self.open_bias_figure_composer()
             if item.data(Qt.ItemDataRole.UserRole)=='__bias_figure_composer__' else None)
         self.module_panel.runRequested.connect(self.run_module)
+        # v0.0.35: formats next to Run (the same setting as Options › Results) and the results folder
+        try:
+            from .plot_options import script_formats
+            self.module_panel.set_formats(script_formats(self.settings))
+        except Exception:
+            pass
+        self.module_panel.formatsChanged.connect(
+            lambda formats:self.settings.setValue('script_formats_v08',','.join(formats)))
+        self.module_panel.openResultsRequested.connect(self.open_script_results)
         self.module_panel.runSelectionChanged.connect(self._select_saved_run)
         self.module_panel.saveCommentRequested.connect(self._save_research_note)
         self.module_panel.preferRequested.connect(self._prefer_run)
@@ -1016,15 +1035,24 @@ class MainWindow(QMainWindow):
             self._reload_shortcuts_from_disk()
 
     def restore_builtin_tools(self):
-        """Replace the lattice / molecule tools by the versions shipped with this release (backup first)."""
+        """Put every built-in script back to the version shipped with this release (v0.0.35: all of them, also the
+        ones that were deleted). Each replaced folder is backed up first in the scripts folder › .factory_backups."""
         if QMessageBox.question(self,'Restore built-in tools',
-                'Replace the installed Lattice measurements, Molecule placement and Microscope calibration scripts by the '
-                'versions shipped with this release?\n\nYour current files are backed up first '
-                '(scripts folder › .factory_backups_v080).')!=QMessageBox.StandardButton.Yes:
+                'Replace the installed built-in scripts by the versions shipped with this release, and reinstall the '
+                'ones that were deleted?\n\nYour current files are backed up first (scripts folder › '
+                '.factory_backups). Scripts you added yourself are not touched.')!=QMessageBox.StandardButton.Yes:
             return
-        notes=paths.upgrade_factory_tools_v080(force=True)
-        notes+=paths.upgrade_factory_calibration_v0021(force=True)
-        notes+=paths.upgrade_factory_calibration_v0026(force=True)
+        import shutil
+        from ..core import factory_sync
+        source=paths.bundled_studio_root()/'scripts'
+        target=paths.scripts_dir()
+        notes=[]
+        if source.is_dir():
+            for module in sorted(source.iterdir()):
+                if (module/'module.json').is_file() and not (target/module.name).exists():
+                    shutil.copytree(module,target/module.name,ignore=factory_sync.IGNORE)
+                    notes.append(f'{module.name}: reinstalled')
+        notes+=factory_sync.sync(source,target,force=True)
         for note in notes:self._log('Built-in tools: '+note)
         self.refresh_modules()
         self.statusBar().showMessage('Built-in tools restored' if notes else 'Built-in tools already up to date',6000)
@@ -2361,7 +2389,7 @@ class MainWindow(QMainWindow):
         module_id=(self.inspector.result_channels[chosen_result] if chosen_result
                    else self._active_result_module_id)
         if (self._result_view is not None and self._result_view.live and
-                self._active_module_id()=='molecule_placement'):
+                self._active_module_wants('molecule_artwork','molecule_placement')):
             self._result_view.show()
         elif module_id in self._result_records:
             self._activate_result_channel(module_id)
@@ -2929,6 +2957,49 @@ class MainWindow(QMainWindow):
         item=self.browser.tools.currentItem()
         return item.data(Qt.ItemDataRole.UserRole) if item else ''
 
+    def _script_results_folder(self,module=None):
+        from ..core.script_output import script_folder
+        module=module or self.modules.get(self._active_module_id())
+        return script_folder(self._work_folder(),module.name) if module is not None else self._results_root()
+
+    def _update_results_hint(self,module=None):
+        module=module or self.modules.get(self._active_module_id())
+        if module is None or self.scan is None:
+            self.module_panel.set_results_folder('')
+            return
+        folder=self._script_results_folder(module)
+        try:
+            shown=folder.relative_to(self._work_folder().parent)
+        except ValueError:
+            shown=folder
+        self.module_panel.set_results_folder(f'Results go to {shown}')
+
+    def open_script_results(self):
+        """Open this script's results folder (or Script results, or the work folder, whichever exists first)."""
+        for folder in (self._script_results_folder(),self._results_root(),self._work_folder()):
+            if folder.is_dir():
+                QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
+                return
+        self.statusBar().showMessage('No results yet: run the script first.',4000)
+
+    def _active_module_wants(self,panel,*legacy_ids):
+        mod=self.modules.get(self._active_module_id())
+        return bool(mod is not None and mod.wants(panel,*legacy_ids))
+
+    # ---- v0.0.35: one place for results — the folder you work in
+    def _work_folder(self):
+        """The open project's folder, otherwise the current scan's folder (otherwise the last export folder)."""
+        from ..core.script_output import work_folder
+        slot=self.projects.current() if hasattr(self,'projects') else None
+        folder=getattr(slot,'folder',None) if slot is not None else None
+        if self.scan is not None:
+            return work_folder(self.scan.path,folder)
+        return Path(folder) if folder else Path(getattr(self,'last_export_dir',None) or Path.home())
+
+    def _results_root(self):
+        from ..core.script_output import results_root
+        return results_root(self._work_folder())
+
     def _active_interaction(self):
         mod=self.modules.get(self._active_module_id())
         return mod.interaction if mod else 'none'
@@ -3129,7 +3200,7 @@ class MainWindow(QMainWindow):
         if self.viewer.data is None or self.scan is None:return
         preview=self._selection_config().get('preview','none')
         mod=self.module_panel.module
-        if mod is not None and mod.id=='channel_overlay':
+        if mod is not None and mod.wants('layer_overlay','channel_overlay'):
             from ..core.channel_overlay import make_layers,composite
             from ..core.painting import qimage_rgb
             try:
@@ -3297,7 +3368,7 @@ class MainWindow(QMainWindow):
     def _preview_molecule_placement(self):
         """Nonblocking calibrated preview from the selected module's worker process."""
         active=self.modules.get(self._active_module_id())
-        if active is None or active.id!='molecule_placement':return
+        if active is None or not active.wants('molecule_artwork','molecule_placement'):return
         values=self.module_panel.values()
         if not values.get('molecule_image','').strip():
             self._show_live_molecule_preview('Run Lattice measurements and select SVG/PNG artwork to see a live overlay.')
@@ -3326,6 +3397,8 @@ class MainWindow(QMainWindow):
         self._molecule_preview_seq=getattr(self,'_molecule_preview_seq',0)+1
         command={'sequence':self._molecule_preview_seq,
                  'scan_path':str(self.scan.path), 'parameters':values,
+                 'results_dir':str(self._results_root()),
+                 'script_slugs':{m.id:m.short_name for m in self.modules.values() if m.short_name},
                  'session_crop':self.scan.metadata.get('session_crop'),
                  # v0.8: live preview in the colormap / contrast set on the scan
                  'plot_config':{'schema_version':1,'viewer_config':self.viewer_config_for_run()}}
@@ -3348,6 +3421,11 @@ class MainWindow(QMainWindow):
                 view.plot_profile=self._plot_profile_for_run()
                 view.update()
             self._sync_multiview()
+            try:                                    # v0.0.35: the same formats as the boxes next to Run
+                from .plot_options import script_formats
+                self.module_panel.set_formats(script_formats(self.settings))
+            except Exception:
+                pass
             self._log('Scientific plot style: '+str(self.settings.value('plot_style'))+
                       '; format: '+str(self.settings.value('plot_format')))
 
@@ -4170,6 +4248,18 @@ class MainWindow(QMainWindow):
             folder=visible_root/section
             if folder.is_dir():
                 for suffix in exportable:reports.extend(str(f) for f in folder.glob('*'+suffix))
+        # v0.0.35: every figure of this scan in <work folder>/Script results/<script>/
+        try:
+            from ..core.script_output import clean
+            results=self._results_root()
+            if results.is_dir():
+                start=clean(self.scan.path.stem)+'_'
+                for f in sorted(results.glob('*/*')):
+                    if f.is_file() and f.name.startswith(start) and f.suffix.lower() in exportable:
+                        reports.append(str(f))
+        except OSError:
+            pass
+        reports=list(dict.fromkeys(reports))
         # v0.0.5: other scans of the Files list can be placed in the same figure.
         current_path=str(Path(self.scan.path).resolve())
         others=[]
@@ -4201,13 +4291,17 @@ class MainWindow(QMainWindow):
         preset=dialog.resolved_preset()
         selected=self._prepare_publication_specs(selected)
         if selected is None:return
-        folder=self.scan.path.parent/'selection'
-        folder.mkdir(exist_ok=True)
+        # v0.0.35: exports go straight into the folder you work in (project folder, else the scan's), no subfolder
+        folder=self._work_folder()
         name='_'.join(spec['channel'].replace('/','_') if spec['kind']=='channel'
                       else 'lattice_result' if spec['kind']=='lattice' else 'analysis_result'
                       for spec in selected)
         # v33: the formats ticked in the dialog (PDF / PNG / SVG) are all written with this name.
         suggested=folder/f'{self.scan.path.stem}_{name}.{formats[0]}'
+        if suggested.exists():                       # a second export of the same figure: _2, _3 … like scripts
+            n=2
+            while (folder/f'{self.scan.path.stem}_{name}_{n}.{formats[0]}').exists():n+=1
+            suggested=folder/f'{self.scan.path.stem}_{name}_{n}.{formats[0]}'
         chosen=' + '.join(f.upper() for f in formats)
         figure_filter=f"Figure: {chosen} ({' '.join('*.'+f for f in formats)})"
         filters=(figure_filter
@@ -4487,7 +4581,7 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(0,lambda:self.browser.tools.setCurrentRow(-1))
             return
         module=self.modules.get(module_id)
-        if module_id!='molecule_placement':
+        if not (module is not None and module.wants('molecule_artwork','molecule_placement')):
             self._stop_molecule_preview()
             if self._result_view is not None and self._result_view.live:
                 self._result_view.hide()
@@ -4503,6 +4597,7 @@ class MainWindow(QMainWindow):
         self.module_panel.set_module(module,list(self.scan.channels) if self.scan else [],
                                      selected_channel=self._selection_key()[1] if self.scan else '')
         if self.scan:self.module_panel.set_channel_title(self.channel_title(self._selection_key()[1]))
+        self._update_results_hint(module)
         self._live_preview_roi=None
         self.viewer.roi=None
         self.viewer.extra_rois.clear()
@@ -4533,7 +4628,7 @@ class MainWindow(QMainWindow):
                 if pending[1]:self.module_panel.restore_values(pending[1])
             except Exception as exc:
                 self._log(f'Tool settings of the project not restored: {exc}')
-        if module_id=='molecule_placement' and self.scan is not None:
+        if self._active_module_wants('molecule_artwork','molecule_placement') and self.scan is not None:
             self._show_live_molecule_preview('Load SVG/PNG artwork to update this channel live.')
         self._queue_live_preview()
 
@@ -4587,6 +4682,25 @@ class MainWindow(QMainWindow):
                     local_record={'module_id':module_id,'run_folder':str(folder),
                                   'artifacts':[str(f) for f in files]}
                     by_module[module_id]=(local_record,files)
+        # v0.0.35: results published in <work folder>/Script results/<script>/ are found by their names
+        # (<scan>_<script>_<result>.svg), also when the project came from another computer
+        try:
+            from ..core.script_output import clean, figures, folder_name, script_slug
+            root=self._results_root()
+            if root.is_dir():
+                stem=clean(self.scan.path.stem)
+                for module in self.modules.values():
+                    if module.id in by_module:continue
+                    folder=root/folder_name(module.name)
+                    if not folder.is_dir():continue
+                    start=f'{stem}_{script_slug(module.id,module.short_name)}_'
+                    found=[p for p in folder.iterdir() if p.is_file() and p.name.startswith(start)]
+                    shown=sorted(figures(found),key=lambda p:p.stat().st_mtime,reverse=True)
+                    if shown:
+                        by_module[module.id]=({'module_id':module.id,'run_folder':str(folder/'.published'),
+                                               'artifacts':[str(f) for f in shown]},shown)
+        except OSError:
+            pass
         self._result_records=by_module
         labels={('Lattice measurement results' if key=='lattice_measurements' else
                  key.replace('_',' ').title()+' results'):key for key in sorted(by_module)}
@@ -4776,7 +4890,7 @@ class MainWindow(QMainWindow):
             return
         key=self._selection_key()
         # Multi-scan runs cannot be identified by the active file hash alone.
-        multi_scan=params.get('scan_scope') not in (None,'Current scan only') or mod.id=='microscope_calibration'
+        multi_scan=params.get('scan_scope') not in (None,'Current scan only') or mod.multi_scan or mod.id=='microscope_calibration'
         scan_record=None if multi_scan else self.research_store.scan_by_path(self.scan.path)
         roi=self.viewer.roi or (self.viewer.extra_rois[-1] if self.viewer.extra_rois else None)
         try:
@@ -4802,7 +4916,12 @@ class MainWindow(QMainWindow):
                         return
         except (OSError,ValueError,TypeError) as exc:
             self._log(f'Cache lookup skipped: {exc}')
-        run_dir=run_path(self.scan.path,mod.id,time.strftime('%Y%m%d_%H%M%S'),uuid.uuid4().hex[:6])
+        # v0.0.35: the run works in SPM Studio's own data folder; its results are published afterwards, flat, in
+        # <work folder>/Script results/<script>/ (core/script_output.py)
+        run_dir=staging_run_path(mod.id,time.strftime('%Y%m%d_%H%M%S'),uuid.uuid4().hex[:6])
+        self._run_multi_scan=bool(multi_scan)
+        self._run_work_folder=self._work_folder()
+        self._run_formats=list(self._plot_formats_for_run())
         self._job_token+=1
         token=self._job_token
         self._run_module=mod
@@ -4818,8 +4937,10 @@ class MainWindow(QMainWindow):
         task=Task(token,make_snapshot,run_dir,self.scan,key[1],key[2],self.processed,
                   params,self._source_paths,self.viewer.roi or (self.viewer.extra_rois[-1] if self.viewer.extra_rois else None),self.pipelines.get(key,[]),
                   list(self.viewer.extra_rois),{**self._plot_profile_for_run(),'viewer_config':self.viewer_config_for_run()},
-                  self._plot_formats_for_run(),mod.snapshot_channels,
-                  tuple(params[k] for k in mod.snapshot_parameter_channels if params.get(k)))
+                  self._run_formats,mod.snapshot_channels,
+                  tuple(params[k] for k in mod.snapshot_parameter_channels if params.get(k)),
+                  self._results_root(),mod.id,mod.short_name,
+                  {m.id:m.short_name for m in self.modules.values() if m.short_name})
         self._start_task(task,self._snapshot_prepared,self._snapshot_failed)
 
     def _snapshot_failed(self,token,error):
@@ -4931,18 +5052,28 @@ class MainWindow(QMainWindow):
                                         (f'Completed in {elapsed:.1f} s' if ok else 'Failed or cancelled — see Logs'))
         self._log(f'■ Exit code {exit_code} after {elapsed:.1f}s; folder: {self._run_context.parent}',
                   important=not ok,error=not ok and not getattr(self,'_cancel_requested',False))
-        # Every tool gets the same Images / Plots / Data layout. Organize *after*
-        # execution, to avoid invalidating paths while the script is running.
+        # v0.0.35: publish the results, flat, in <work folder>/Script results/<script>/ with clear names; only what
+        # the script registered, figures in the chosen formats, nothing twice. A failed run publishes nothing (its
+        # files stay in the run folder, see Logs).
         try:
-            organized=organize_run(self._run_context.parent,self._run_files,success=ok)
-            self._run_context=organized['context']
-            self._run_files=organized['files']
             self.logs.outputs.clear()
-            for path in self._run_files:
-                if Path(path).suffix.lower() in ('.pdf','.svg','.gwy'):
-                    self._add_result(path,'Analysis result')
+            if ok:
+                mod=self._run_module
+                from ..core.script_output import publish
+                scan_path=json.loads(self._run_context.read_text(encoding='utf8')).get('scan_path')
+                done=publish(self._run_context.parent,self._run_files,scan_path=scan_path,module_id=mod.id,
+                             script_name=mod.name,work=getattr(self,'_run_work_folder',None) or Path(scan_path).parent,
+                             formats=getattr(self,'_run_formats',None) or ['svg'],short_name=mod.short_name,
+                             multi_scan=getattr(self,'_run_multi_scan',False))
+                self._run_files=done['files']
+                for path in self._run_files:
+                    self._add_result(path,Path(path).suffix.lstrip('.').upper())
+                if self._run_files:
+                    self._log(f"Results saved in {done['folder']} ({len(self._run_files)} file"
+                              f"{'s' if len(self._run_files)!=1 else ''})",important=True)
+                    self._last_results_folder=done['folder']
         except Exception as exc:
-            self._log('Result organization skipped (original files preserved): '+str(exc),important=True)
+            self._log('Results not published (they stay in the run folder): '+str(exc),important=True)
         try:
             source_hash=json.loads(self._run_context.read_text(encoding='utf8')).get('source_sha256')
             record=make_record(self._run_context,self._run_module,ok,self._run_files,source_sha=source_hash)

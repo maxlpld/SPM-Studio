@@ -175,9 +175,10 @@ def spm_context_file(workspace, tools: bool = True) -> Path:
     """System-prompt addition telling Pi where it runs inside SPM Studio (written on each start)."""
     from spm_studio.core import paths
     scripts=paths.scripts_dir()
-    contract=scripts/'README_SCRIPT.md'
+    # v0.0.35: one complete guide (scripts and every personalisation file): README.md of the scripts folder
+    contract=scripts/'README.md'
     if not contract.is_file():
-        contract=paths.bundled_studio_root()/'scripts'/'README_SCRIPT.md'
+        contract=paths.bundled_studio_root()/'scripts'/'README.md'
     import sys as _sys
     python=_sys.executable
     custom=paths.customization_dir()
@@ -226,9 +227,14 @@ You run inside its Assistant panel (Pi, Claude Code or Codex), with file and she
 - SPM Studio analysis tools ("Tools" list of the app): {scripts}
   Every sub-folder containing `module.json` + `module.py` is one tool. SPM Studio watches this
   folder and shows a new or changed tool in its Tools list within a few seconds — NO restart needed.
-- Exact module contract (read it before writing a tool): {contract}
+- THE GUIDE — read it completely before creating or adapting a script or any personalisation file, every time
+  (it changes with updates): {contract}
+  It gives the folder layout, `module.json`, the `ctx` API, the option layout (basic options, then Advanced),
+  the shared figure look, which results are saved and how they are named, and the checks to run.
 - User customization (themes, colormaps, profiles, figure presets): {paths.customization_dir()}
-  General rules for all of them: {paths.customization_dir()/'README_CUSTOMIZATION.md'}
+  (section 10 of the guide; each sub-folder also has its own README.md)
+- Results of script runs: `<work folder>/Script results/<Script name>/<scan>_<script>_<result>.<ext>` (work folder =
+  the open project's folder, else the scan's). Never write results anywhere else.
 
 ## Read the guide of a folder BEFORE you create or change anything in it
 Each folder below contains a `README.md` that states exactly how its files must be built to work in
@@ -270,8 +276,10 @@ def run(ctx):
     ctx.progress(100, "Done")
 ```
 `ctx` also gives `ctx.data` (numpy array of the selected channel), `ctx.geometry`, `ctx.unit`,
-`ctx.parameters`, `ctx.output_dir`, `ctx.result_file(path)`, `ctx.result_table(cols, rows)`.
-The user runs a tool by selecting it in Tools (an open scan is required) and clicking Run analysis.
+`ctx.parameters`, `ctx.save_figure(fig, "name")`, `ctx.save_table("name", cols, rows)`, `ctx.colors()`,
+`ctx.display_units(values, unit)`, `ctx.result_file(path)`, `ctx.result_table(cols, rows)` — all in the guide.
+The user runs a tool by selecting it in Tools (an open scan is required) and clicking Run.
+To adapt a built-in tool, copy its folder and change `id`, `name`, `short_name` and `version` in the copy.
 
 ## Rules
 - Create a NEW folder per tool; never overwrite another tool without being asked. Back up a file

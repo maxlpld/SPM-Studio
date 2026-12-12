@@ -3,7 +3,7 @@ from spm_studio.core.plots import plot_style
 from spm_studio.core.plot_settings import display_cmap,DEFAULT_PLOT
 from spm_studio.core.analysis_utils import save_plot,roi_values
 
-def _fit_populations(values,k,bins,initial_peaks=None):
+def _fit_populations(values,k,bins,initial_peaks=None, *, with_quality=False):
     """Least-squares Gaussian sum in normalized coordinates for nm/mV-scale stability."""
     from scipy.optimize import least_squares
     reference=float(np.median(values))
@@ -26,6 +26,31 @@ def _fit_populations(values,k,bins,initial_peaks=None):
     pars=res.x
     components=sorted([(float(m*scale+reference),float(np.exp(s)*scale),float(np.exp(a)/scale))
                        for m,s,a in zip(pars[:k],pars[k:2*k],pars[2*k:])],key=lambda v:v[0])
+    # Error bars are local least-squares covariance estimates (not a bootstrap).
+    # They are unavailable if the Jacobian is rank deficient or underdetermined.
+    predicted=predict(res.x)
+    residual=hist-predicted
+    ss_total=float(np.sum((hist-np.mean(hist))**2))
+    r_squared=1-float(np.sum(residual**2))/ss_total if ss_total>0 else float('nan')
+    errors={}
+    try:
+        jac=np.asarray(res.jac,dtype=float)
+        dof=len(hist)-len(res.x)
+        if dof>0 and np.linalg.matrix_rank(jac)==len(res.x):
+            cov=np.linalg.pinv(jac.T@jac)*(np.sum(residual**2)/dof)
+            diag=np.maximum(np.diag(cov),0)
+            # Transform dmu/dp, dsigma/dlog(sigma), dA/dlog(A).
+            mean_err=np.sqrt(diag[:k])*scale
+            sigma_err=np.sqrt(diag[k:2*k])*np.exp(res.x[k:2*k])*scale
+            amp_err=np.sqrt(diag[2*k:])*np.exp(res.x[2*k:])/scale
+            errors={float(m*scale+reference):(float(ae),float(me),float(se))
+                    for m,ae,me,se in zip(res.x[:k],amp_err,mean_err,sigma_err)}
+    except (FloatingPointError,ValueError,np.linalg.LinAlgError):
+        pass
+    quality={'r_squared':r_squared,'error_model':'local Jacobian, bin residuals (approximate)',
+             'errors':errors,'success':bool(res.success),'reason':res.message}
+    if with_quality:
+        return xx*scale+reference,hist/scale,components,quality
     return xx*scale+reference,hist/scale,components
 
 def _masks(parameters):
@@ -66,8 +91,67 @@ def _panel_source(ctx, channel, direction):
     return None
 
 
+def _peak_difference_rows(masks, fit_details, *, which='all'):
+    """Absolute differences of dominant fitted peak positions, matching legacy x_max."""
+    import itertools
+    data=[]
+    for mask in masks:
+        fit=fit_details.get(mask['name'],{})
+        peaks=fit.get('components') or []
+        if peaks:
+            peak=max(peaks,key=lambda item:item['amplitude'])
+            data.append((mask['name'],peak['mu'],peak.get('mu_error',float('nan'))))
+    pairs=[]
+    names=[n for n,*_ in data]
+    for a,b in zip(names,names[1:]):pairs.append((a,b))
+    if len(names)>2:pairs.append((names[-1],names[0]))
+    for a,b in itertools.combinations(names,2):
+        if (a,b) not in pairs and (b,a) not in pairs:pairs.append((a,b))
+    selected={p.strip() for p in str(which).split(',') if p.strip()}
+    if str(which).strip().lower() in ('none','off','false','0'):return []
+    byname={x[0]:x for x in data}
+    rows=[]
+    for a,b in pairs:
+        if (selected and str(which).strip().lower()!='all' and
+            f'{a}-{b}' not in selected and f'{b}-{a}' not in selected):
+            continue
+        _,ma,ea=byname[a];_,mb,eb=byname[b]
+        err=float(np.hypot(ea,eb)) if np.isfinite(ea) and np.isfinite(eb) else float('nan')
+        rows.append((a,b,abs(ma-mb),err))
+    return rows
+
+
+def _mask_legend_details(masks,fit_details,valid_count,unit_scale,unit_name, overrides=None):
+    """Retain the exact information categories of the original CPD legend."""
+    overrides=overrides or {}
+    records=[]
+    for mask in masks:
+        name=mask['name'];d=fit_details.get(name,{})
+        count=d.get('n',0)
+        if not count:continue
+        lines=[f'{name} histogram',f'N = {count:,} pixels ({100*count/valid_count:.1f}%)']
+        if not d.get('components'):
+            lines.append('No Gaussian fit' if d.get('requested',0)==0 else 'Gaussian fit unavailable')
+        else:
+            lines.append('Gaussian fit')
+            for j,c in enumerate(d['components'],1):
+                suffix=f' {j}' if len(d['components'])>1 else ''
+                fnum=lambda value,err: (f'{value:.4g} ± {err:.2g}' if np.isfinite(err) else f'{value:.4g} (error unavailable)')
+                lines.append(f'Gaussian{suffix}' if suffix else 'Gaussian')
+                amp=c['amplitude']*(count/valid_count)/unit_scale
+                ae=c.get('amplitude_error',float('nan'))*(count/valid_count)/unit_scale
+                lines.append(f'A{suffix} = {fnum(amp,ae)} {unit_name}⁻¹')
+                lines.append(f'x_max{suffix} = μ{suffix} = {fnum(c["mu"]*unit_scale,c.get("mu_error",float("nan"))*unit_scale)} {unit_name}')
+                lines.append(f'σ{suffix} = {fnum(c["sigma"]*unit_scale,c.get("sigma_error",float("nan"))*unit_scale)} {unit_name}')
+            r2=d.get('r_squared',float('nan'))
+            lines.append(f'R² = {r2:.4f}' if np.isfinite(r2) else 'R² unavailable')
+        user_override=overrides.get(name)
+        records.append((name,mask['color'],str(user_override) if user_override is not None else '\n'.join(lines)))
+    return records
+
+
 def _composite_mask_figure(ctx, plt, direction, arr, spatial, masks, edges, raw_hist,
-                           valid_count, figsize, mask_fit_curves=None):
+                           valid_count, figsize, mask_fit_curves=None, fit_details=None):
     """Original publication layout: stacked Z/Bias/masked panels and shared histogram.
 
     Source pixels, mask membership and histogram statistics are never rotated.
@@ -108,9 +192,11 @@ def _composite_mask_figure(ctx, plt, direction, arr, spatial, masks, edges, raw_
                  cmap=params.get('masked_panel_cmap','From plot profile')))
 
     nrows=len(image_panels)
-    fig=plt.figure(figsize=(max(12.5,float(figsize[0])),
-                              max(3.4*nrows+1,float(figsize[1]))))
-    grid=fig.add_gridspec(nrows,2,width_ratios=(1,1.68),wspace=.22,hspace=.27)
+    fit_details=fit_details or {}
+    figure_height=max(3.4*nrows+1,float(figsize[1]))
+    # A dedicated third column reserves space for the complete fit legend.
+    fig=plt.figure(figsize=(max(16.5,float(figsize[0])*1.25),figure_height))
+    grid=fig.add_gridspec(nrows,3,width_ratios=(1,1.45,1.15),wspace=.25,hspace=.30)
     panel_axes=[]
     legend_handles=[]
     for idx,panel in enumerate(image_panels):
@@ -137,7 +223,11 @@ def _composite_mask_figure(ctx, plt, direction, arr, spatial, masks, edges, raw_
         displayed=np.rot90(shown,2) if rotate else shown
         origin='lower' if rotate else 'upper'
         requested_cmap=panel.get('cmap','From plot profile')
+        from spm_studio.core.plot_settings import resolve_cmap,viewer_limits,viewer_title
         cmap=display_cmap(panel['channel'],config) if requested_cmap=='From plot profile' else requested_cmap
+        cmap=resolve_cmap(cmap)
+        _vl=viewer_limits(config,panel['channel'],data)   # v34: contrast set on the scan
+        if _vl:lo,hi=_vl[0]*factor,_vl[1]*factor
         img=ax.imshow(np.ma.masked_invalid(displayed),origin=origin,extent=[0,width,0,height],
                       cmap=cmap,interpolation=config.get('image_interpolation','nearest'),
                       vmin=lo,vmax=hi,aspect='equal')
@@ -168,9 +258,10 @@ def _composite_mask_figure(ctx, plt, direction, arr, spatial, masks, edges, raw_
         if panel['colorbar'] and config.get('image_colorbar',True):
             cax=make_axes_locatable(ax).append_axes('bottom',size='8%',pad=.04)
             cb=fig.colorbar(img,cax=cax,orientation='horizontal')
-            cb.set_label(f'{panel["channel"]} ({display_unit})',fontsize=8,labelpad=0)
+            cb.set_label(f'{viewer_title(config,panel["channel"])} ({display_unit})',fontsize=8,labelpad=0)
             cb.ax.tick_params(labelsize=7,pad=1)
     hist=fig.add_subplot(grid[:,1])
+    legend_ax=fig.add_subplot(grid[:,2]);legend_ax.set_axis_off()
     centers=(edges[1:]+edges[:-1])/2
     display_unit,xscale=preferred_display_unit(ctx.unit,centers)
     xedges=edges*xscale
@@ -193,10 +284,36 @@ def _composite_mask_figure(ctx, plt, direction, arr, spatial, masks, edges, raw_
              ylabel=params.get('y_axis_label','').strip() or 'Probability density',
              title=params.get('plot_title','').strip() or f'{direction.title()} mask comparison')
     hist.set_xlim(float(xedges[0]),float(xedges[-1]));hist.set_ylim(bottom=0)
-    if legend_handles:
-        hist.legend(loc='upper left',bbox_to_anchor=(1.01,1),frameon=False,fontsize='small')
-    elif masks:
-        hist.legend(loc='best',fontsize='small')
+    # Reconstruct the original legend (population parameters, uncertainties, R²)
+    # rather than only listing the mask names/percentages.
+    import json
+    try:
+        overrides=json.loads(params.get('legend_texts_json','{}') or '{}')
+        if not isinstance(overrides,dict):overrides={}
+    except (TypeError,ValueError):
+        overrides={}
+    labels=_mask_legend_details(masks,fit_details,valid_count,xscale,display_unit,overrides)
+    diffs=_peak_difference_rows(masks,fit_details,which=params.get('difference_pairs','all'))
+    if bool(params.get('show_full_legend',True)):
+        from matplotlib.patches import Patch
+        handles=[Patch(facecolor=color,edgecolor='none',label=name) for name,color,_ in labels]
+        texts=[body for _,_,body in labels]
+        if diffs:
+            msg=['Absolute peak differences']
+            for a,b,value,error in diffs:
+                d=value*xscale;e=error*xscale
+                msg.append(f'|Δx_max({a}–{b})| = {d:.4g}'+
+                           (f' ± {e:.2g}' if np.isfinite(e) else '')+f' {display_unit}')
+            handles.append(Patch(facecolor='none',edgecolor='none'))
+            texts.append('\n'.join(msg))
+        if handles:
+            size=float(params.get('legend_font_size',8.1))
+            legend=legend_ax.legend(handles,texts,loc='upper left',bbox_to_anchor=(0,1),
+                      borderaxespad=0,frameon=True,fancybox=True,framealpha=.90,
+                      labelspacing=.9,fontsize=max(5,min(size,20)))
+            for artist,(_,color,_) in zip(legend.get_texts(),labels):artist.set_color(color)
+    fig._spm_cpd_legend_labels=[text for _,_,text in labels]
+    fig._spm_cpd_differences=diffs
     # Explicit figure attributes also make its required three-panel structure testable.
     fig._spm_cpd_panel_names=[p['name'] for p in image_panels]
     fig._spm_cpd_panel_axes=panel_axes
@@ -212,9 +329,12 @@ def run(ctx):
           ['forward','backward'] if choice=='both' else [choice])
     all_records=[]
     all_masks=[]
-    x_label=ctx.parameters.get('x_axis_label','').strip() or f'{ctx.channel} ({ctx.unit})'
-    y_label=ctx.parameters.get('y_axis_label','').strip() or 'Probability density'
     user_title=ctx.parameters.get('plot_title','').strip()
+    # v0.0.35: one main figure per trace (the composite when masks exist), extras only when asked for
+    detail_figures=bool(ctx.parameters.get('mask_detail_figures',False))
+    mask_arrays=bool(ctx.parameters.get('save_mask_arrays',False))
+    col=ctx.colors()
+    geometry_size=ctx.geometry.size_m if ctx.geometry.calibrated else None
     with plot_style(ctx.plot_config) as plt:
         for direction in dirs:
             arr=ctx.image(ctx.channel,direction)
@@ -230,6 +350,12 @@ def run(ctx):
             else:spatial[:]=True
             values=area[np.isfinite(area)]
             if values.size < 8:raise ValueError(f'{direction}: Not enough finite values in ROI')
+            S,display_unit=ctx.display_units(values,ctx.unit,basis='max')
+            X=lambda v,S=S:np.asarray(v,float)*S          # values in the display unit (mV, nm …)
+            D=lambda d,S=S:np.asarray(d,float)/S          # densities per display unit
+            x_label=ctx.parameters.get('x_axis_label','').strip() or f'{ctx.channel} ({display_unit})'
+            y_label=ctx.parameters.get('y_axis_label','').strip() or f'Probability density (1/{display_unit})'
+            composite_wanted=bool(masks and ctx.parameters.get('comparison_with_masked_image',True))
             edges=np.histogram_bin_edges(values,bins=ctx.parameters['bins'])
             centers=(edges[:-1]+edges[1:])/2
             width=np.diff(edges)
@@ -237,15 +363,16 @@ def run(ctx):
             fig,axs=plt.subplots(1,2,figsize=((ctx.plot_config or {}).get('figure_width_in',7)*1.45,
                                       (ctx.plot_config or {}).get('figure_height_in',4.4)))
             raw_hist=np.histogram(values,bins=edges)[0]/nr/width
-            axs[0].stairs(raw_hist,edges,label='Raw',color='black',lw=1.6)
+            axs[0].stairs(D(raw_hist),X(edges),label='All pixels',color=col['line'],lw=1.4)
             axs[0].set(xlabel=x_label,ylabel=y_label,
                        title=user_title or f'{direction.title()} · raw distribution')
             fig_compare,axc=plt.subplots(figsize=((ctx.plot_config or {}).get('figure_width_in',7),4.4))
-            axc.stairs(raw_hist,edges,color='black',label='All pixels')
+            axc.stairs(D(raw_hist),X(edges),color=col['line'],label='All pixels')
             imgmask=np.zeros_like(arr,dtype=bool)
             mask_metadata=[]
             fixed_components=[]
             fit_curves={}
+            fit_details={}
             if not masks and ctx.parameters.get('raw_populations',0):
                 _,_,raw_components=_fit_populations(values,int(ctx.parameters['raw_populations']),
                                                     int(ctx.parameters['bins']))
@@ -253,9 +380,9 @@ def run(ctx):
                 for j,(mu,sigma,amplitude) in enumerate(raw_components,1):
                     curve=amplitude*np.exp(-.5*((centers-mu)/sigma)**2)
                     raw_fit+=curve
-                    axs[0].plot(centers,curve,ls='--',label=f'Raw Gaussian {j}')
+                    axs[0].plot(X(centers),D(curve),ls='--',label=f'Gaussian {j}: μ = {mu*S:.4g} {display_unit}')
                     all_records.append([direction,'Raw image',j,mu,sigma,amplitude,nr,nr])
-                axs[0].plot(centers,raw_fit,color='C3',label='Raw Gaussian sum')
+                axs[0].plot(X(centers),D(raw_fit),color=col['accent'],label='Sum of the Gaussians')
             for idx,m in enumerate(masks):
                 mask=np.isfinite(arr)&spatial&(arr>=m['low'])&(arr<=m['high'])
                 localmask=np.isfinite(area)&(area>=m['low'])&(area<=m['high'])
@@ -267,33 +394,43 @@ def run(ctx):
                 color=m['color']
                 mask_sum=np.count_nonzero(localmask)
                 hist=np.histogram(selected,bins=edges)[0]/nr/width
-                axs[0].stairs(hist,edges,label=name,color=color)
-                axc.stairs(hist,edges,label=f'{name} ({100*mask_sum/nr:.1f}%)',color=color)
+                axs[0].stairs(D(hist),X(edges),label=name,color=color)
+                axc.stairs(D(hist),X(edges),label=f'{name} ({100*mask_sum/nr:.1f}%)',color=color)
                 fig_detail,ax=plt.subplots(figsize=((ctx.plot_config or {}).get('figure_width_in',7),4.4))
                 individual=np.histogram(selected,bins=edges)[0]/mask_sum/width
-                ax.stairs(individual,edges,color=color,label=name)
+                ax.stairs(D(individual),X(edges),color=color,label=name)
+                fit_details[name]={'n':int(mask_sum),'requested':int(m['populations']),
+                                   'components':[]}
                 if m['populations']:
-                    xs,ys,gaussians=_fit_populations(selected,m['populations'],int(ctx.parameters['bins']),m.get('peaks'))
+                    xs,ys,gaussians,fit_quality=_fit_populations(selected,m['populations'],int(ctx.parameters['bins']),m.get('peaks'),with_quality=True)
+                    fit_details[name]['r_squared']=fit_quality['r_squared']
                     # Plot the fitted mask (density normalized to mask pixels) and
                     # its weighted contribution to the full raw histogram.
                     fit=np.zeros_like(xs)
                     for j,(mu,sigma,amp) in enumerate(gaussians,1):
                         yy=amp*np.exp(-.5*((xs-mu)/sigma)**2)
                         fit+=yy
-                        ax.plot(xs,yy,ls='--',label=f'G{j}: μ={mu:.4g}, σ={sigma:.3g}')
+                        ax.plot(X(xs),D(yy),ls='--',label=f'G{j}: μ = {mu*S:.4g}, σ = {sigma*S:.3g} {display_unit}')
+                        ae,me,se=fit_quality['errors'].get(mu,(float('nan'),)*3)
+                        fit_details[name]['components'].append({'mu':mu,'sigma':sigma,
+                            'amplitude':amp,'mu_error':me,'sigma_error':se,'amplitude_error':ae})
                         all_records.append([direction,name,j,mu,sigma,amp,mask_sum,nr])
                         fixed_components.append((name,color,mu,sigma))
-                    ax.plot(xs,fit,c='black',ls=':',label='Sum of fitted Gaussians')
+                    ax.plot(X(xs),D(fit),c=col['line'],ls=':',label='Sum of fitted Gaussians')
                     fit_curves[idx]=(xs,fit)
-                    axc.plot(xs,fit*mask_sum/nr,ls='--',c=color)
-                ax.set(xlabel=x_label,ylabel='Density within mask',
-                       title=f'{direction} · {name} ({mask_sum} px)')
-                ax.legend()
-                save_plot(ctx,fig_detail,f'{direction}_mask_{idx+1:02d}')
+                    axc.plot(X(xs),D(fit*mask_sum/nr),ls='--',c=color)
+                ax.set(xlabel=x_label,ylabel=f'Density within the mask (1/{display_unit})',
+                       title=f'{name} · {direction} ({mask_sum} px)')
+                ax.legend(loc='best',fontsize='x-small')
+                if detail_figures:
+                    save_plot(ctx,fig_detail,f'{direction}_mask_{idx+1:02d}')
+                else:
+                    plt.close(fig_detail)
                 imgmask |= mask
-                maskfile=ctx.output_dir/f'{direction}_mask_{idx+1:02d}.npy'
-                np.save(maskfile,mask,allow_pickle=False)
-                ctx.result_file(maskfile,f'{name} boolean pixel mask')
+                if mask_arrays:
+                    maskfile=ctx.output_dir/f'{direction}_mask_{idx+1:02d}.npy'
+                    np.save(maskfile,mask,allow_pickle=False)
+                    ctx.result_file(maskfile,f'{name} boolean pixel mask')
                 mask_metadata.append(dict(**m,pixels=int(mask.sum())))
                 all_masks.append([direction,name,int(mask.sum()),m['low'],m['high']])
             if fixed_components and ctx.parameters.get('add_mask_fits_to_raw',True):
@@ -306,31 +443,42 @@ def run(ctx):
                 for (name,color,mu,sigma),amp,curve in zip(fixed_components,amps,basis.T):
                     weight=float(amp*sigma*np.sqrt(2*np.pi))
                     raw_fit_rows.append([direction,name,mu,sigma,float(amp),weight])
-                    axs[0].plot(centers,amp*curve,color=color,ls='--',
-                                label=f'{name} from mask, w={weight:.3f}')
-                axs[0].plot(centers,fitted,color='black',ls=':',label='Total mask-derived raw fit')
+                    axs[0].plot(X(centers),D(amp*curve),color=color,ls='--',
+                                label=f'{name} from mask, w = {weight:.3f}')
+                axs[0].plot(X(centers),D(fitted),color=col['line'],ls=':',label='Total mask-derived fit')
                 ctx.result_table(['trace','mask','mu_SI','sigma_SI','amplitude','absolute_area'],
                                  raw_fit_rows,'Mask-derived raw fit (fixed μ and σ)')
-            axs[0].legend()
-            mask_image=axs[1].imshow(np.where(imgmask,arr,np.nan) if masks else arr,
+            axs[0].legend(loc='best',fontsize='x-small')
+            shown=np.where(imgmask,arr,np.nan) if masks else arr
+            if geometry_size:
+                ix,iu=ctx.display_units([geometry_size[0],geometry_size[1]],'m',basis='max')
+                extent=[0,geometry_size[0]*ix,geometry_size[1]*ix,0]
+                axs[1].set(xlabel=f'x ({iu})',ylabel=f'y ({iu})')
+            else:
+                extent=None
+                axs[1].set(xlabel='x (px)',ylabel='y (px)')
+            mask_image=axs[1].imshow(X(shown),extent=extent,
                    cmap=display_cmap(ctx.channel,ctx.plot_config or DEFAULT_PLOT),
                    origin='upper',interpolation='nearest')
-            axs[1].set(title='Selected mask pixels' if masks else 'Raw image',xlabel='Column',ylabel='Row')
+            axs[1].set_title('Pixels in the masks' if masks else f'{ctx.channel} · {direction}')
             if ctx.plot_config['image_colorbar']:
-                fig.colorbar(mask_image,ax=axs[1],label=ctx.unit)
-            save_plot(ctx,fig,f'{direction}_histograms_and_mask')
+                fig.colorbar(mask_image,ax=axs[1],label=f'{ctx.channel} ({display_unit})')
             axc.set(xlabel=x_label,ylabel=y_label,
-                    title=user_title or f'{direction}: mask comparison')
-            axc.legend()
-            save_plot(ctx,fig_compare,f'{direction}_mask_comparison')
-            if masks and ctx.parameters.get('comparison_with_masked_image',True):
+                    title=user_title or f'Masks compared · {direction}')
+            axc.legend(loc='best',fontsize='x-small')
+            if composite_wanted:
+                plt.close(fig);plt.close(fig_compare)     # the composite below shows both
+            else:
+                save_plot(ctx,fig,f'{direction}_histogram')
+                if masks:save_plot(ctx,fig_compare,f'{direction}_mask_comparison')
+                else:plt.close(fig_compare)
+            if composite_wanted:
                 composite=_composite_mask_figure(ctx,plt,direction,arr,spatial,masks,edges,raw_hist,nr,
                       ((ctx.plot_config or DEFAULT_PLOT).get('figure_width_in',7)*2.1,
-                       (ctx.plot_config or DEFAULT_PLOT).get('figure_height_in',4.4)*1.28),fit_curves)
+                       (ctx.plot_config or DEFAULT_PLOT).get('figure_height_in',4.4)*1.28),fit_curves,fit_details)
                 import re
                 channel_slug=re.sub(r'[^a-z0-9]+','_',ctx.channel.lower()).strip('_')
-                stem=(f'{ctx.scan_path.stem}_with_masks_{channel_slug}_histogram_'
-                      f'{direction}_mask_comparison_with_masked_image')
+                stem=f'{channel_slug}_{direction}_masks'
                 panel_meta={
                     'analysis_channel':ctx.channel, 'trace':direction,
                     'topography_channel':ctx.parameters.get('topography_channel','Z'),
@@ -340,22 +488,31 @@ def run(ctx):
                     'legacy_rotation_180':bool(ctx.parameters.get('rotate_export_180',True)),
                     'roi':ctx.roi.to_dict() if ctx.roi else None,
                     'plot_profile':(ctx.plot_config or DEFAULT_PLOT).get('name'),
+                    'fit_details':fit_details,
+                    'absolute_peak_differences':_peak_difference_rows(masks,fit_details,which=ctx.parameters.get('difference_pairs','all')),
                     'masks':[{'name':m['name'],'color':m['color'],
                               'low_SI':m['low'],'high_SI':m['high']} for m in masks],
                 }
                 provenance=ctx.output_dir/f'{stem}_figure_settings.json'
-                provenance.write_text(json.dumps(panel_meta,indent=2)+'\n',encoding='utf8')
-                ctx.result_file(provenance,'Combined figure channels and settings')
+                # JSON does not define NaN/Infinity; preserve missing uncertainties
+                # as null instead of emitting non-standard values.
+                def json_safe(value):
+                    if isinstance(value,float) and not np.isfinite(value):return None
+                    if isinstance(value,dict):return {k:json_safe(v) for k,v in value.items()}
+                    if isinstance(value,list):return [json_safe(v) for v in value]
+                    if isinstance(value,tuple):return [json_safe(v) for v in value]
+                    return value
+                # kept with the run (Saved runs), not among the results
+                provenance.write_text(json.dumps(json_safe(panel_meta),indent=2,allow_nan=False)+'\n',encoding='utf8')
                 save_plot(ctx,composite,stem)
-            path=ctx.output_dir/f'{direction}_masks.json'
-            path.write_text(json.dumps(mask_metadata,indent=2)+'\n',encoding='utf8')
-            ctx.result_file(path,'Reusable named masks')
+            if mask_metadata:
+                path=ctx.output_dir/f'{direction}_masks.json'
+                path.write_text(json.dumps(mask_metadata,indent=2)+'\n',encoding='utf8')
+                ctx.result_file(path,'Reusable named masks')
             ctx.progress(100*(dirs.index(direction)+1)/len(dirs),direction+' complete')
-    with (ctx.output_dir/'histogram_fits.csv').open('w',newline='',encoding='utf8') as f:
-        writer=csv.writer(f)
-        writer.writerow(['trace','mask','component','mean_SI','sigma_SI','amplitude_density','mask_pixels','all_pixels'])
-        writer.writerows(all_records)
-    ctx.result_file(ctx.output_dir/'histogram_fits.csv','Mask Gaussian fits')
+    if all_records:
+        ctx.save_table('fits',['trace','mask','component',f'mean_{ctx.unit}',f'sigma_{ctx.unit}','amplitude_density',
+                               'mask_pixels','all_pixels'],all_records,'Mask Gaussian fits')
     ctx.result_table(['Trace','Mask','Component','μ (SI)','σ (SI)','Amp','Mask pixels','All pixels'],
                      all_records,'Mask Gaussian components')
     ctx.progress(100,'Completed')

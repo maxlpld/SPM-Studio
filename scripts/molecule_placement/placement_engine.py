@@ -7,8 +7,9 @@ from PIL import Image
 from lattice_artifacts import validate_artifact
 
 
-def find_lattice_result(scan_path, explicit=''):
-    """Resolve a user-selected manifest, or the latest analysis of this scan."""
+def find_lattice_result(scan_path, explicit='', results_dir=None, slugs=None):
+    """Resolve a user-selected manifest, or the latest analysis of this scan (v0.0.35: first in the work folder's
+    Script results, then in the folders of older releases)."""
     scan=Path(scan_path).resolve()
     if explicit and str(explicit).strip():
         path,doc=validate_artifact(explicit)
@@ -17,6 +18,21 @@ def find_lattice_result(scan_path, explicit=''):
         if scan not in sources:
             raise ValueError('Selected lattice manifest was computed for a DIFFERENT scan. Choose the corresponding source scan.')
         return path,doc
+    published=[]
+    if results_dir:
+        try:
+            from spm_studio.core.script_output import find_previous
+            found=find_previous(results_dir,scan,'lattice_measurements','result','.json',slugs=slugs)
+            if found:published=[found]
+        except Exception:
+            published=[]
+    for candidate in published:
+        try:
+            path,doc=validate_artifact(candidate)
+            if scan in [Path(doc['source_scan']).resolve()]+([Path(doc['lattice_region_gwy']).resolve()]
+                                                             if doc.get('lattice_region_gwy') else []):
+                return path,doc
+        except (ValueError,OSError,KeyError):pass
     root=scan.parent/'SPM_Studio_Results'/scan.stem
     # Current Studio stores output under <scan>/Data/lattice_measurements_*/.
     # Older releases put those folders directly under <scan>; support both.

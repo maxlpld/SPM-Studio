@@ -129,72 +129,60 @@ def _z_and_trace_changed(ctx: Context) -> bool:
 
 
 def basics() -> list[Step]:
+    # v0.0.35: one or two short sentences per step; the controls do the explaining
     return [
-        Step('welcome', 'Welcome to SPM Studio',
-             'Left: your files and tools. Centre: the scan and one preview per channel. Right: the inspector '
-             '(channel, trace, colours, processing) and the tool settings. Top: open, profiles, export, the '
-             'assistant and ⚙ Settings. This tour uses three real KBr(001) nc-AFM scans and works offline.',
+        Step('welcome', 'Welcome',
+             'Files and tools on the left, the scan in the middle, its settings on the right. '
+             'This tour uses three KBr scans and works offline.',
              target='browser'),
-        Step('dataset', 'Open the KBr tutorial scans',
-             'The three scans are bundled with SPM Studio. The button below copies them to your tutorial folder '
-             '(the originals stay untouched) and lists them, like Open project does for your own folders.',
+        Step('dataset', 'Open the tutorial scans',
+             'Copies the three KBr scans to a tutorial folder and lists them. The originals are not touched.',
              target='folder_button', action='Open the tutorial folder',
              check=lambda c: len(listed_tutorial_files(c.window)) == 3,
              button=('Open the KBr tutorial folder', 'open_tutorial_scans')),
-        Step('import', 'Import a real scan',
-             f'Click {dataset.MAIN} in the file list. It is a complete 256 × 256 scan of 10 × 10 nm, rotated '
-             '90°, recorded downwards. The step is done when the scan is displayed.',
+        Step('import', 'Open a scan',
+             f'Click {dataset.MAIN} in the list.',
              target='browser.files', action='Open 20261119-KBr001_008',
              check=lambda c: scan_name(c.window) == dataset.MAIN),
-        Step('channel', 'Channel, trace, units',
-             'In the inspector choose the Z channel (topography, in metres) and switch the trace between forward '
-             'and backward. The scale bar, the colour range and Metadata (native Nanonis header) follow the '
-             'channel you choose.',
+        Step('channel', 'Channel and trace',
+             'Choose Z, then switch between forward and backward.',
              target='inspector.channel', action='Choose Z and change the trace',
              check=_z_and_trace_changed, setup=_memo_selection),
         Step('profile', 'Apply a profile',
-             'A profile stores processing and display (plane, colours, range) and never changes the raw data. '
-             'Pick a profile in the list at the top and press Apply profile.',
+             'A profile sets processing and colours in one click. Pick one at the top and press Apply. '
+             'The data file is never changed.',
              target='profile_combo', action='Apply a profile to this scan',
              check=lambda c: counter(c.window, 'profile_applied') > c.memo.get('profile_applied', 0),
              setup=_memo_counter('profile_applied')),
-        Step('library', 'Your own profile, safely',
-             'Open ⚙ Settings › Library › Profiles, select a profile, press Duplicate… and give the copy a name '
-             'containing “tutorial”. The original is kept; the copy is checked before it is saved.',
+        Step('library', 'Make your own profile',
+             'Settings › Library › Profiles: select one, press Duplicate… and name the copy “tutorial”.',
              target='settings_button', action='Duplicate a profile as …tutorial…',
              check=lambda c: bool(profile_files(c.started))),
-        Step('compare', 'Same area, other direction',
-             f'Open {dataset.UP_SCAN}. Its header gives the same nominal area as _008 but an upward scan. It is a '
-             'separate acquisition: compare the drift and the features, they are not identical pixels.',
+        Step('compare', 'Compare two scans',
+             f'Open {dataset.UP_SCAN}: same area, scanned upwards.',
              target='browser.files', action='Open 20261119-KBr001_009',
              check=lambda c: scan_name(c.window) == dataset.UP_SCAN),
-        Step('incomplete', 'An incomplete scan',
-             f'Open {dataset.INCOMPLETE} (192 × 192, 10 × 10 nm, 0°) and look at Z: the scan was stopped, the '
-             'last lines hold no measurement. SPM Studio shows them as missing and never invents values; '
-             '“Auto-crop incomplete” can crop to the measured part (the file itself is not changed).',
+        Step('incomplete', 'An unfinished scan',
+             f'Open {dataset.INCOMPLETE} and look at Z: the last lines were not measured and stay empty. '
+             '“Auto-crop incomplete” crops them away.',
              target='browser.files', action='Open 20261119-KBr001_015 and show Z',
              check=lambda c: scan_name(c.window) == dataset.INCOMPLETE and channel_and_trace(c.window)[0] == 'Z'),
-        Step('tool', 'Use an analysis tool',
-             'Open the Tools tab on the left and click a tool, for example “Line profile” or “Histogram”. Its '
-             'settings, its README and Run appear on the right; every tool checks its module.json and entry '
-             'point before it runs.',
+        Step('tool', 'Run a script',
+             'Open Tools on the left and pick a script, e.g. Flake island height. Its options and Run appear on the '
+             'right; results go to Script results in your folder.',
              target='browser.tools', action='Select a tool',
              check=lambda c: bool(module_id(c.window)) and module_id(c.window) != c.memo.get('module'),
              setup=_memo_module),
         Step('guides', 'The guides',
-             'Every folder of SPM Studio has a README: tools, profiles, themes, export presets … In ⚙ Settings › '
-             'Library press Guide (or Read me on a tool). You, and the assistant, read these before changing '
-             'anything.',
+             'Every folder has a README that says how to build its files. Settings › Library › Guide opens it.',
              target='settings_button', action='Open a guide',
              check=lambda c: 'GuideDialog' in c.visible_window_types()),
-        Step('assistant', 'The assistant (optional)',
-             'Press Assistant. You choose a backend (Pi, Claude Code, Codex or an API); nothing is installed, '
-             'connected or sent before you agree. The tutorial itself never needs AI.',
+        Step('assistant', 'Mona (optional)',
+             'Opens Mona, the assistant. Nothing is sent anywhere until you connect a model.',
              target='ai_toolbar_button', action='Open the assistant panel',
              check=lambda c: assistant_open(c.window)),
         Step('export', 'Export a figure',
-             'Back on a scan, press Export… and save a figure (PNG, SVG or PDF) in a folder of yours. Raw data '
-             'are never modified by an export.',
+             'Press Export… and save the scan as SVG, PDF or PNG.',
              target='export_tool', action='Export the displayed scan',
              check=lambda c: bool(new_files(getattr(c.window, 'last_export_dir', ''), c.started))
                              or counter(c.window, 'export') > c.memo.get('export', 0),

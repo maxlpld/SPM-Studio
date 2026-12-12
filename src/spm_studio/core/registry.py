@@ -28,9 +28,22 @@ class ModuleInfo:
     snapshot_channels: str = 'selected'
     selection: dict[str,Any] | None = None
     snapshot_parameter_channels: tuple[str, ...] = ()
+    # v0.0.35 (optional manifest keys): a short name for result files, app panels the script asks for (so a copy
+    # of a script under another id keeps them) and whether one run reads several scans
+    short_name: str = ''
+    panels: tuple[str, ...] = ()
+    multi_scan: bool = False
+
+    def wants(self, panel: str, *legacy_ids: str) -> bool:
+        """True when the manifest asks for ``panel`` (older manifests: when the id is one of ``legacy_ids``)."""
+        return panel in self.panels or (not self.panels and self.id in legacy_ids)
 
     def missing_dependencies(self):
         return [name for name in self.requires if importlib.util.find_spec(name.replace('-', '_')) is None]
+
+
+# v0.0.35: app panels a script can ask for in module.json ("panels": [...]); see scripts/README_SCRIPT.md
+PANELS = ('layer_overlay', 'molecule_artwork', 'scan_picker')
 
 
 def load_manifest(path: Path, *, builtin=False) -> ModuleInfo:
@@ -79,6 +92,12 @@ def load_manifest(path: Path, *, builtin=False) -> ModuleInfo:
             raise ValueError(f'Choice parameter {name} requires choices')
     if any(n not in params or params[n].get('type') != 'channel' for n in extras):
         raise ValueError('snapshot_parameter_channels must reference channel parameters')
+    short_name = str(data.get('short_name', '') or '')
+    if short_name and re.fullmatch(r'[a-z][a-z0-9_]{0,40}', short_name) is None:
+        raise ValueError('short_name must be a lowercase identifier (letters, digits, _)')
+    panels = data.get('panels', [])
+    if not isinstance(panels, list) or any(v not in PANELS for v in panels):
+        raise ValueError('panels must be a list of: ' + ', '.join(PANELS))
     module_py = path.parent / (ep.split(':')[0] + '.py')
     if not module_py.is_file():
         raise ValueError(f'Module entrypoint file missing: {module_py}')
@@ -86,7 +105,8 @@ def load_manifest(path: Path, *, builtin=False) -> ModuleInfo:
                       path.parent, data.get('mode','analysis'), ep,
                       str(data.get('version','0.0.0')), str(data.get('category','Analysis')),
                       params, tuple(data.get('requires', [])),
-                      str(data.get('status','operational')), builtin, interaction, snapshot_channels, selection, tuple(extras))
+                      str(data.get('status','operational')), builtin, interaction, snapshot_channels, selection, tuple(extras),
+                      short_name, tuple(panels), bool(data.get('multi_scan', False)))
 
 
 def discover_modules(directories: list[Path]):

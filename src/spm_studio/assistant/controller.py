@@ -30,6 +30,8 @@ class AssistantController(QObject):
     def ensure(self):
         if self.core is not None:
             return self.core
+        from spm_studio.app import prepare_qt_for_webengine
+        prepare_qt_for_webengine()              # v0.0.35: before any web view exists (see app.py)
         from agent_hub import host as ah_host
         from . import CONTRACT_RANGE
         from .host import SPMHost

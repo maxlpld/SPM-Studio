@@ -1,7 +1,7 @@
 import numpy as np
 from scipy.ndimage import gaussian_filter1d,gaussian_gradient_magnitude
 from spm_studio.core.plots import plot_style
-from spm_studio.core.analysis_utils import profile_from_roi,save_plot,save_csv
+from spm_studio.core.analysis_utils import profile_from_roi
 
 def _crossing(x,y,target,edge,left_side):
     segments=range(edge-1,-1,-1) if left_side else range(edge,len(y)-1)
@@ -61,19 +61,37 @@ def run(ctx):
         ['absolute width difference',abs(cpd_width-topo_width),'m' if ctx.geometry.calibrated else 'px'],
         ['2D Pearson(gradient(Z), CPD)',correlation,'dimensionless']], 'KPFM edge metrics')
     ctx.log(f'Topo width={topo_width:.5g}, CPD residual FWHM={cpd_width:.5g}; correlation={correlation:.3g}')
-    save_csv(ctx,'edge_profiles.csv',['x_m_or_px','topography_SI','CPD_SI','CPD_residual_SI'],[xt,ht,cp,residual])
-    ctx.progress(80,'Saving plots')
+    tunit=(ctx.channel_units or {}).get(tname,'m')
+    ctx.save_table('profiles',['distance_'+('m' if ctx.geometry.calibrated else 'px'),f'{tname}_{tunit}',
+                               f'{ctx.channel}_{ctx.unit}',f'{ctx.channel}_residual_{ctx.unit}'],
+                   zip(xt,ht,cp,residual),'Edge profiles')
+    ctx.progress(80,'Saving the figure')
+    col=ctx.colors()
+    calibrated=bool(ctx.geometry.calibrated)
+    xs,xunit=ctx.display_units(xt,'m',basis='max') if calibrated else (1.,'px')
+    zero=float(np.nanmedian(ht))
+    hs,hunit=ctx.display_units(ht-zero,tunit)
+    cs,cunit=ctx.display_units(np.r_[cp,residual],ctx.unit,basis='max')
+    style=ctx.plot_config or {}
     with plot_style(ctx.plot_config) as plt:
-        fig,axes=plt.subplots(2,1,sharex=True,figsize=((ctx.plot_config or {}).get('figure_width_in',7),
-                                       (ctx.plot_config or {}).get('figure_height_in',4.4)*1.25))
-        scale=1e9 if ctx.geometry.calibrated else 1.
-        axes[0].plot(xt*scale,h,'k',label='Z')
-        axes[0].axvline(xt[idx]*scale,ls='--',c='C1')
-        axes[0].set(ylabel='Topography (SI)',title='Edge-centered aligned profiles')
-        axes[1].plot(xc*scale,cp,label='CPD')
-        axes[1].plot(xc*scale,residual,label='Residual (linear baseline)')
-        axes[1].legend(fontsize=7)
-        axes[1].set(xlabel='Distance (nm)' if ctx.geometry.calibrated else 'Distance (px)',ylabel=ctx.unit+' (SI)')
-        fig.tight_layout()
-        save_plot(ctx,fig,'kpfm_edge')
+        fig,axes=plt.subplots(2,1,sharex=True,figsize=(style.get('figure_width_in',7),style.get('figure_height_in',4.4)*1.25))
+        ax=axes[0]
+        if np.isfinite(topo_width):
+            ax.axvspan(min(x10,x90)*xs,max(x10,x90)*xs,color=col['band'],lw=0,
+                       label=f'10–90 % width {topo_width*xs:.3g} {xunit}')
+        ax.plot(xt*xs,(ht-zero)*hs,color=col['old'],lw=.8,label='Measured')
+        if sigma:ax.plot(xt*xs,(h-zero)*hs,color=col['new'],label=f'Smoothed (σ = {sigma:g} px)')
+        ax.axvline(xt[idx]*xs,ls='--',lw=.9,color=col['accent'],label='Steepest edge')
+        ax.set(ylabel=f'{tname} ({hunit})',title='Topography (relative to the median)')
+        ax.legend(loc='best',fontsize='x-small')
+        ax=axes[1]
+        if np.isfinite(cpd_width):
+            ax.axvspan(min(xp1,xp2)*xs,max(xp1,xp2)*xs,color=col['band'],lw=0,
+                       label=f'Residual FWHM {cpd_width*xs:.3g} {xunit}')
+        ax.axhline(0,color=col['line'],lw=.6)
+        ax.plot(xc*xs,cp*cs,color=col['new'],label=ctx.channel)
+        ax.plot(xc*xs,residual*cs,color=col['accent'],label='Residual (linear baseline removed)')
+        ax.set(xlabel=f'Distance ({xunit})',ylabel=f'{ctx.channel} ({cunit})',title='Contact potential')
+        ax.legend(loc='best',fontsize='x-small')
+        ctx.save_figure(fig,'profiles')
     ctx.progress(100,'Finished')

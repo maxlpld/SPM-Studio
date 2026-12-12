@@ -69,7 +69,7 @@ def test_roi_crop_scales_and_original_unchanged(tmp_path):
     assert Path(doc['lattice_region_gwy']).read_bytes().startswith(b'GWYPGwyContainer\0')
     figures=[Path(f) for f in doc['publication_figures']]
     assert {f.suffix for f in figures}=={'.png','.pdf'} and all(f.is_file() for f in figures)
-    assert all(f.stem=='07_reference_scan_lattice_overlay' for f in figures)
+    assert all(f.stem=='lattice_overlay' for f in figures)      # v0.0.35: short name, published <scan>_lattice_overlay
     assert all(artifact in files for artifact in figures+[Path(doc['lattice_region_gwy'])])
 
 

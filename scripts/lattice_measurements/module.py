@@ -71,8 +71,7 @@ def run(ctx):
     gy=np.fft.fftshift(np.fft.fftfreq(ny,dy))
     ctx.log('FFT spatial frequency convention: cycles/m (NOT rad/m), B = G^(-T).')
     fft_path=ctx.output_dir/'fft_magnitude.npy'
-    np.save(fft_path,transform)
-    ctx.result_file(fft_path)
+    np.save(fft_path,transform)                  # kept with the run; the figure shows it
     ctx.progress(75,'Saving diagnostics')
     with plot_style(ctx.plot_config) as plt:
         fig,axes=plt.subplots(1,2,figsize=((getattr(ctx,'plot_config',None) or {}).get('figure_width_in',7)*1.35,
@@ -162,7 +161,7 @@ def run_primitive_with_crop(ctx):
     if not all(is_color_like(c) for c in vector_colors):
         raise ValueError('Vector colors must be valid colors, e.g. #16d8f5')
     ctx.progress(80,'Rendering publication figure (Export-panel layout)')
-    written=figures.export_scan_figure(ctx.output_dir/'07_reference_scan_lattice_overlay',
+    written=figures.export_scan_figure(ctx.output_dir/'lattice_overlay',
         scan_path=ctx.scan_path,data=crop,size_nm=geometry['size_nm'],channel=ctx.channel,unit=ctx.unit,
         plot_config=cfg,formats=getattr(ctx,'plot_formats',('svg',)),style=style,lattice=lattice_info,
         colorbar_position=('below' if side=='none' else side),

@@ -156,8 +156,8 @@ def statistics_figure(ctx, scans, equations, fit, ref, boot, loo, singles, relat
                 cys.append((f.cy / fit.cy - 1) * 100)
             if names:
                 pos = np.arange(len(names))
-                ax.bar(pos - .18, cxs, .36, color='#5b8fc7', label='X')
-                ax.bar(pos + .18, cys, .36, color='#e0a33a', label='Y')
+                ax.bar(pos - .18, cxs, .36, color=NEW, label='X')
+                ax.bar(pos + .18, cys, .36, color=ACCENT, label='Y')
                 ax.axhline(0, color='#444444', lw=.8)
                 ax.set_xticks([])
                 top = max(max(map(abs, cxs)), max(map(abs, cys)), 1e-6)
@@ -182,11 +182,7 @@ def statistics_figure(ctx, scans, equations, fit, ref, boot, loo, singles, relat
                         transform=ax.transAxes, fontsize='small', color='#555555')
         if drift_row:
             _drift_panels(axes[2], scans, equations, fit, ref, fallback, pairs)
-        save_plot(ctx, fig, 'calibration_statistics')
-    for ext in getattr(ctx, 'plot_formats', ('svg',)):
-        path = ctx.output_dir / f'calibration_statistics.{ext}'
-        if path.is_file():
-            ctx.result_file(path, 'Calibration statistics · ' + ext.upper())
+        save_plot(ctx, fig, 'calibration_statistics')     # registers the files (v1.6: not a second time)
 
 
 def _drift_panels(axes, scans, equations, fit, ref, fallback, pairs):
@@ -204,7 +200,7 @@ def _drift_panels(axes, scans, equations, fit, ref, fallback, pairs):
                        label='Header compensation (on)' if on else 'Header value (off)')
             pts.append(h)
     for k, pr in enumerate(pairs):
-        ax.scatter([pr['drift'][0] * 60], [pr['drift'][1] * 60], marker='D', color='#e0a33a', s=26,
+        ax.scatter([pr['drift'][0] * 60], [pr['drift'][1] * 60], marker='D', color=ACCENT, s=26,
                    label='Up/down pair (no reference used)' if k == 0 else None, zorder=4)
         pts.append(pr['drift'])
     if fit.drift_mode == 'fitted':

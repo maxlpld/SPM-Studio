@@ -22,6 +22,14 @@ def run_path(scan_path:Path,module_id:str,timestamp:str,token:str)->Path:
     return scan.parent/'SPM_Studio_Results'/scan.stem/'Data'/f'{module}_{timestamp}_{token}'
 
 
+def staging_run_path(module_id:str,timestamp:str,token:str)->Path:
+    """v0.0.35: where a run works (inputs, logs, helper files): SPM Studio's data folder, not the user's folders.
+    Its results are published afterwards by ``script_output.publish``."""
+    from .paths import runs_dir
+    module=re.sub('[^a-z0-9_-]+','_',str(module_id).lower()).strip('_')[:55]
+    return runs_dir()/f'{module}_{timestamp}_{token}'
+
+
 def _priority(file:Path):
     n=file.name.lower()
     return (0 if '07_reference_scan_lattice_overlay' in n else
@@ -36,6 +44,11 @@ def public_files(folder:Path)->list[Path]:
     so a result never appears twice in the results preview.
     """
     folder=Path(folder)
+    # v0.0.35: runs that published their results say which files they are
+    from .script_output import published, figures
+    done=published(folder)
+    if done is not None:
+        return sorted(figures(done),key=_priority)
     patterns=('*.svg','*.pdf')
     if folder.parent.name=='Data':
         visible=folder.parent.parent

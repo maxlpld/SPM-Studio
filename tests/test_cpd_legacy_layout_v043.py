@@ -72,15 +72,15 @@ def test_comparison_png_and_selected_trace(tmp_path):
     ctx.result_file=lambda *args,**kwargs:None
     ctx.result_table=lambda *args,**kwargs:None
     load().run(ctx)
-    expected=tmp_path/'scan_with_masks_bias_histogram_forward_mask_comparison_with_masked_image.png'
+    # v0.0.35: short names; published later as <scan>_cpd_bias_forward_masks.png
+    expected=tmp_path/'bias_forward_masks.png'
     assert expected.is_file() and expected.stat().st_size>12000
-    metadata=json.loads((tmp_path/'scan_with_masks_bias_histogram_forward_mask_comparison_with_masked_image_figure_settings.json').read_text())
+    metadata=json.loads((tmp_path/'bias_forward_masks_figure_settings.json').read_text())
     assert metadata['rendered_panels']==['Z / Topography','Bias raw','Selected mask regions']
     assert metadata['available_channels']==['Bias','Z']
     assert metadata['legacy_rotation_180'] is True
-    mask=np.load(tmp_path/'forward_mask_01.npy')
-    assert mask.shape==ctx.data.shape and np.sum(mask)>0
-    assert not (tmp_path/'scan_with_masks_bias_histogram_forward_mask_comparison_with_masked_image.pdf').exists()
+    assert not (tmp_path/'forward_mask_01.npy').exists()          # v0.0.35: pixel masks only on request
+    assert not (tmp_path/'bias_forward_masks.pdf').exists()
 
 
 def test_undeclared_channel_not_copied(tmp_path):

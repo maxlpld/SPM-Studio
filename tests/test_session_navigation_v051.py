@@ -15,7 +15,8 @@ def test_customization_guide_upgrades_only_if_unmodified(tmp_path,monkeypatch):
     target.write_bytes(original.read_bytes())
     notes=upgrade_factory_customization_v051()
     assert any('updated' in note for note in notes)
-    assert 'horizontally scrollable' in target.read_text(encoding='utf8')
+    bundled=Path(__file__).resolve().parents[1]/'customization'/'README_CUSTOMIZATION.md'
+    assert target.read_bytes()==bundled.read_bytes()          # the current guide (0.0.35: points to README.md)
     assert (target.parent/'.factory_backups_v051'/'README_CUSTOMIZATION.md').read_bytes()==original.read_bytes()
     other=tmp_path/'different'
     monkeypatch.setenv('XDG_CONFIG_HOME',str(other))

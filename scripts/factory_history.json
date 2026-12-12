@@ -1,0 +1,538 @@
+{
+"format": "spm-studio-factory-history",
+"guides": {
+"customization/README_CUSTOMIZATION.md": [
+"8439f492384d449b5c96e7a8f34ac8d8931e933f63939595b65f34a506cf945f",
+"c8b4d61e996274bb6a8c9c4ea3761ade6af36d3695fadbfbfccbdcfb39409607"
+],
+"customization/colormaps/README.md": [
+"5933bd936e4590b2c3ae46b33ceba25119831e31c0d1e3e85503ad94f360abfc"
+],
+"customization/export_presets/README.md": [
+"b243b113aa82f7907efd18aa1fdd41f9fe4ef071576d9dd77fc93e9d5436f4c5",
+"bd8607e35bf64f1d6bb5e1ccc103d34fff38f91adb30cca61aeaaeedf70dd826"
+],
+"customization/latex_templates/README.md": [
+"9f04a1fb115c0bcb0c5910e399ecade8596e860b8f56027e5973b1135f8c71b7"
+],
+"customization/plot_styles/README.md": [
+"c6a20764eba99c6ab853f18235240c923178ecbf18dbbfe6ffbc13136a2057a2"
+],
+"customization/presentation_templates/README.md": [
+"8168634ede678f8ffb74ec9a68b35586ac4835d21a77896835bc554ff9ba4466"
+],
+"customization/profiles/README.md": [
+"8cd048b92bb1ae485288668a2be1fc383b46bbce3c5d6f4ffd958810fdd4f624",
+"ae21cfedb27d57a3c945d6c3cdff8fad77e0b0c19a0be6284ceecc56786ec78d"
+],
+"customization/shortcuts/README.md": [
+"b922083aa775b42a06160866efbd0c79236de2750c9e13f6e180c7693ceb638a",
+"e6c91abc6a37b834b2922bc8564d27ed3b37e6612f03f36bd8fcc730e95644c5"
+],
+"customization/themes/README.md": [
+"e7502c3c2b05dbae43564ec8768ab1ea8ca05c0157eabba18ea017d5f27265f8",
+"fd4f854ed34dddc0f249bee2b85bfc137d320f01a9dce022986ced7ecc893716"
+],
+"scripts/README.md": [
+"bbe4eaba4e7df9bf1e9114b299737cadf7f1d29ce1f697822a85d8751702c048",
+"d59c1b67ae204408f0cf2d4e423e77abd83eec5cf7fbef6672da10699e44f351"
+],
+"scripts/README_SCRIPT.md": [
+"11b34bb75a971642ee395bd20fc6ec76ba86c564696d7ceb970b47111ed63f8f",
+"3f3be814b4c0c7a658cbd647c6c387ab6867fafc0b5cc1c39e6672dda386bb54"
+]
+},
+"modules": {
+"channel_overlay": {
+"README.md": [
+"9cb1f4b77d9c177d7de1ff766f14fd93d6f1c8a426646d991c690db3bcabfd34",
+"adac5b7b48b78c9d1f9cd4d09fcee48642ccf3f37313e63a9309f778f39925e1"
+],
+"module.json": [
+"1b9502418124ee3d55c8479121f4abb18b1f3cd7a50aa9a6ecdc86a3e271b483",
+"67456d0bd63598ff84e950ff453b672f79383bf090f8be0923b5ecf55f08a80a"
+],
+"module.py": [
+"a5dab7282aac0d34d4159b8ccac8f26cd2f8667292b635d2e8195a1486395895",
+"beef9856464ea00c762e92e2ff7a6baee7d7eaff8e8b2e7113acdc34bd1885af"
+]
+},
+"cpd_histogram": {
+"README.md": [
+"1fc010c4aefc5e47aca48701ffbe288f25387c02e962d0e9b6cc30ca7928feb9",
+"af6d28a8d57b5e67fddd0544e2207db19ab70353a8d183a24bc54abd0cdb7ae0"
+],
+"module.json": [
+"1aba73382c82697ee19870955c82e5079ec6eed64ad8e73704b7148ae1fa0fa3",
+"af918e339e8a53a436b2acca62d9521197389d608b4480a2fde88ab6a9817867"
+],
+"module.py": [
+"66741be1e87d0b62e662e86bad072b71d438ec4f13de001ee81cc4e6416dd30a",
+"8aa8119de56d70b47103bf3ed51b7a10f823aa655e2aa5275c1626b90756bf34"
+]
+},
+"flake_height": {
+"README.md": [
+"292adae7fbf10ca3828d635f9e117bd0e08d2ba498414ff7be3a5058d088f6b9",
+"a59bb8f99ef6c791694f6703cb5dc18bc9ce83c04a64ccf6d07d0ce992002fd1"
+],
+"module.json": [
+"4f46a858eb63a0bb0119a3706e1eeabace3b2c75e91aab650b262a08996fd599",
+"bc78e785b396c8a4b0de584228695343c7e43adfe0698e58d13622b1f3e92066"
+],
+"module.py": [
+"cd13901cfbe78fe1aedd834f5f8d1e5551484bdef29c3eeb3b19a91e8f6bf16e",
+"e31f021dc2ace232256cdcb62d09e4cf3eb33c8f5da6a2663cdda576150535e3"
+]
+},
+"kpfm_edge": {
+"README.md": [
+"59f38a3ebb9341da9c56e2d90946bc0124a47e3b81380d4945f4a770459626f1",
+"f3ff1ab42bce5745acbd367ba9699ed7034b20818b37e214e6188d9b85bd9359"
+],
+"module.json": [
+"1e73ccfff7c687f1bf8dffcd16aece8cb5e7e4c5fefd5f95d6928b443750d0c4",
+"d08f614b6b95487c86777083671d106a9df4d485bdcdf7fcc943511f61b79001"
+],
+"module.py": [
+"85189b9fc3b1e6ac136f0d30092d9b2fbc28ac6fe06ae98d660100ac54ccc817",
+"ffd81c0a8300e9d01fbe6061065eec4f150eba4c943919f7639b119533224bd8"
+]
+},
+"lattice_measurements": {
+"README.md": [
+"7205c7c832ed878cfd33ed0cffc41b28a76714f0e2f600f463934cc95a736243",
+"8b7b44af43f20b943920bf76694bef38af06ba5a1d0365c5923f3d6860458f4c"
+],
+"lattice_artifacts.py": [
+"fdf06f64daf978e37383cea03d1be449b6d03a1e168d4f8d220a09d2448043f8"
+],
+"legacy_engine.py": [
+"c92a9ffd90fcfe0220ba9feb6a5a91e76c3483a75d4745419643d226ac13def0"
+],
+"module.json": [
+"931fe61232314c5c79030fb08e1ce95591c22b0154561aa2cfddb7f4afe29aa3",
+"dfd660e2b7b3b144777c4a6b41cd1b85b888c21a4c8863c68d38b3b54e3814f7"
+],
+"module.py": [
+"71e9b2badeca885927e0a2f40c7d57188d5d999c1fe8cfc6b3f93c3dab0f7266",
+"a7b0541490be5bf50d111353b79c081aa9ca0d0db19745581a04589e0b231705"
+],
+"roi_pipeline.py": [
+"a64229d97335d4305f20272872c7a6e4b5e2dfc248b927e33682632faa976469"
+],
+"vendor/LICENSE": [
+"4e15a9cadfc0ffd12209b90c6b41453697eef4df0686e006a2a9f06baccc8581"
+],
+"vendor/SOURCE.md": [
+"7389de83598477f61cc9cf08c2f1c0468b72635764c05ca9878ae2271ef0c078"
+],
+"vendor/spm_multiframe/__init__.py": [
+"13c3e417352e66b075f5bf5e8a9670761771f9168149362180c9067af9bccf06"
+],
+"vendor/spm_multiframe/analysis/__init__.py": [
+"e290b3a640a32d9cc9d8b6e88b0bf649beda47a6d1bfa99246f995acd56b2127"
+],
+"vendor/spm_multiframe/analysis/drift.py": [
+"6c4b3dd23ca065aa50140bc5f29c998358843c7cdd3d8381e8f20bd533eed81f"
+],
+"vendor/spm_multiframe/analysis/fft.py": [
+"d7b36e175f2b8a8040a7e88cce503a366481b884f87a12d5fa80d6fa52552024"
+],
+"vendor/spm_multiframe/analysis/lattice.py": [
+"2840d7ea0004457227ab2a4924ab57edcf38df70bca60df86da7590e3449b536"
+],
+"vendor/spm_multiframe/analysis/pipeline.py": [
+"e4629c96aa8ee9b87d9290ef64018aaacb8184632cf504489f0475472fe77221"
+],
+"vendor/spm_multiframe/analysis/quality.py": [
+"d6eb0c17133418e28c9e7848f8df1bf5e9b07385b8480ee0d1f8a23e2dbd30a8"
+],
+"vendor/spm_multiframe/analysis/registration.py": [
+"adc6b60a888338698d68733954d2e14cc87d4114dedfc47664a37e6f71d739eb"
+],
+"vendor/spm_multiframe/analysis/uncertainty.py": [
+"eb2e904226e776bffc2981449a600740fe56a98fdb0870c6a3af2c4525d36424"
+],
+"vendor/spm_multiframe/cli/__init__.py": [
+"86a89a099c2be701173c9d79e5d04a64c168fb907d5098626a2bc1aed2b4b511"
+],
+"vendor/spm_multiframe/cli/analyse_cli.py": [
+"c577e47286b9073ba5c9d01c41d42f3618cc371e42d3d4881276ecba02980fa3"
+],
+"vendor/spm_multiframe/cli/stack_cli.py": [
+"04d15db343470bb5ad467d9dbcd5aa9255645ebf26468166bac2c05bdf37060f"
+],
+"vendor/spm_multiframe/config.py": [
+"f896584f47e00d5fc67af94516c117ad829d10301247422ed21f2eb776397674"
+],
+"vendor/spm_multiframe/exceptions.py": [
+"ea287d5da09fe755df0737c98db4f78ea3e64745750dfbd6d0f0a2eb4f22b3e7"
+],
+"vendor/spm_multiframe/geometry/__init__.py": [
+"58220679968f55c2e7f44f2118e521133de8b63f36759e2f28ec61f360c9d943"
+],
+"vendor/spm_multiframe/geometry/coordinates.py": [
+"52d714cab6e82ca0e12bd67e8b71263edb18e1daedde5606e2c1a7b51f747294"
+],
+"vendor/spm_multiframe/geometry/overlap.py": [
+"9d792a04eb26125fac3075a36e617149c7ce82da289fbe4291faf32bf38fccc0"
+],
+"vendor/spm_multiframe/geometry/timing.py": [
+"3ff1461aefc2c3cf59e653a3e4649410133ea6e36857ebbc18fdaf806585c75a"
+],
+"vendor/spm_multiframe/geometry/transforms.py": [
+"048142a8ebd9e2bf9a84b87abe9ede94d86b92fc99c6e2a9da78e2e63ef7e540"
+],
+"vendor/spm_multiframe/gui/__init__.py": [
+"efca568811a5022dda96ba2ad36278a1eafa07f57bd78b06b3f04ad9801498dc"
+],
+"vendor/spm_multiframe/gui/common_region_preview.py": [
+"1448c8583afbd2d2f947ffec209a01bd013c0c072f0cd4b25f273f63c94a5616"
+],
+"vendor/spm_multiframe/gui/fft_peak_selector.py": [
+"d28cf18ca5a1053252171326186790004a63a9c33c9ef3e772e7fe6fb5678b49"
+],
+"vendor/spm_multiframe/io/__init__.py": [
+"2b692cd90da75dc9aa3632130c7cca1dd9ecfda57f258ad75a194c4a42be5c2a"
+],
+"vendor/spm_multiframe/io/atom_tracking.py": [
+"ea21661b00c55ebdd0bedb1eeca7afd7f0513eca1bc74d2ce74e193ca6434f84"
+],
+"vendor/spm_multiframe/io/exports.py": [
+"a99adba5f24b302f46652f2166b6c4656753f5cdd9c4b7efcd24bfb9be27ed39"
+],
+"vendor/spm_multiframe/io/gwy_reader.py": [
+"d577fa0084b77e2badbc3e917ac8f2deaaeb1b1aa38bd405914817c35339f047"
+],
+"vendor/spm_multiframe/io/metadata.py": [
+"0a3b18a0c985f120f3259b5adb711a3231227c06147d87d721442d33c370e397"
+],
+"vendor/spm_multiframe/io/scan_reader.py": [
+"cd73d5fb8e468a48d78c03cc249e9f1c9767d36c1b540ccd754555891eb4b27f"
+],
+"vendor/spm_multiframe/io/sxm_reader.py": [
+"11ccf9ee65e5e1997e48ba6c45288b27bbb70805938e2fff38c4dd0978f0631c"
+],
+"vendor/spm_multiframe/models.py": [
+"39bed16785229bf44b6aa0132720260254484e38198da78a1705a9d2418f4dce"
+],
+"vendor/spm_multiframe/plotting/__init__.py": [
+"570eeeb644883dfd3f3c30bf07eab2cfc61d5ac6668b327e33a4f38ae2a79f40"
+],
+"vendor/spm_multiframe/plotting/annotations.py": [
+"a9f4ef06d4d8d4fe34a34b7a198ef629d9c700fb713026890363e54885614f94"
+],
+"vendor/spm_multiframe/plotting/diagnostics.py": [
+"5be590ba3d1dac920bb44dc3431b958282b1f46da2c281c75fe4ed9b168b132e"
+],
+"vendor/spm_multiframe/plotting/display.py": [
+"b114afd80e19ffef9c762897a9f103b9ac62f947f3da41954d0ecab3c4238ffd"
+],
+"vendor/spm_multiframe/plotting/reports.py": [
+"b97e744e85c8640b7d0f138d9b34dd3411147308849ea65a01f74655d89f248b"
+],
+"vendor/spm_multiframe/plotting/scale_bar.py": [
+"705f938e8f65bc13371fb350c4081bb64c55f710179d465ca0697c90833a63c3"
+],
+"vendor/spm_multiframe/stacking/__init__.py": [
+"991a3c76cb51ef1bcf3e8f8df00d6e0bca51bc651c8b04021b0be3826e7c3c02"
+],
+"vendor/spm_multiframe/stacking/combine.py": [
+"b1610a2ecd6a13740839a9d6dfb95b58cbcd509daebb7d0e87f558f638bcbfb3"
+],
+"vendor/spm_multiframe/stacking/resample.py": [
+"fbed939a5640648ca67b9a4a429816aedbe293def32b660759d0c93e1c3838e8"
+],
+"vendor/spm_multiframe/stacking/stack_pipeline.py": [
+"df3135c8a4ef7fcca1995aff3fc364c80208aafc01936e07b0f58d47608e0553"
+],
+"vendor/spm_multiframe/utils/__init__.py": [
+"86ca88f659c06523199e1cd34a16382f6a2c4fe89ccf18b8c12ca448c7014bd4"
+],
+"vendor/spm_multiframe/utils/hashing.py": [
+"559bc22068ca138bfb820c66856f14ad9b567193ab06c640d15358eb84db02b3"
+],
+"vendor/spm_multiframe/utils/logging.py": [
+"1d1650f51f01a5c41cebd215cc6843ef371445166731be6f808cabc0b542e0e6"
+],
+"vendor/spm_multiframe/utils/progress.py": [
+"c31ad88e53a3bf85c48d35e6e8966bb0d3a2b6257049787b70ffffd3e1b19e60"
+],
+"vendor/spm_multiframe/version.py": [
+"62fb98cd69cab6a05bf88a86f0702efa7848600b208fd56673f6fda3bbcefa3b"
+]
+},
+"microscope_calibration": {
+"README.md": [
+"2386dc698efbcb2a05ceb30f677037bdc10fb9cbf8d287b137e99fdb0521c545",
+"4fef91a55801fda09b5433f51b77ec246913081e2e7c5675ec800ad7dd8af5de",
+"6f92ece525f9632a544c6e580197b7754bdf8051a7f0a2c2f77991d7020b0141",
+"98fc7f10f9b834257a37d2e0f988af502e7809a15a83aae1ac77a1844d446255",
+"be101356554c3d6cd23364cf26b832f02a11e7606dc1465946d7baaa6ec6883b",
+"cf58910301e33fdd1aac8f741770000b99871848036412522db0ffb72b5ffd44"
+],
+"axis_calibration.py": [
+"1ac047b98fffc5c8e1550ae559077fa44290ceb21e9bcec4aaa79ab57607ed61",
+"c444290b6d92de49a36bc3a0ef4738917a59e58fcb1e186019f97a582e9c2438"
+],
+"calibration_check.py": [
+"cd9e0c67381f86796a6cfeafe5d043dfd9eaca938181dec5aa93bf3ac405e9f1"
+],
+"calibration_core.py": [
+"03ab489ad9d0b741ea76c88253d418f3deea0555f78c050cdb335c60bd4c2c53",
+"327fe56eeb31ccfe42e84a3fd4f657a8628e6d0831b41342da2a4084b86c1da2",
+"6270120627d4661d782ce6b89b674c254c5f3fe7c7f5371127792765e69f78d1",
+"7e47d91a7c1a93db6aa6533bba1841029cdaf970ca436ae60211abced4ab5e47"
+],
+"calibration_grid.py": [
+"000d677fe8a39a4ce65b421552696b8845e8836eeaffd754bc682282d7878440",
+"4be94b3bf34667a387d04b3a2de35127978b35b766ed92139346293f28ca4f09",
+"ca41453885e0f6f97d59dec96ecb479bd1739b1a6fe512873e0d334766cf0bc3",
+"fa8782e50a7e4fdbbae56fb032837020a9a6d84b7c3526d4705884e0eaa381a2"
+],
+"calibration_plots.py": [
+"75b44fc1fef81e5784900800851c675a1a9a34ef8184a7d821ec67c209c2e8de",
+"d357426e9b9c5f2164d38242dd679f871db2b0add209a7fbe34f213961feddff",
+"d7cf5bfe5c6907dc24141fc55ef44b151e67d11d3f25c6cd790d97576b9aa030"
+],
+"herringbone.py": [
+"44729d3482a09322e608c4bcae7c243bcef0bcca23f9f370a53ef814aa06316a"
+],
+"module.json": [
+"01ac77bd9900bb34a590ed1eddd717d506ade3a9e8d4c858b19ce4e073116ba0",
+"0431c2094b6c08a5e1870754f13c25a42c333d722f8b9cf81506ae2ae24a6455",
+"0640e07a960ef24581bf52cc32d8e0b3609f209f586635f2627168c42ff73853",
+"08affbdef75c20fc7437dd15bf27cbf7a0f6afbcbffcda16a0bb9c51d90be8bf",
+"0f68090f29fd32a4b7b036828509fbb9a568bf554f23a06760d9597058e0b8f6",
+"1015a125f76124b39ebbaa478127c49f9537e9860219e5ec46914eea0fdffb34",
+"2672c905eb26c784d9945f409961cbc013a60df52fae15927cea2a4a507feb94",
+"3950f673c38f70e58554dd69dfe4fa81bea15e32a9df674dfa42eaf5a4190908"
+],
+"module.py": [
+"1d652272424400712ecefd707c2def2c61d1d2160ac2615d1ce530345576ceea",
+"697546081164abaa6a498c2081321c4e905d7bb65781e8a7a4a9b2169e00baa1",
+"85ba0eb42dd950d99dd110ac799ec1c6bd67bd859c18a74d583d04b6816dc9b4",
+"8baee94bda4c9d8ed3b257cd910d391f7a389776767f52515c621edae32b4f21",
+"cb8e4ef0c6291dd23a16447fe91003c3bc0622f35a9597d67ef19fe5b10326b1",
+"d56d0612dca6c8f39ef807243631dc11ef3129a68ea54276e9e753f7f2dfd3ea"
+],
+"scan_selection.py": [
+"7cc888ba10d1649f72f54871dc180884fdc43d5aad5aa33ef495eb8b098291c4"
+],
+"test_axis_calibration.py": [
+"724b5919f045b06d891a2b542ceeb0fa6b999f6f6de21f004a7b1c5da1f8475e"
+],
+"test_module.py": [
+"446cc8aad12be85015decb0222bd5272e0557afdec762017c546eb78ca9c5447",
+"94a7c2b9de2be2b3d91479d720e5ddd05be5f63918b4a9af269554228e2d5a5c",
+"99461dcc8b6b1e8c0b9c4e3c88ebd47221cf52a0fe507a5a770d972dccf4cec0",
+"9995240a4056565df32d160aa36cd9cca5a30a416e27eda28293a247f220590a",
+"f38937cc8975d214b7cd6590307d4505c2a040d8214d54437b901bdeb93e37c0"
+],
+"test_v15.py": [
+"3c2744793d72a1d85a777ab370f218a371a1a6b14f6edf506b15001c0491b5da",
+"46397aa0c0aaf6588f2e49a3231d7929aaa61d7874e6466d8ba0456d669c57f4",
+"8fbf993780cee24fe3a02470c723566a35acb580c6912d3d4b8e12ed10c80f8d"
+],
+"z_report.py": [
+"0dbc5f51390b24a9ab490c0ab7c9d5bb13a8e007622e5dadbb0a1605715a6461",
+"1ad680dccea9f15ccc6a9b10ee2ec4b419e3100037b345b67fdc606b04e49f88",
+"b021333e1cdd4135324aca29df12b21b53fed6573df2facaf5730ab88ea3df9d",
+"f5d7b676bb60c904c88173b520c68acc00f53f8a745e83c950a4dfb4464c5082",
+"f639eadccd3d83e26b55efa5ee917dac7a230028acaa5db885903180f54fef7f"
+],
+"z_steps.py": [
+"21062ac99776b912597401d3779ee7890aa6b16290e482c1ea03aea1d5a3435a"
+]
+},
+"molecule_placement": {
+"README.md": [
+"58c43c3c8cf18037d4e70989ed72564192f0b93972df631afe51dcac1e03ec71",
+"8b39863f539c99cc8833ad8e5d5045ac83ae761798e69d58476ebf6e84185804"
+],
+"lattice_artifacts.py": [
+"fdf06f64daf978e37383cea03d1be449b6d03a1e168d4f8d220a09d2448043f8"
+],
+"module.json": [
+"3da2b01bb7fbac22e1fd2cf5686854ecfcf9d8d89f3f63cc075944131eaa04ac",
+"9654c6f61154b982b4098fb5c083a47bc9777a809e6f0165bc1727cefc418ff5"
+],
+"module.py": [
+"518540755b1edd851072e60c239d89849e7763ddb721c517fca095e9e1d0e114",
+"b536647866ea1694e34d87d9d5d53adcf6d9bc521869e79404c1bb0beb59a39a"
+],
+"placement_engine.py": [
+"2a589893d7c9b9319b61b1d549f92dfb12eec43d1c62746f796f663c0ea6d2e4",
+"94b2c689c1182d6202f52e6dca87f3fd98a32a2c34fe2aa2da454997eae77e69"
+],
+"preview_worker.py": [
+"2be8b96c22e685675b16366d4c2824e3f65d45efc5c56b8e523e85ca260b50fa",
+"8eae448a11f42907242d232cec81ee383b5f7c9ec5debf88190be525a23b2f0a"
+],
+"vector_publication.py": [
+"1543aba3b68676d65f8a6579cef802476efd360bd44f24bf5ac8f57655e9fdf1"
+]
+},
+"multiframe_drift_stack": {
+"README.md": [
+"1dd420aab05645daa3cdab541519fff3ee6c57453b6ff3e466c1b181dfbbdf27",
+"ece5356f383408b0ae261fe21da4d6f4f6debdbf14aad64c55f9c1612ded6778"
+],
+"legacy_engine.py": [
+"dbabad9ee945102bcad5f7b713145ff92adc688abb4456ced4d4ad54ad2e608c",
+"e23cecb88c9ad1278b21d3822b5111a3cea786217cdb39444c176927ec567b29"
+],
+"module.json": [
+"9fc951a8df29149ec6677b98cd1ac7c0832ac3f5951f5cc93261641c24483a50",
+"f277e8846d9788721497ba0723c638c67c79f1d19c3379883181eed448528448"
+],
+"module.py": [
+"6d251f3b810868b1c9908c036d6b173922748b9dbba9f2592afbf489367ba635",
+"7744ce44911bb3b2aee16896002727bda447f5d2df56e99192b00bd69ec4e99d"
+],
+"vendor/LICENSE": [
+"4e15a9cadfc0ffd12209b90c6b41453697eef4df0686e006a2a9f06baccc8581"
+],
+"vendor/SOURCE.md": [
+"7389de83598477f61cc9cf08c2f1c0468b72635764c05ca9878ae2271ef0c078"
+],
+"vendor/spm_multiframe/__init__.py": [
+"13c3e417352e66b075f5bf5e8a9670761771f9168149362180c9067af9bccf06"
+],
+"vendor/spm_multiframe/analysis/__init__.py": [
+"e290b3a640a32d9cc9d8b6e88b0bf649beda47a6d1bfa99246f995acd56b2127"
+],
+"vendor/spm_multiframe/analysis/drift.py": [
+"6c4b3dd23ca065aa50140bc5f29c998358843c7cdd3d8381e8f20bd533eed81f"
+],
+"vendor/spm_multiframe/analysis/fft.py": [
+"d7b36e175f2b8a8040a7e88cce503a366481b884f87a12d5fa80d6fa52552024"
+],
+"vendor/spm_multiframe/analysis/lattice.py": [
+"2840d7ea0004457227ab2a4924ab57edcf38df70bca60df86da7590e3449b536"
+],
+"vendor/spm_multiframe/analysis/pipeline.py": [
+"e4629c96aa8ee9b87d9290ef64018aaacb8184632cf504489f0475472fe77221"
+],
+"vendor/spm_multiframe/analysis/quality.py": [
+"d6eb0c17133418e28c9e7848f8df1bf5e9b07385b8480ee0d1f8a23e2dbd30a8"
+],
+"vendor/spm_multiframe/analysis/registration.py": [
+"adc6b60a888338698d68733954d2e14cc87d4114dedfc47664a37e6f71d739eb"
+],
+"vendor/spm_multiframe/analysis/uncertainty.py": [
+"eb2e904226e776bffc2981449a600740fe56a98fdb0870c6a3af2c4525d36424"
+],
+"vendor/spm_multiframe/cli/__init__.py": [
+"86a89a099c2be701173c9d79e5d04a64c168fb907d5098626a2bc1aed2b4b511"
+],
+"vendor/spm_multiframe/cli/analyse_cli.py": [
+"c577e47286b9073ba5c9d01c41d42f3618cc371e42d3d4881276ecba02980fa3"
+],
+"vendor/spm_multiframe/cli/stack_cli.py": [
+"04d15db343470bb5ad467d9dbcd5aa9255645ebf26468166bac2c05bdf37060f"
+],
+"vendor/spm_multiframe/config.py": [
+"f896584f47e00d5fc67af94516c117ad829d10301247422ed21f2eb776397674"
+],
+"vendor/spm_multiframe/exceptions.py": [
+"ea287d5da09fe755df0737c98db4f78ea3e64745750dfbd6d0f0a2eb4f22b3e7"
+],
+"vendor/spm_multiframe/geometry/__init__.py": [
+"58220679968f55c2e7f44f2118e521133de8b63f36759e2f28ec61f360c9d943"
+],
+"vendor/spm_multiframe/geometry/coordinates.py": [
+"52d714cab6e82ca0e12bd67e8b71263edb18e1daedde5606e2c1a7b51f747294"
+],
+"vendor/spm_multiframe/geometry/overlap.py": [
+"9d792a04eb26125fac3075a36e617149c7ce82da289fbe4291faf32bf38fccc0"
+],
+"vendor/spm_multiframe/geometry/timing.py": [
+"3ff1461aefc2c3cf59e653a3e4649410133ea6e36857ebbc18fdaf806585c75a"
+],
+"vendor/spm_multiframe/geometry/transforms.py": [
+"048142a8ebd9e2bf9a84b87abe9ede94d86b92fc99c6e2a9da78e2e63ef7e540"
+],
+"vendor/spm_multiframe/gui/__init__.py": [
+"efca568811a5022dda96ba2ad36278a1eafa07f57bd78b06b3f04ad9801498dc"
+],
+"vendor/spm_multiframe/gui/common_region_preview.py": [
+"1448c8583afbd2d2f947ffec209a01bd013c0c072f0cd4b25f273f63c94a5616"
+],
+"vendor/spm_multiframe/gui/fft_peak_selector.py": [
+"d28cf18ca5a1053252171326186790004a63a9c33c9ef3e772e7fe6fb5678b49"
+],
+"vendor/spm_multiframe/io/__init__.py": [
+"2b692cd90da75dc9aa3632130c7cca1dd9ecfda57f258ad75a194c4a42be5c2a"
+],
+"vendor/spm_multiframe/io/atom_tracking.py": [
+"ea21661b00c55ebdd0bedb1eeca7afd7f0513eca1bc74d2ce74e193ca6434f84"
+],
+"vendor/spm_multiframe/io/exports.py": [
+"a99adba5f24b302f46652f2166b6c4656753f5cdd9c4b7efcd24bfb9be27ed39"
+],
+"vendor/spm_multiframe/io/gwy_reader.py": [
+"d577fa0084b77e2badbc3e917ac8f2deaaeb1b1aa38bd405914817c35339f047"
+],
+"vendor/spm_multiframe/io/metadata.py": [
+"0a3b18a0c985f120f3259b5adb711a3231227c06147d87d721442d33c370e397"
+],
+"vendor/spm_multiframe/io/scan_reader.py": [
+"cd73d5fb8e468a48d78c03cc249e9f1c9767d36c1b540ccd754555891eb4b27f"
+],
+"vendor/spm_multiframe/io/sxm_reader.py": [
+"11ccf9ee65e5e1997e48ba6c45288b27bbb70805938e2fff38c4dd0978f0631c"
+],
+"vendor/spm_multiframe/models.py": [
+"39bed16785229bf44b6aa0132720260254484e38198da78a1705a9d2418f4dce"
+],
+"vendor/spm_multiframe/plotting/__init__.py": [
+"570eeeb644883dfd3f3c30bf07eab2cfc61d5ac6668b327e33a4f38ae2a79f40"
+],
+"vendor/spm_multiframe/plotting/annotations.py": [
+"3bd0fc471f2996291d4cd34bbdec96f6fb82e3919b24d2b19360275bf6066a03"
+],
+"vendor/spm_multiframe/plotting/diagnostics.py": [
+"5be590ba3d1dac920bb44dc3431b958282b1f46da2c281c75fe4ed9b168b132e"
+],
+"vendor/spm_multiframe/plotting/display.py": [
+"b114afd80e19ffef9c762897a9f103b9ac62f947f3da41954d0ecab3c4238ffd"
+],
+"vendor/spm_multiframe/plotting/reports.py": [
+"42cb84443428d942be442745add2c6419852c948869705d624ce50a4d2ac0614"
+],
+"vendor/spm_multiframe/plotting/scale_bar.py": [
+"f1be95b32513cd4a726dc166f7175695aee9fb0da58587ea4d27999737b7432d"
+],
+"vendor/spm_multiframe/stacking/__init__.py": [
+"991a3c76cb51ef1bcf3e8f8df00d6e0bca51bc651c8b04021b0be3826e7c3c02"
+],
+"vendor/spm_multiframe/stacking/combine.py": [
+"b1610a2ecd6a13740839a9d6dfb95b58cbcd509daebb7d0e87f558f638bcbfb3"
+],
+"vendor/spm_multiframe/stacking/resample.py": [
+"fbed939a5640648ca67b9a4a429816aedbe293def32b660759d0c93e1c3838e8"
+],
+"vendor/spm_multiframe/stacking/stack_pipeline.py": [
+"df3135c8a4ef7fcca1995aff3fc364c80208aafc01936e07b0f58d47608e0553"
+],
+"vendor/spm_multiframe/utils/__init__.py": [
+"86ca88f659c06523199e1cd34a16382f6a2c4fe89ccf18b8c12ca448c7014bd4"
+],
+"vendor/spm_multiframe/utils/hashing.py": [
+"559bc22068ca138bfb820c66856f14ad9b567193ab06c640d15358eb84db02b3"
+],
+"vendor/spm_multiframe/utils/logging.py": [
+"1d1650f51f01a5c41cebd215cc6843ef371445166731be6f808cabc0b542e0e6"
+],
+"vendor/spm_multiframe/utils/progress.py": [
+"c31ad88e53a3bf85c48d35e6e8966bb0d3a2b6257049787b70ffffd3e1b19e60"
+],
+"vendor/spm_multiframe/version.py": [
+"62fb98cd69cab6a05bf88a86f0702efa7848600b208fd56673f6fda3bbcefa3b"
+]
+}
+},
+"version": 1
+}

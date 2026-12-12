@@ -10,6 +10,14 @@ from PySide6.QtGui import QImage, QPixmap, QPainter
 from .live_analysis import LivePlot
 from spm_studio.shared.ui_strings import ui_label, add_key_items, combo_key, set_combo_key
 
+def _wants(mod, panel, *legacy_ids):
+    """v0.0.35: the manifest asks for an app panel (``panels``); older manifests and stand-ins: by id."""
+    wants=getattr(mod,'wants',None)
+    if callable(wants):
+        return bool(wants(panel,*legacy_ids))
+    return getattr(mod,'id','') in legacy_ids
+
+
 class ModulePanel(QWidget):
     runRequested=Signal()
     runSelectionChanged=Signal(str)
@@ -26,6 +34,8 @@ class ModulePanel(QWidget):
     gifEstimateRequested=Signal(dict)
     channelTitleEdited=Signal(str)
     viewerDisplayToggled=Signal(bool)
+    formatsChanged=Signal(list)            # v0.0.35: figure formats chosen next to Run
+    openResultsRequested=Signal()
 
     def __init__(self,parent=None):
         super().__init__(parent)
@@ -287,6 +297,36 @@ class ModulePanel(QWidget):
         self.line_info.hide()
         layout.addWidget(self.line_info)
         layout.addWidget(self.status)
+        # v0.0.35: like the Export dialog — which figure formats this run saves (one, two or all three), and where
+        self.save_bar=QWidget()
+        self.save_bar.setObjectName('ScriptSaveBarV0035')
+        save_row=QHBoxLayout(self.save_bar)
+        save_row.setContentsMargins(0,0,0,0);save_row.setSpacing(6)
+        save_label=QLabel('Save figures as')
+        save_label.setObjectName('hint')
+        save_row.addWidget(save_label)
+        self.format_boxes={}
+        for ext in ('svg','pdf','png'):
+            box=QCheckBox(ext.upper())
+            box.setObjectName(f'ScriptFormat_{ext}')
+            box.setToolTip(f'Save each figure of this script as {ext.upper()} too' if ext!='svg' else
+                           'Vector figure, best quality (default)')
+            box.toggled.connect(lambda _checked,e=ext:self._format_toggled(e))
+            self.format_boxes[ext]=box
+            save_row.addWidget(box)
+        save_row.addStretch(1)
+        self.open_results=QPushButton('Open results')
+        self.open_results.setObjectName('ScriptOpenResultsV0035')
+        self.open_results.setToolTip('Open the folder where this script saves its results')
+        self.open_results.clicked.connect(self.openResultsRequested)
+        save_row.addWidget(self.open_results)
+        layout.addWidget(self.save_bar)
+        self.save_bar.hide()
+        self.results_hint=QLabel('')
+        self.results_hint.setObjectName('hint')
+        self.results_hint.setWordWrap(True)
+        layout.addWidget(self.results_hint)
+        self.set_formats(['svg'])
         layout.addWidget(self.run_button)
         # v0.0.5: a readable progress bar right under Run (the small one in Logs was easy to miss).
         self.activity=QFrame()
@@ -341,6 +381,25 @@ class ModulePanel(QWidget):
         layout.addStretch()
         self.run_button.setEnabled(False)
 
+    # ---- v0.0.35: figure formats and results folder
+    def formats(self):
+        return [e for e,box in self.format_boxes.items() if box.isChecked()] or ['svg']
+
+    def set_formats(self,formats):
+        chosen=[f for f in ('svg','pdf','png') if f in (formats or [])] or ['svg']
+        for ext,box in self.format_boxes.items():
+            box.blockSignals(True);box.setChecked(ext in chosen);box.blockSignals(False)
+
+    def _format_toggled(self,ext):
+        if not any(box.isChecked() for box in self.format_boxes.values()):
+            box=self.format_boxes[ext]          # at least one format: the last ticked box stays ticked
+            box.blockSignals(True);box.setChecked(True);box.blockSignals(False)
+        self.formatsChanged.emit(self.formats())
+
+    def set_results_folder(self,text):
+        self.results_hint.setText(text)
+        self.results_hint.setVisible(bool(text))
+
     # ---- v0.0.5: README button and run progress
     def open_readme(self):
         if self._readme_path is None:return
@@ -389,12 +448,14 @@ class ModulePanel(QWidget):
         self.mask_group.setVisible(interaction=='histogram_masks')
         preview=selection.get('preview','none')
         self.preview.setVisible(preview in ('histogram','profiles'))
-        self.molecule_preview.setVisible(bool(mod and mod.id=='channel_overlay'))
-        self.gif_group.setVisible(bool(mod and mod.id=='channel_overlay'))
+        layer_overlay=bool(mod and _wants(mod,'layer_overlay','channel_overlay'))
+        self.molecule_preview.setVisible(layer_overlay)
+        self.gif_group.setVisible(layer_overlay)
         self.display_group.setVisible(mod is not None)
-        if mod and mod.id=='channel_overlay':
+        if layer_overlay:
             self.molecule_preview.setText('Select the second channel to show the live overlay here and on the scan.')
-        self.artwork_group.setVisible(bool(mod and mod.id=='molecule_placement'))
+        artwork=bool(mod and _wants(mod,'molecule_artwork','molecule_placement'))
+        self.artwork_group.setVisible(artwork)
         self.line_info.setVisible(preview=='profiles')
         self.roi_group.setVisible(bool(tools))
         self.selection_status.setVisible(bool(tools))
@@ -408,6 +469,7 @@ class ModulePanel(QWidget):
         self.set_selections([])
         while self.form.rowCount():
             self.form.removeRow(0)
+        self.save_bar.setVisible(mod is not None)
         if mod is None:
             self.heading.setText('Select a tool in the sidebar')
             self.run_button.setEnabled(False)
@@ -430,7 +492,7 @@ class ModulePanel(QWidget):
                 heading.setObjectName('heading')
                 self.form.addRow(heading)
                 last_group=group
-            if mod.id=='molecule_placement' and name=='molecule_image':
+            if artwork and name=='molecule_image':
                 # Bind the visible dedicated file picker to the exact manifest
                 # parameter consumed by both the preview worker and run_module.
                 self.molecule_file_path.setText(str(desc.get('default','')))
@@ -445,7 +507,7 @@ class ModulePanel(QWidget):
                 widget=QSpinBox()
                 widget.setRange(int(desc.get('min',-1000000)),int(desc.get('max',1000000)))
                 widget.setValue(int(default or 0))
-            elif t=='float' and name=='rotation_offset_deg' and mod.id=='molecule_placement':
+            elif t=='float' and name=='rotation_offset_deg' and artwork:
                 widget=QDoubleSpinBox()
                 widget.setRange(-360.0,360.0)
                 widget.setDecimals(2)
@@ -453,7 +515,7 @@ class ModulePanel(QWidget):
                 widget.setSuffix('°')
                 widget.setValue(float(default or 0))
                 widget.setToolTip('Rotate molecular SVG relative to the lattice alignment. Changes update the live preview.')
-            elif t=='float' and mod.id=='channel_overlay' and name.startswith('opacity_'):
+            elif t=='float' and layer_overlay and name.startswith('opacity_'):
                 widget=QDoubleSpinBox()
                 widget.setRange(0.0,1.0);widget.setDecimals(2)
                 widget.setSingleStep(.05);widget.setValue(float(default or 0))
@@ -474,10 +536,10 @@ class ModulePanel(QWidget):
                 if t=='channel': choices=channel_names or []
                 if t=='direction': choices=['forward','backward']
                 if t=='channel':
-                    if mod.id=='channel_overlay' and name!='channel_2':
+                    if layer_overlay and name!='channel_2':
                         widget.addItem('(none)','')
                     for v in choices:widget.addItem(str(v),str(v))
-                    if mod.id=='channel_overlay' and name=='channel_2':
+                    if layer_overlay and name=='channel_2':
                         second=next((c for c in choices if c!=selected_channel), '')
                         set_combo_key(widget,second)
                     else:set_combo_key(widget,str(default))
@@ -546,7 +608,7 @@ class ModulePanel(QWidget):
             elif isinstance(widget,QCheckBox):widget.toggled.connect(self.changed)
             elif isinstance(widget,(QSpinBox,QDoubleSpinBox)):widget.valueChanged.connect(self.changed)
             elif isinstance(widget,QLineEdit):widget.textChanged.connect(self.changed)
-            if t not in ('file','folder','color') and not desc.get('project_scan_picker') and not (mod.id=='channel_overlay' and name.startswith('opacity_')):
+            if t not in ('file','folder','color') and not desc.get('project_scan_picker') and not (layer_overlay and name.startswith('opacity_')):
                 self.form.addRow(ui_label(desc.get('label',name)),widget)
             if desc.get('description'):
                 widget.setToolTip(str(desc['description']))
@@ -748,7 +810,7 @@ class ModulePanel(QWidget):
     def schedule_gif_estimate(self,*_):
         """Recompute the GIF file size shortly after the last change (only while the GIF box is shown)."""
         timer=getattr(self,'_gif_estimate_timer',None)
-        if timer is not None and self.module is not None and self.module.id=='channel_overlay':
+        if timer is not None and self.module is not None and _wants(self.module,'layer_overlay','channel_overlay'):
             timer.start()
 
     def set_gif_estimate(self,text):

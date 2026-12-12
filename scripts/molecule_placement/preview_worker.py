@@ -15,7 +15,8 @@ def process(command):
     seq=int(command['sequence'])
     try:
         params=dict(command['parameters'])
-        _,doc=find_lattice_result(command['scan_path'],params.get('lattice_result_json',''))
+        _,doc=find_lattice_result(command['scan_path'],params.get('lattice_result_json',''),
+                                  command.get('results_dir'),command.get('script_slugs'))
         doc=view_for_session_crop(doc,command.get('session_crop'))
         params.update({k:float(params[k] or 0) for k in ('molecule_width_nm','molecule_height_nm',
                       'rotation_offset_deg','origin_x_nm','origin_y_nm','opacity')})
