@@ -114,18 +114,18 @@ if __name__ == '__main__':
 
 
 def _keep_mona_for_its_users(log):
-    """v0.0.33: before, Mona came inside SPM Studio; now it is a module. Someone who used Mona and updated SPM Studio
-    without the installer's help gets it installed in the background (it starts with the next start). Nothing happens
-    when Mona was turned off, is installed, or was never used."""
+    """v0.0.36: Mona is its own app. Someone who used Mona inside SPM Studio (the module of 0.0.33–0.0.35) and updated
+    SPM Studio without the installer gets the app installed in the background (it links at the next start). Nothing
+    happens when Mona was turned off, is installed, or was never used."""
     import threading
-    from .assistant import mona_module
-    if mona_module.available() or mona_module.choice() is False or not mona_module.used_before():
+    from .assistant import mona_app, mona_module
+    if mona_app.installed() or mona_module.choice() is False or not (mona_module.choice() or mona_module.used_before()):
         return
 
     def work():
-        result = mona_module.ensure()
+        result = mona_app.ensure(log=lambda line: log.write(f'Mona: {line}\n'))
         try:
-            log.write(f"Mona module: {result.get('action')} {result.get('version') or result.get('reason', '')}\n")
+            log.write(f"Mona app: {'installed' if result.get('installed') else 'not installed'}\n")
         except Exception:
             pass
-    threading.Thread(target=work, name='mona-module', daemon=True).start()
+    threading.Thread(target=work, name='mona-app', daemon=True).start()

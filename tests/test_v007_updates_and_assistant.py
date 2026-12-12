@@ -560,10 +560,5 @@ def test_chat_runs_the_lookup_the_assistant_asked_for(qt_home, monkeypatch):
     assert 'Zotero search' in shown and 'spm-literature' not in shown
     # a reply without a request is not handled; a runaway model is stopped after a few rounds
     assert host.handle_reply('You have one paper: Meyer and Glatzel (2019).', {}, lambda *a: None) is False
-    core = window.ai_dock.ensure()
-    chat = core.store.new_chat()
-    run = core.run_for(chat['id'])
-    run.tool_rounds = 4
-    run._host_done(message, summary, 'auto')
-    assert core.store.get_chat(chat['id'])['messages'] == []
+    # (0.0.36: a runaway model is stopped by Mona itself, which runs the chat)
     window.close()

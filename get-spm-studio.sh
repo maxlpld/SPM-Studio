@@ -14,7 +14,7 @@
 #
 # Options (environment variables):  SPM_VERSION=0.0.1   SPM_INSTALL_ARGS=--stage   SPM_REPO=owner/name
 #                                    SPM_SKIP_SYSTEM_PACKAGES=1 (no apt check)
-#                                    SPM_WITH_MONA=1 / 0 (add Mona, the AI assistant module, or not; a first install
+#                                    SPM_WITH_MONA=1 / 0 (add Mona, the AI assistant app, or not; a first install
 #                                    asks; an update keeps Mona when it is there)
 # Private repositories: the GitHub sign-in is taken from SPM_STUDIO_GITHUB_TOKEN, GH_TOKEN, GITHUB_TOKEN
 # or `gh auth token` (SPM_STUDIO_USE_GH_CLI=0 disables the latter). It is sent only to api.github.com,
@@ -109,9 +109,10 @@ if command -v spm-studio >/dev/null 2>&1 || [[ -x "$HOME/.local/bin/spm-studio" 
   say "Updating SPM Studio to $VERSION ($OS) from github.com/$REPO"
 else
   say "Installing SPM Studio $VERSION ($OS) from github.com/$REPO"
-  # v0.0.33: Mona (AI agents, calendar, to-do, e-mail) is a module: chosen now, or later in Settings › Updates
+  # v0.0.36: Mona (AI agents, calendar, to-do, LaTeX, presentations) is its own app that works with SPM Studio:
+  # chosen now, or later in Settings › Updates
   if [[ -z "${SPM_WITH_MONA:-}" ]]; then
-    if ask 'Also install Mona, the AI assistant (agents, calendar, to-do list, e-mail)? You can add or remove it later in Settings > Updates.'; then
+    if ask 'Also install Mona, the AI assistant app (agents, calendar, to-do list, LaTeX, presentations)? It is its own app and works together with SPM Studio; you can add it later in Settings > Updates.'; then
       SPM_WITH_MONA=1
     else
       SPM_WITH_MONA=0

@@ -412,19 +412,19 @@ def _wait(app, condition, ms=15000):
     return condition()
 
 
-def test_buttons_appear_only_when_switched_on_and_settings_page(window, qt):
+def test_no_editor_buttons_and_the_settings_page(window, qt):
+    # 0.0.36: the LaTeX and presentation editors are Mona's pages: no buttons, whatever the settings say
     from spm_studio.documents import settings
     from spm_studio.ui.settings_dialog import SettingsDialog, PAGES
-    assert not window.latex_button.isVisible() and not window.slides_button.isVisible()
+    settings.update(latex_enabled=True, slides_enabled=True)
+    window.refresh_document_buttons()
+    assert not window.latex_button.isVisibleTo(window) and not window.slides_button.isVisibleTo(window)
     assert ('documents', 'Documents', 'latex') in PAGES
     dialog = SettingsDialog(window, 'documents')
     dialog.show()
     qt.processEvents()
-    from PySide6.QtWidgets import QCheckBox
-    dialog.findChild(QCheckBox, 'DocumentsLatexEnabledV008').setChecked(True)
-    dialog.findChild(QCheckBox, 'DocumentsSlidesEnabledV008').setChecked(True)
-    qt.processEvents()
-    assert settings.load()['latex_enabled'] and window.latex_button.isVisible() and window.slides_button.isVisible()
+    from PySide6.QtWidgets import QPushButton
+    assert any(b.text() == 'Open Mona' for b in dialog.findChildren(QPushButton))
     dialog.show_page('library')
     for kind in ('latex_templates', 'slide_templates'):
         dialog.kind_combo.setCurrentIndex(dialog.kind_combo.findData(kind))
@@ -433,189 +433,6 @@ def test_buttons_appear_only_when_switched_on_and_settings_page(window, qt):
     dialog.close()
 
 
-def test_latex_editor_figures_assistant_and_compile(window, qt, home, tmp_path):
-    from PySide6.QtGui import QImage, QColor
-    from spm_studio.documents import latex_project, templates, tex, protocol
-    project = latex_project.create_project(tmp_path, 'Paper', templates.find('latex', 'Article').path)
-    win = window.documents.open_latex(project)
-    qt.processEvents()
-    assert win.current and win.current.endswith('main.tex') and win.windowTitle().startswith('Paper')
-    assert win.auto_button.objectName() == 'LatexAutoCompileV008'
-    win.auto_button.setChecked(False)
-    # an SVG figure becomes a vector PDF in figures/ and is included at the cursor
-    svg = tmp_path / 'scan_topo.svg'
-    svg.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" '
-                   'height="100" fill="red"/></svg>')
-    cursor = win.editor.textCursor()
-    cursor.setPosition(win.editor.toPlainText().index('Conclude.'))
-    win.editor.setTextCursor(cursor)
-    rel = win.insert_figure([svg], 'Topography')
-    assert rel == 'figures/scan_topo.pdf' and (project / rel).read_bytes().startswith(b'%PDF')
-    assert '\\includegraphics[width=0.8\\linewidth]{figures/scan_topo.pdf}' in win.editor.toPlainText()
-    win.editor.undo()
-    assert 'scan_topo' not in win.editor.toPlainText()
-    win.editor.redo()
-    # the assistant's actions, through the hub
-    hub = window.documents
-    win.activateWindow()
-    hub.note_active(win)
-    requests = protocol.parse_requests(
-        '<spm-doc>{"app": "latex", "action": "read"}</spm-doc>'
-        '<spm-doc>{"app": "latex", "action": "replace", "find": "Conclude.", "replace": "We conclude."}</spm-doc>'
-        '<spm-doc>{"app": "latex", "action": "write_file", "path": "sections/extra.tex", "text": "\\\\section{X}"}</spm-doc>'
-        '<spm-doc>{"app": "latex", "action": "write_file", "path": "../../escape.tex", "text": "x"}</spm-doc>'
-        '<spm-doc>{"app": "latex", "action": "insert", "text": "\\\\input{sections/extra}", "at": "end"}</spm-doc>')
-    results = hub.ai_execute(requests)
-    assert 'Content of the open file' in results[0][1] and 'figures/scan_topo.pdf' in results[0][1]
-    assert results[1][1].startswith('Replaced') and results[3][1].startswith('ERROR')
-    assert results[4][1].startswith('Inserted 22 characters in main.tex'), results[4][1]
-    assert win.editor.toPlainText().count('\\documentclass') == 1
-    assert (project / 'sections' / 'extra.tex').read_text() == '\\section{X}'
-    assert not (tmp_path.parent / 'escape.tex').exists()
-    win.open_file(str(project / 'main.tex'))
-    assert 'We conclude.' in win.editor.toPlainText()
-    assert win.editor.toPlainText().index('\\input{sections/extra}') < win.editor.toPlainText().index('\\end{document}')
-    assert 'LaTeX project' in win.ai_state()
-    assert win.save_all() and 'We conclude.' in (project / 'main.tex').read_text()
-    # outline and completion
-    assert win.outline.topLevelItemCount() >= 4
-    assert 'binnig1982' in win._completions('cite') and 'sections/extra' in win._completions('file')
-    if _tex_available():
-        win.insert_figure([svg])        # keep a valid figure for the compile
-        assert win.compile_and_wait(240000), win._last_log[-2000:]
-        assert win.pdf.pdf_path and Path(win.pdf.pdf_path).is_file()
-        if win.pdf.document is not None:
-            assert _wait(qt, lambda: win.pdf.page_count() >= 1)
-        # a broken document reports the error with its line
-        win.ai_insert('\\undefinedcommandxyz', 'line:30')
-        win.compile_and_wait(240000)
-        assert win.summary.errors and any(e.line for e in win.summary.errors)
-    win.close()
-    qt.processEvents()
-
-
-def test_presentation_editor_items_undo_save_export(window, qt, home, tmp_path):
-    from PySide6.QtGui import QImage, QColor
-    from spm_studio.documents import deck, templates, protocol
-    file = deck.create_project(tmp_path, 'Talk', template=templates.load_slides_template('Scientific_Talk'))
-    win = window.documents.open_slides(file)
-    qt.processEvents()
-    assert win.thumbs.count() == 5 and win.present_button.objectName() == 'SlidesPresentV008'
-    png = tmp_path / 'scan.png'
-    image = QImage(300, 150, QImage.Format.Format_RGB32)
-    image.fill(QColor('#3366aa'))
-    image.save(str(png))
-    win.add_figure([png], new_slide=True, title='Topography')
-    assert win.thumbs.count() == 6 and win.index == 1 + 0 or win.index >= 1
-    items = win.current_slide()['items']
-    assert items[0]['role'] == 'title' and 'Topography' in deck.plain_text(items[0]['html'])
-    picture = items[-1]
-    assert picture['type'] == 'image' and (file.parent / picture['src']).is_file()
-    assert abs(picture['w'] / picture['h'] - 2.0) < 0.01
-    text = win.add_text('Hello', x=48, y=300, w=400, h=40)
-    shape = win.add_shape('arrow')
-    latex = win.add_latex(r'$\alpha + \beta$', x=48, y=400, w=300, h=50)
-    count = len(win.current_slide()['items'])
-    win.undo_action()
-    assert len(win.current_slide()['items']) == count - 1
-    win.redo_action()
-    assert len(win.current_slide()['items']) == count
-    # move and select
-    item = win.scene.graphics[text['id']]
-    item.setSelected(True)
-    win.nudge(10, 0)
-    win.commit()
-    assert win.current_slide()['items'][-3]['x'] == 58
-    win.delete_selected()
-    assert all(i['id'] != text['id'] for i in win.current_slide()['items'])
-    # slides
-    win.new_slide('section', title='Part 2')
-    win.duplicate_slide()
-    n = len(win.slides())
-    win.delete_slide()
-    assert len(win.slides()) == n - 1
-    # assistant actions
-    window.documents.note_active(win)
-    reqs = protocol.parse_requests(
-        '<spm-doc>{"app": "slides", "action": "add_slide", "layout": "title_content", "title": "Summary", '
-        '"body": "• one\\n• two", "notes": "say it"}</spm-doc>'
-        '<spm-doc>{"app": "slides", "action": "add_latex", "slide": "current", "source": "$E=mc^2$"}</spm-doc>'
-        '<spm-doc>{"app": "slides", "action": "read"}</spm-doc>'
-        '<spm-doc>{"app": "slides", "action": "go_to", "slide": 99}</spm-doc>')
-    results = window.documents.ai_execute(reqs)
-    assert results[0][1].startswith('Added slide') and win.current_slide()['notes'] == 'say it'
-    outline = json.loads(results[2][1])
-    assert outline['slides'][win.index]['text'][0] == 'Summary' and results[3][1].startswith('ERROR')
-    title_id = win.current_slide()['items'][0]['id']
-    window.documents.ai_execute([{'app': 'slides', 'action': 'update_item', 'item': title_id, 'text': 'Conclusions'}])
-    assert 'Conclusions' in deck.plain_text(win.current_slide()['items'][0]['html'])
-    # save, reload, export
-    assert win.save()
-    again = deck.load(file)
-    assert again['slides'][win.index]['notes'] == 'say it' and len(again['slides']) == len(win.slides())
-    pdf = win.export_pdf(tmp_path / 'talk.pdf')
-    assert pdf.read_bytes().startswith(b'%PDF')
-    from spm_studio.documents.ui.slide_items import render_slide
-    thumb = render_slide(win.deck, 0, file.parent, 320, win.renderer)
-    assert thumb.width() == 320 and thumb.height() == 180
-    try:
-        import pptx  # noqa: F401
-        out = win.export_pptx(tmp_path / 'talk.pptx')
-        assert out is not None and zipfile.ZipFile(out).namelist()
-        from spm_studio.documents.ui.pptx_io import import_pptx
-        imported = import_pptx(out, tmp_path / 'imported')
-        assert len(deck.load(imported)['slides']) == len([s for s in win.slides()])
-    except ImportError:
-        pass
-    win.present(0)
-    qt.processEvents()
-    win._slideshow.next()
-    win._slideshow.close()
-    win.close()
-    qt.processEvents()
-
-
-def test_export_destinations_deliver_to_open_editors(window, qt, home, tmp_path):
-    from PySide6.QtGui import QImage, QColor
-    from spm_studio.documents import latex_project, deck, settings
-    settings.update(latex_enabled=True, slides_enabled=True)
-    project = latex_project.create_project(tmp_path, 'Doc')
-    latex = window.documents.open_latex(project)
-    latex.auto_button.setChecked(False)
-    slides = window.documents.open_slides(deck.create_project(tmp_path, 'Deck'))
-    png = tmp_path / 'fig.png'
-    image = QImage(100, 100, QImage.Format.Format_RGB32)
-    image.fill(QColor('#ffffff'))
-    image.save(str(png))
-    notes = window.documents.deliver([png, Path(str(png) + '.provenance.json')],
-                                     {'latex': latex, 'slides': slides, 'slides_mode': 'current'}, caption='A figure')
-    assert len(notes) == 2
-    assert '{figures/fig.png}' in latex.editor.toPlainText() and '\\caption{A figure}' in latex.editor.toPlainText()
-    assert slides.current_slide()['items'][-1]['src'] == 'media/fig.png'
-    from spm_studio.documents.ui.send_dialog import SendDialog
-    dialog = SendDialog(window.documents, window, preset={'latex': latex, 'folder': False})
-    targets = dialog.targets()
-    assert targets['folder'] is False and targets['latex'] is latex
-    dialog.close()
-    for win in (latex, slides):
-        win.close()
-    qt.processEvents()
-
-
-def test_formula_renderer_renders_or_reports(qt, home):
-    from spm_studio.documents.ui.formula import FormulaRenderer
-    renderer = FormulaRenderer()
-    result = renderer.render_blocking(r'$\int_0^1 x\,\mathrm{d}x$', '#112233', 200, 'center', '', timeout=60000)
-    key = renderer.request(r'$\int_0^1 x\,\mathrm{d}x$', '#112233', 200, 'center', '')
-    assert result is not None or renderer.error(key)
-    if result is not None:
-        image, w, h = result
-        assert not image.isNull() and w > 0 and h > 0
-    bad = renderer.render_blocking(r'\begin{nonsense}', '#000000', 200, 'center', '', timeout=60000)
-    assert bad is None or bad[0] is not None
-
-
-# ================================================================ 0.0.8.1 additions
 MISSING_LOG = r"""
 (./main.tex
 ./main.tex:3: LaTeX Error: File `fancytables.sty' not found.
@@ -683,69 +500,3 @@ def test_package_installation_commands(tmp_path, monkeypatch, debian):
     assert 'tlmgr' in tex_packages.manual_command(['x'])
     ok, message = tex_packages.install(['bad name;'], log=log.append)
     assert not ok
-
-
-def test_latex_editor_adds_packages_and_offers_to_install(window, qt, home, tmp_path, monkeypatch):
-    from spm_studio.documents import latex_project, tex_packages
-    project = latex_project.create_project(tmp_path, 'Pkg')
-    win = window.documents.open_latex(project)
-    win.auto_button.setChecked(False)
-    qt.processEvents()
-    assert win.findChild(type(win.auto_button), 'LatexAddPackageV0081') is not None
-    added = win.add_packages(['physics', 'siunitx'], install=False)
-    text = win.editor.toPlainText()
-    assert added == ['physics', 'siunitx'] and '\\usepackage{physics}' in text
-    assert text.index('\\usepackage{physics}') < text.index('\\begin{document}')
-    assert win.add_packages(['physics'], install=False) == []          # not added twice
-    win.add_packages(['geometry'], 'margin=2cm', install=False)
-    requested = []
-    monkeypatch.setattr(win, 'install_packages', lambda needs, update=False: requested.append((needs, update)))
-    win.log_pane.installRequested.disconnect()
-    win.log_pane.installRequested.connect(lambda needs, update: requested.append((needs, update)))
-    win._compile_finished(False, MISSING_LOG, '', 1.0)
-    qt.processEvents()
-    assert win.log_pane.packages_bar.isVisible() and win.logs_button.isChecked()
-    from PySide6.QtWidgets import QPushButton
-    buttons = [b for b in win.log_pane.packages_bar.findChildren(QPushButton) if b.text() == 'Install fancytables']
-    assert buttons
-    buttons[0].click()
-    assert requested and requested[-1][0][0].package == 'fancytables' and requested[-1][1] is False
-    win._compile_finished(True, 'This is pdfTeX\nOutput written on main.pdf', '', 1.0)
-    qt.processEvents()
-    assert not win.log_pane.packages_bar.isVisible()
-    win.close()
-    qt.processEvents()
-
-
-def test_assistant_gets_a_window_of_its_own(window, qt, home, tmp_path):
-    # v0.0.21: the assistant is Agent Hub; for an editor it opens in a window of its own beside it
-    from spm_studio.documents import latex_project
-    from agent_hub.ui.window import DetachedWindow
-    dock = window.ai_dock
-    project = latex_project.create_project(tmp_path, 'Asked')
-    win = window.documents.open_latex(project)
-    win.auto_button.setChecked(False)
-    qt.processEvents()
-    shown = window.documents.show_assistant(win)
-    qt.processEvents()
-    assert isinstance(shown, DetachedWindow) and shown.parent() is None and shown.isVisible()
-    assert dock.detached() and dock.is_open() and not dock.dock.isVisible()
-    assert window.ai_toolbar_button.isChecked()
-    window.documents.ask_assistant('Explain this line', send=False, source=win)
-    qt.processEvents()
-    assert dock.input.toPlainText() == 'Explain this line' and dock.input.window() is shown
-    shown.move(shown.x() + 37, shown.y())
-    qt.processEvents()
-    shown.close()
-    qt.processEvents()
-    assert not dock.is_open() and not window.ai_toolbar_button.isChecked()
-    window.toggle_ai_assistant()                        # comes back where the user left it
-    qt.processEvents()
-    assert shown.isVisible() and dock.detached()
-    dock.dock_panel()
-    qt.processEvents()
-    assert not dock.detached() and dock.is_open() and dock.input.window() is window
-    window.toggle_ai_assistant()
-    assert not dock.is_open()
-    win.close()
-    qt.processEvents()

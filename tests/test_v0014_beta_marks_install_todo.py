@@ -192,25 +192,9 @@ def test_beta_activation_checks_and_installs_like_an_update(window, service, mon
     dialog.close()
 
 
-def test_simple_todo_window(window, home, monkeypatch):
-    # v0.0.21: the upgraded to-do window — empty hint, quick add, details, done, delete
-    from PySide6.QtWidgets import QMessageBox
-    win = window.documents.open_todo()
-    win.select_view('all')
-    assert win.stack.currentWidget() is win.empty                                 # explains what to do
-    win.quick.setText('Line profile across the step')
-    win.quick_add()
-    assert win.stack.currentWidget() is win.tasks and win.tasks.count() == 1
-    win.tasks.setCurrentRow(0)
-    assert win.details.isEnabled() and 'Line profile' in win.details.title.text()
-    win.details.notes.setPlainText('scan 0024, Z forward')
-    win.details.save()
-    task = win.org.todo.tasks()[0]
-    assert task['notes'] == 'scan 0024, Z forward'
-    win.toggle(task['id'])
-    assert wait_until(lambda: win.org.todo.get(task['id'])['done'])
-    monkeypatch.setattr(QMessageBox, 'question', lambda *a, **k: QMessageBox.StandardButton.Yes)
-    win.details._delete()
-    win.refresh()
-    assert win.org.todo.tasks() == [] and win.stack.currentWidget() is win.empty
-    win.close()
+def test_the_to_do_list_is_in_mona(window):
+    # 0.0.36: SPM Studio has no to-do window of its own any more: the to-do list is Mona's page
+    assert not window.todo_button.isVisibleTo(window)
+    assert window.documents.windows() == []
+
+

@@ -1,17 +1,16 @@
-"""The link between the scan window, the LaTeX editor, the presentation editor and the assistant.
+"""Where exported figures go besides a folder: Mona's LaTeX documents and presentations, and Overleaf.
 
-One :class:`DocumentHub` per application (:func:`hub`). It knows every open editor window,
-which one the user used last, delivers exported figures to them (and to Overleaf), and runs the
-``<spm-doc>`` requests of the assistant on the right window.
+v0.0.36: the LaTeX editor and the presentation editor moved to Mona (its LaTeX and Presentations pages, with the same
+options, on every device). One :class:`DocumentHub` per application (:func:`hub`) still delivers what SPM Studio
+exports: to Mona through the link with it (``main_window.mona``), and to Overleaf directly.
 """
 from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Signal, QTimer
-from PySide6.QtWidgets import QApplication, QFileDialog
+from PySide6.QtCore import QObject, Signal
 
-from spm_studio.documents import settings as doc_settings, latex_project, deck as deck_model, overleaf
+from spm_studio.documents import settings as doc_settings, overleaf
 from spm_studio.shared.dialogs import MessageDialog
 from .common import run_in_thread
 
@@ -32,14 +31,7 @@ class DocumentHub(QObject):
     def __init__(self):
         super().__init__()
         self.main_window = None
-        self._windows = []
-        self._last_doc = None
-        self._last_was_doc = False
-        app = QApplication.instance()
-        if app is not None:
-            app.focusChanged.connect(self._focus_changed)
 
-    # ---------------------------------------------------------------- registry
     def set_main_window(self, window):
         self.main_window = window
         self.message.connect(lambda text: self._log(text))
@@ -50,156 +42,36 @@ class DocumentHub(QObject):
         except Exception:
             pass
 
+    # ---------------------------------------------------------------- the editors are Mona's now
     def windows(self, kind=None):
-        alive = []
-        for win in self._windows:
-            try:
-                win.isVisible()
-            except RuntimeError:
-                continue
-            alive.append(win)
-        self._windows = alive
-        if kind is None:
-            return list(alive)
-        return [w for w in alive if self.kind_of(w) == kind]
-
-    @staticmethod
-    def kind_of(window) -> str:
-        from .latex_editor import LatexEditorWindow
-        if type(window).__name__ == 'TodoWindow':
-            return 'todo'
-        return 'latex' if isinstance(window, LatexEditorWindow) else 'slides'
-
-    def register(self, window):
-        if window not in self._windows:
-            self._windows.append(window)
-        self.note_active(window)
-        self.windowsChanged.emit()
-
-    def unregister(self, window):
-        if window in self._windows:
-            self._windows.remove(window)
-        if self._last_doc is window:
-            self._last_doc = None
-            self._last_was_doc = False
-        self.windowsChanged.emit()
-
-    def note_active(self, window):
-        self._last_doc = window
-        self._last_was_doc = True
-
-    def _focus_changed(self, _old, new):
-        if new is None:
-            return
-        try:
-            top = new.window()
-            dock = self._dock()
-            if dock is not None and (dock is new or dock.isAncestorOf(new)):
-                return                      # typing in the assistant keeps the document it is about
-        except RuntimeError:
-            return
-        if top is self.main_window:
-            self._last_was_doc = False
-        elif top in self._windows:
-            self.note_active(top)
-
-    def active(self, kind=None):
-        """The editor window the user worked in last (of ``kind``), else any open one."""
-        if self._last_doc is not None and self._last_doc in self.windows(kind) :
-            return self._last_doc
-        found = self.windows(kind)
-        return found[-1] if found else None
+        return []
 
     def close_all(self) -> bool:
-        for win in self.windows():
-            win.close()
-            try:
-                if win.isVisible():
-                    return False
-            except RuntimeError:
-                continue
         return True
 
     def open_settings(self):
         if self.main_window is not None:
             self.main_window.open_settings('documents')
 
-    # ---------------------------------------------------------------- opening
-    def open_latex(self, folder):
-        from .latex_editor import LatexEditorWindow
-        folder = Path(folder)
-        for win in self.windows('latex'):
-            if Path(win.project).resolve() == folder.resolve():
-                win.show()
-                win.raise_()
-                win.activateWindow()
-                return win
-        win = LatexEditorWindow(folder, self)
-        self.register(win)
-        win.show()
-        return win
-
-    def open_slides(self, path):
-        from .slides_editor import PresentationWindow
-        file = deck_model.deck_file(path)
-        for win in self.windows('slides'):
-            if Path(win.deck_path).resolve() == file.resolve():
-                win.show()
-                win.raise_()
-                win.activateWindow()
-                return win
-        try:
-            win = PresentationWindow(file, self)
-        except deck_model.DeckError as exc:
-            MessageDialog.warning(self.main_window, 'Presentation', str(exc))
-            return None
-        self.register(win)
-        win.show()
-        return win
-
-    def open_todo(self):
-        """The to-do list & notes window (v0.0.21: upgraded — lists, deadlines, tags, priorities, subtasks, linked to
-        the calendar; one window per application; the first list was copied into it once, untouched)."""
-        organizer = getattr(self.main_window, 'organizer', None) if self.main_window is not None else None
-        if organizer is not None:
-            return organizer.open('todo')
-        from .todo_window import TodoWindow
-        win = TodoWindow(self)
-        win.show()
-        return win
+    def _mona(self):
+        return getattr(self.main_window, 'mona', None) if self.main_window is not None else None
 
     def launch(self, kind, parent=None):
-        from .launcher import Launcher
-        dialog = Launcher(kind, self, parent or self.main_window)
-        if dialog.exec() == dialog.DialogCode.Accepted and dialog.result_path:
-            return self.open_latex(dialog.result_path) if kind == 'latex' else self.open_slides(dialog.result_path)
+        """v0.0.36: LaTeX and presentations are Mona's pages: open Mona."""
+        if self.main_window is not None:
+            return self.main_window.open_mona()
         return None
 
-    def import_from_overleaf(self, parent=None):
-        from .send_dialog import choose_overleaf_project
-        parent = parent or self.main_window
-        if not overleaf.get_token():
-            MessageDialog.information(parent, 'Overleaf', 'Add your Overleaf Git token in Settings › Documents first.')
-            self.open_settings()
-            return
-        project_id = choose_overleaf_project(parent)
-        if not project_id:
-            return
-        conf = doc_settings.load()
-        entry = next((p for p in conf['overleaf_projects'] if p['id'] == project_id), {})
-        target = latex_project.unique_folder(doc_settings.latex_root(conf), entry.get('name') or project_id)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        self.message.emit(f'Overleaf: downloading {entry.get("name") or project_id}…')
+    def open_todo(self):
+        return self.launch('todo')
 
-        def done(result, error):
-            if error:
-                MessageDialog.warning(parent, 'Overleaf', error)
-                return
-            if not latex_project.is_project(result):
-                MessageDialog.warning(parent, 'Overleaf', 'The project was downloaded, but it has no .tex file '
-                                                         'with \\documentclass yet.')
-            self.open_latex(result)
-        run_in_thread(lambda: overleaf.OverleafClient(conf).clone_project(project_id, target), done, parent)
+    def ask_assistant(self, text, send=False, source=None):
+        if self.main_window is not None:
+            return self.main_window.ask_mona(text)
+        return None
+
+    def ai_context_line(self) -> str:
+        return ''
 
     # ---------------------------------------------------------------- delivery
     def send_files_dialog(self, files, parent=None, only=None):
@@ -209,24 +81,6 @@ class DocumentHub(QObject):
             return
         self.deliver(files, dialog.targets())
 
-    def _resolve(self, kind, target):
-        """A window for a target given as window, path or ``None`` (→ ask)."""
-        if target is None:
-            if kind == 'latex':
-                folder = QFileDialog.getExistingDirectory(self.main_window, 'LaTeX project folder',
-                                                          str(doc_settings.latex_root()))
-                return self.open_latex(folder) if folder else None
-            file, _ = QFileDialog.getOpenFileName(self.main_window, 'Presentation', str(doc_settings.slides_root()),
-                                                  f'Presentations (*{deck_model.SUFFIX})')
-            return self.open_slides(file) if file else None
-        if isinstance(target, (str, Path)):
-            return self.open_latex(target) if kind == 'latex' else self.open_slides(target)
-        try:
-            target.isVisible()
-        except RuntimeError:
-            return None
-        return target
-
     def deliver(self, files, targets: dict, caption: str = '') -> list[str]:
         """Send exported ``files`` (the formats of one figure) to the chosen destinations."""
         files = [Path(f) for f in files if Path(f).is_file() and not str(f).endswith('.provenance.json')]
@@ -234,23 +88,12 @@ class DocumentHub(QObject):
         if not files:
             return notes
         caption = targets.get('latex_caption') or caption
-        if 'latex' in targets:
-            win = self._resolve('latex', targets.get('latex'))
-            if win is not None:
-                try:
-                    rel = win.insert_figure(files, caption)
-                    notes.append(f'LaTeX: inserted {rel} in {win.project.name}')
-                except Exception as exc:
-                    MessageDialog.warning(self.main_window, 'LaTeX', f'Could not insert the figure: {exc}')
-        if 'slides' in targets:
-            win = self._resolve('slides', targets.get('slides'))
-            if win is not None:
-                try:
-                    where = win.add_figure(files, new_slide=targets.get('slides_mode', 'new') == 'new',
-                                           title=caption)
-                    notes.append(f'Presentation: figure added to {where}')
-                except Exception as exc:
-                    MessageDialog.warning(self.main_window, 'Presentation', f'Could not add the figure: {exc}')
+        for kind in ('latex', 'slides'):             # v0.0.36: Mona's LaTeX and Presentations pages
+            target = targets.get(kind)
+            if isinstance(target, tuple) and len(target) == 2 and target[0] == 'mona':
+                notes.append(self._to_mona(files, kind, target[1], targets.get('slides_mode', 'new'), caption))
+            elif kind in targets and target is None and self._mona() is not None:
+                self._mona().export_failed(kind, 'No document was chosen')
         if targets.get('overleaf'):
             spec = targets['overleaf']
             upload = self._overleaf_files(files)
@@ -271,6 +114,32 @@ class DocumentHub(QObject):
             self.message.emit(note)
         return notes
 
+    def _to_mona(self, files, kind, target, mode, caption) -> str:
+        """Send the figure to a document of Mona in the background; Mona's page shows it at once."""
+        bridge = self._mona()
+        label = 'LaTeX' if kind == 'latex' else 'Presentation'
+        if bridge is None or not target:
+            if bridge is not None:
+                bridge.export_failed(kind, 'No document was chosen')
+            return f'{label}: Mona is not connected'
+        asked = getattr(bridge, '_pending_export', None)
+        insert = not (asked and asked[1] == kind)          # Mona's page asked: it inserts at its cursor itself
+        slide = getattr(bridge, '_pending_slide', None) if not insert else None
+
+        def work():
+            return bridge.deliver(files, kind, target, mode, caption, insert=insert, slide=slide)
+
+        def done(result, error):
+            if error:
+                self.message.emit(f'{label} (Mona): {error}')
+                bridge.export_failed(kind, str(error))
+                return
+            note, figure = result
+            self.message.emit(note + ' (Mona)')
+            bridge.export_delivered(kind, note, figure if kind == 'latex' else '')
+        run_in_thread(work, done, self.main_window)
+        return f'{label}: sending the figure to Mona…'
+
     def _overleaf_files(self, files):
         """What Overleaf gets: the exported formats, plus a vector PDF when only an SVG exists."""
         out = [f for f in files if f.suffix.lower() in ('.pdf', '.png', '.jpg', '.jpeg', '.svg', '.eps', '.gif')]
@@ -282,109 +151,3 @@ class DocumentHub(QObject):
             folder.mkdir(parents=True, exist_ok=True)
             out.append(svg_to_pdf(svg, folder / (svg.stem + '.pdf')))
         return out or files
-
-    # ---------------------------------------------------------------- assistant
-    def _dock(self):
-        return getattr(self.main_window, 'ai_dock', None) if self.main_window is not None else None
-
-    def show_assistant(self, source=None):
-        """Open the assistant for an editor window, in a window of its own beside it.
-
-        The SPM Studio window is not brought forward, and the assistant window is only placed
-        the first time: afterwards it stays wherever the user moved it (any screen or desktop).
-        """
-        dock = self._dock()
-        if dock is None:
-            return None
-        if source is not None:
-            self.note_active(source)
-        was_open = dock.is_open()
-        placed = bool(self.main_window.settings.value('ai_window_geometry')) if self.main_window else False
-        if source is not None and not dock.detached():
-            dock.undock_panel(show=False)
-        window = dock.panel_window()
-        if source is not None and dock.detached() and not was_open and not placed:
-            geo = source.frameGeometry()
-            screen = (source.screen() or QApplication.primaryScreen()).availableGeometry()
-            width = max(420, window.width())
-            height = max(560, min(geo.height(), screen.height() - 40))
-            x = geo.right() + 8 if geo.right() + 8 + width <= screen.right() else screen.right() - width
-            window.resize(width, height)
-            window.move(max(screen.left(), x), max(screen.top(), geo.top()))
-        dock.open_panel()
-        return window
-
-    def ask_assistant(self, text, send=False, source=None):
-        if self.show_assistant(source) is None:
-            return
-        self._dock().ask(text, send=send, source=source)
-
-    def ai_context_line(self) -> str:
-        """One line telling the assistant which document the user is working on (empty if none)."""
-        if not self._last_was_doc:
-            return ''
-        win = self.active()
-        if win is None:
-            return ''
-        try:
-            return win.ai_state()
-        except Exception:
-            return ''
-
-    def ai_execute(self, requests) -> list:
-        results = []
-        for request in requests:
-            try:
-                results.append((request, self._ai_one(request)))
-            except Exception as exc:
-                results.append((request, f'ERROR: {exc}'))
-        return results
-
-    def _ai_one(self, r) -> str:
-        app, action = r['app'], r['action']
-        conf = doc_settings.load()
-        if app == 'todo':
-            from spm_studio.assistant.todo_bridge import ai_action
-            return ai_action(r)
-        if app == 'latex':
-            if action == 'new_project':
-                from spm_studio.documents import templates
-                found = templates.find('latex', r.get('template') or conf.get('latex_default_template', 'Article'))
-                folder = latex_project.create_project(doc_settings.latex_root(conf), r.get('name') or 'Untitled',
-                                                      found.path if found else None)
-                self.open_latex(folder)
-                return f'Created and opened {folder}'
-            win = self.active('latex')
-            if win is None:
-                raise ValueError('No LaTeX project is open (ask the user to open one, or use new_project)')
-            if action == 'read':
-                return win.ai_read()
-            if action == 'read_file':
-                return win.ai_read_file(r.get('path', ''))
-            if action == 'insert':
-                return win.ai_insert(r.get('text', ''), r.get('at', 'cursor'))
-            if action == 'replace':
-                return win.ai_replace(r.get('find', ''), r.get('replace', ''), r.get('all', False), r.get('path', ''))
-            if action == 'write_file':
-                return win.ai_write_file(r.get('path', ''), r.get('text', ''))
-            if action == 'open_file':
-                return win.ai_open_file(r.get('path', ''))
-            if action == 'compile':
-                return win.ai_compile()
-        else:
-            if action == 'new_presentation':
-                from spm_studio.documents import templates
-                name = r.get('template') or conf.get('slides_default_template', 'Clean_Light')
-                try:
-                    template = templates.load_slides_template(name)
-                except templates.TemplateError:
-                    template = None
-                file = deck_model.create_project(doc_settings.slides_root(conf), r.get('name') or 'Presentation',
-                                                 size=conf.get('slides_size', '16:9'), template=template)
-                self.open_slides(file)
-                return f'Created and opened {file}'
-            win = self.active('slides')
-            if win is None:
-                raise ValueError('No presentation is open (ask the user to open one, or use new_presentation)')
-            return win.ai_action(r)
-        raise ValueError(f'Unknown action {action}')

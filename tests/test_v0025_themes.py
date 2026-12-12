@@ -195,25 +195,6 @@ def test_window_themes_have_no_logo_and_swatches(window):
     dialog.close()
 
 
-def test_agent_hub_windows_follow_the_theme(window):
-    app, win = window
-    from agent_hub.organizer import shared
-    from agent_hub.ui.organizer.windows import open_window
-    from agent_hub.ui import theme as hub_theme
-    from agent_hub import host as ah_host
-    from spm_studio.assistant.host import SPMHost
-    ah_host.set_host(SPMHost(win))                     # as when the assistant or the organizer has started
-    todo = open_window('todo', parent=win, organizer=shared())
-    win._apply_theme('unibasel_dark')
-    app.processEvents()
-    assert hub_theme.tokens()['window'].upper() == '#2D373C'
-    assert '#2D373C' in todo.styleSheet().upper()
-    win._apply_theme('porcelain')
-    app.processEvents()
-    assert '#F2F3F5' in todo.styleSheet().upper()
-    todo.close()
-
-
 def test_theme_studio_edits_a_copy_of_a_builtin_theme(window):
     app, win = window
     from spm_studio import theme_studio

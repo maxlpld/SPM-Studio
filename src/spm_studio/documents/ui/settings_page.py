@@ -1,14 +1,11 @@
-"""Settings › Documents: LaTeX editor, presentation editor, Overleaf, export destinations."""
+"""Settings › Documents: Overleaf, templates, and where the LaTeX and presentation editors went (Mona, v0.0.36)."""
 from __future__ import annotations
 
-from pathlib import Path
-
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QGroupBox, QVBoxLayout, QHBoxLayout, QCheckBox, QLineEdit, QPushButton, QComboBox,
-                               QFileDialog, QListWidget, QListWidgetItem, QLabel, QWidget, QSpinBox, QPlainTextEdit)
+from PySide6.QtWidgets import (QGroupBox, QVBoxLayout, QHBoxLayout, QLineEdit, QPushButton, QListWidget,
+                               QListWidgetItem, QLabel, QWidget)
 
-from spm_studio.documents import settings as doc_settings, tex, overleaf
-from spm_studio.shared.dialogs import MessageDialog
+from spm_studio.documents import settings as doc_settings, overleaf
 from .common import run_in_thread
 
 
@@ -16,9 +13,9 @@ def build_page(dialog):
     """Return the page widget; ``dialog`` is the SettingsDialog (for its helpers and main window)."""
     window = dialog.window_
     conf = doc_settings.load()
-    page, layout = dialog._page('Documents', 'Write papers and talks next to your scans. The LaTeX and presentation '
-                                             'editors open in their own windows and receive figures directly from '
-                                             'Export. Both are optional: switch them on here.')
+    page, layout = dialog._page('Documents', 'Write papers and talks next to your scans: in Mona (LaTeX and '
+                                             'Presentations pages), which receives figures directly from Export, '
+                                             'and on Overleaf.')
 
     def changed(**values):
         doc_settings.save(values)
@@ -28,127 +25,22 @@ def build_page(dialog):
             pass
         # v0.0.21: the assistant reads the editors' instructions with every new message (nothing to restart)
 
-    def folder_row(box_layout, title, hint, key, root_fn):
-        row = QWidget()
-        h = QHBoxLayout(row)
-        h.setContentsMargins(0, 0, 0, 0)
-        edit = QLineEdit(str(root_fn(doc_settings.load())))
-        edit.setReadOnly(True)
-        change = QPushButton('Change…')
-
-        def pick():
-            folder = QFileDialog.getExistingDirectory(dialog, title, edit.text())
-            if folder:
-                edit.setText(folder)
-                changed(**{key: folder})
-        change.clicked.connect(pick)
-        h.addWidget(edit, 1)
-        h.addWidget(change)
-        dialog._action_row(box_layout, title, hint, row)
-
-    # ---------------------------------------------------------------- LaTeX
-    box = QGroupBox('LaTeX editor')
+    # ---------------------------------------------------------------- v0.0.36: in Mona
+    box = QGroupBox('LaTeX, presentations, to-do list')
     v = QVBoxLayout(box)
-    latex_on = QCheckBox('Show the LaTeX button in the main window')
-    latex_on.setObjectName('DocumentsLatexEnabledV008')
-    latex_on.setChecked(bool(conf['latex_enabled']))
-    latex_on.toggled.connect(lambda on: changed(latex_enabled=bool(on)))
-    dialog._action_row(v, 'LaTeX editor', 'An Overleaf-like editor: project files, live PDF, logs, auto-compile, '
-                                          'templates, Overleaf sync.', latex_on)
-    folder_row(v, 'Default folder for projects', 'Every new project is a folder with its name, created here (you can '
-               'choose another place for each project).', 'latex_root', doc_settings.latex_root)
-    engine = QComboBox()
-    found = tex.available_engines()
-    for name, label in doc_settings.ENGINE_LABELS.items():
-        engine.addItem(label + ('' if name in found else '  — not installed'), name)
-    engine.setCurrentIndex(max(0, engine.findData(conf['latex_engine'])))
-    engine.currentIndexChanged.connect(lambda _i: changed(latex_engine=engine.currentData()))
-    dialog._action_row(v, 'Compiler', 'Used by new projects (each project can choose its own).', engine)
-    auto = QCheckBox('On')
-    auto.setChecked(bool(conf['latex_autocompile']))
-    auto.toggled.connect(lambda on: changed(latex_autocompile=bool(on)))
-    dialog._action_row(v, 'Auto-compile', 'Recompile while you type (the editor also has an Auto-compile button).', auto)
-    delay = QSpinBox()
-    delay.setRange(300, 10000)
-    delay.setSingleStep(100)
-    delay.setSuffix(' ms')
-    delay.setValue(int(conf['latex_autocompile_delay_ms']))
-    delay.valueChanged.connect(lambda value: changed(latex_autocompile_delay_ms=int(value)))
-    dialog._action_row(v, 'Auto-compile delay', 'Pause in typing after which the PDF is rebuilt.', delay)
-    autosave = QCheckBox('On')
-    autosave.setChecked(bool(conf['latex_autosave']))
-    autosave.toggled.connect(lambda on: changed(latex_autosave=bool(on)))
-    dialog._action_row(v, 'Save automatically', 'Like Overleaf: files are saved while you type. Recompile always '
-                                                'saves first.', autosave)
-    figures = QLineEdit(conf['latex_figures_folder'])
-    figures.editingFinished.connect(lambda: changed(latex_figures_folder=figures.text().strip().strip('/') or 'figures'))
-    dialog._action_row(v, 'Figures folder', 'Folder of the project where exported figures are copied.', figures)
-    author = QLineEdit(conf.get('author', ''))
-    author.setPlaceholderText('Your name')
-    author.editingFinished.connect(lambda: changed(author=author.text().strip()))
-    dialog._action_row(v, 'Author', 'Written into new projects ({{author}} of the templates).', author)
-    status = 'Found: ' + ', '.join(found) if found else 'No TeX installation found. ' + tex.install_hint()
-    label = QLabel(status)
-    label.setObjectName('hint')
-    label.setWordWrap(True)
-    label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-    v.addWidget(label)
-    layout.addWidget(box)
-
-    # ---------------------------------------------------------------- presentations
-    box = QGroupBox('Presentation editor')
-    v = QVBoxLayout(box)
-    slides_on = QCheckBox('Show the Slides button in the main window')
-    slides_on.setObjectName('DocumentsSlidesEnabledV008')
-    slides_on.setChecked(bool(conf['slides_enabled']))
-    slides_on.toggled.connect(lambda on: changed(slides_enabled=bool(on)))
-    dialog._action_row(v, 'Presentation editor', 'PowerPoint-like slides with text, LaTeX boxes, pictures, GIFs and '
-                                                 'videos; slide show, PDF and PowerPoint export.', slides_on)
-    folder_row(v, 'Default folder for presentations', 'Every new presentation is a folder with its name, created here.',
-               'slides_root', doc_settings.slides_root)
-    size = QComboBox()
-    for key in doc_settings.SLIDE_SIZES:
-        size.addItem(key, key)
-    size.setCurrentIndex(max(0, size.findData(conf['slides_size'])))
-    size.currentIndexChanged.connect(lambda _i: changed(slides_size=size.currentData()))
-    dialog._action_row(v, 'Slide size', 'Of new presentations.', size)
-    autosave_slides = QCheckBox('On')
-    autosave_slides.setChecked(bool(conf['slides_autosave']))
-    autosave_slides.toggled.connect(lambda on: changed(slides_autosave=bool(on)))
-    dialog._action_row(v, 'Save automatically', 'Save the presentation a moment after each change.', autosave_slides)
-    preamble = QPlainTextEdit(conf['formula_preamble'])
-    preamble.setMaximumHeight(70)
-    save_preamble = QPushButton('Save packages')
-    save_preamble.clicked.connect(lambda: changed(formula_preamble=preamble.toPlainText()))
-    holder = QWidget()
-    hv = QVBoxLayout(holder)
-    hv.setContentsMargins(0, 0, 0, 0)
-    hv.addWidget(preamble)
-    hv.addWidget(save_preamble, 0, Qt.AlignmentFlag.AlignRight)
-    dialog._action_row(v, 'Packages of LaTeX boxes', 'Default \\usepackage lines of new presentations.', holder)
-    layout.addWidget(box)
-
-    # ---------------------------------------------------------------- to-do (v0.0.12)
-    box = QGroupBox('To-do list & notes')
-    v = QVBoxLayout(box)
-    todo_on = QCheckBox('Show the To-do button in the main window')
-    todo_on.setObjectName('DocumentsTodoEnabledV0012')
-    todo_on.setChecked(bool(conf['todo_enabled']))
-    todo_on.toggled.connect(lambda on: changed(todo_enabled=bool(on)))
-    dialog._action_row(v, 'To-do list', 'Tasks (scan analyses, scripts, writing) and notes in their own window. The '
-                                         'assistant can read them, do a task and tick it, or write a report, a paper '
-                                         'or a presentation from your notes. Saved automatically.', todo_on)
-    done_style = QComboBox()
-    for label, key in (('Struck through', 'strike'), ('Normal', 'plain'), ('Hidden', 'hide')):
-        done_style.addItem(label, key)
-    done_style.setCurrentIndex(max(0, done_style.findData(conf['todo_done_style'])))
-    done_style.currentIndexChanged.connect(lambda _i: changed(todo_done_style=done_style.currentData()))
-    dialog._action_row(v, 'Finished tasks', 'How ticked tasks are shown in the list.', done_style)
-    from spm_studio.documents import todo as _todo
-    where = QLabel(str(_todo.file()))
-    where.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-    where.setWordWrap(True)
-    dialog._action_row(v, 'Saved in', 'Kept across restarts and updates; “Erase everything” keeps a copy here.', where)
+    moved = QLabel('The LaTeX editor, the presentation editor (with the same options as before), the calendar and '
+                   'the to-do list are pages of Mona, the AI assistant app: they work on every device, also your '
+                   'phone, and Mona can write and correct your documents. Export sends figures straight into them, '
+                   'and your projects of SPM Studio were copied there the first time both were linked (the '
+                   'originals are unchanged). Your LaTeX and presentation templates (Settings › Library) are '
+                   'Mona\'s templates too.')
+    moved.setObjectName('hint')
+    moved.setWordWrap(True)
+    v.addWidget(moved)
+    open_mona = QPushButton('Open Mona')
+    open_mona.setObjectName('DocumentsOpenMonaV0036')
+    open_mona.clicked.connect(lambda: getattr(window, 'open_mona', lambda: None)())
+    dialog._action_row(v, 'Mona', 'Its LaTeX, Presentations, Calendar and To-do pages.', open_mona)
     layout.addWidget(box)
 
     # ---------------------------------------------------------------- Overleaf

@@ -40,6 +40,7 @@ from pathlib import Path
 from . import mona_versions as mv
 
 NEEDS = (1, 3)                       # the host contract SPM Studio is written for
+LINK_NEEDS = (1, 7)                  # v0.0.36: Mona as its own app, linked with SPM Studio (agent-hub link)
 DEFAULT_REPO = 'maxlpld/Agent-Hub'
 STATE_FILE = 'mona.json'             # in SPM Studio's settings folder: {"enabled": true | false}
 SKIP_REQUIREMENTS = ('pyside6',)     # SPM Studio brings its own Qt
@@ -248,8 +249,9 @@ def _get(url: str, timeout: float = 60, progress=None) -> bytes:
     return updates._get(url, timeout=timeout, accept=accept, progress=progress)
 
 
-def latest_release(include_prereleases: bool = False) -> dict:
-    """The newest Mona release that fits SPM Studio: ``{'tag', 'version', 'wheel', 'wheel_url', 'pin', 'sums_url'}``."""
+def latest_release(include_prereleases: bool = False, needs: tuple = NEEDS) -> dict:
+    """The newest Mona release that fits SPM Studio: ``{'tag', 'version', 'wheel', 'wheel_url', 'pin', 'sums_url',
+    'script_url'}`` (v0.0.36: ``script_url`` is Mona's own desktop installer, ``needs`` the host contract wanted)."""
     from spm_studio.core import updates
     try:
         releases = json.loads(_get(f'{updates.API}/repos/{repository()}/releases?per_page=20', timeout=20))
@@ -266,10 +268,11 @@ def latest_release(include_prereleases: bool = False) -> dict:
             pin = json.loads(_get(assets['agent_hub.pin.json'], timeout=20))
         except Exception:
             continue
-        if not mv.compatible(tuple(pin.get('contract') or (0, 0)), NEEDS):
+        if not mv.compatible(tuple(pin.get('contract') or (0, 0)), needs):
             continue
         return {'tag': rel.get('tag_name', ''), 'version': str(pin.get('version', '')), 'wheel': wheel,
-                'wheel_url': assets[wheel], 'pin': pin, 'sums_url': assets['SHA256SUMS.txt']}
+                'wheel_url': assets[wheel], 'pin': pin, 'sums_url': assets['SHA256SUMS.txt'],
+                'script_url': assets.get('install-desktop.sh', '')}
     raise MonaError('No Mona release that fits this SPM Studio was found.')
 
 

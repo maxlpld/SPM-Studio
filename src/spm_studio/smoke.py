@@ -65,36 +65,6 @@ def run(win) -> int:
         assert win.log_dock.spm_close_button.width() >= 26
         win.log_dock.hide()
 
-    def assistant():
-        # v0.0.21: Agent Hub — a docked panel, detachable into a window of its own and back
-        controller = win.ai_dock
-        controller.open_panel(); app.processEvents()
-        assert controller.is_open() and not controller.detached()
-        panel = controller.ask('Hello', send=False); app.processEvents()
-        assert panel is not None and panel.input.toPlainText() == 'Hello'
-        window = controller.undock_panel(); app.processEvents()
-        assert window.parent() is None and window.isVisible() and controller.is_open()
-        assert panel.window() is window
-        controller.dock_panel(); app.processEvents()
-        assert controller.is_open() and not window.isVisible() and panel.window() is win
-        from agent_hub.ui.widgets import md_html
-        assert 'Bold' in md_html('**Bold** and `code`\n\n```python\nprint(1)\n```')
-        assert controller.dock.hub.full_button.text() == ''           # octopus icon only
-        from spm_studio.ai.config import spm_context_file
-        from spm_studio.core import paths
-        # The generated prompt is UTF-8. Without an explicit encoding,
-        # Windows users with a cp1252 locale fail this installer smoke test
-        # on perfectly valid Unicode punctuation (e.g. U+201D).
-        assert str(paths.scripts_dir()) in spm_context_file(paths.scripts_dir()).read_text(encoding='utf-8')
-        # calendar and to-do (no AI needed)
-        cal = win.open_calendar(); app.processEvents()
-        for view in ('day', 'week', 'month', 'schedule'):
-            cal.set_view(view); app.processEvents()
-        cal.close()
-        todo = win.open_todo(); app.processEvents()
-        todo.select_view('today'); app.processEvents()
-        todo.close()
-
     def live_tools():
         from spm_studio.core import paths
         folder = paths.scripts_dir() / 'smoke_hello_tool'
@@ -177,33 +147,20 @@ def run(win) -> int:
             assert image.width() == 200
 
     def documents():
-        # v0.0.8: LaTeX editor, presentation editor, templates and the figure hand-over.
+        # v0.0.36: the LaTeX and presentation editors are Mona's pages; SPM Studio keeps the templates (its
+        # personalisation, Mona's templates too) and sends exported figures to Mona and Overleaf
         from spm_studio.core import paths
-        from spm_studio.documents import latex_project, templates, deck
+        from spm_studio.documents import templates
         assert templates.find('latex', 'Article') is not None and templates.find('slides', 'Clean_Light') is not None
         for folder in ('latex_templates', 'presentation_templates'):
             assert (paths.customization_dir() / folder / 'README.md').is_file(), folder
-        assert not win.latex_button.isVisible() or win.latex_button.text() == 'LaTeX'
-        with tempfile.TemporaryDirectory() as tmp:
-            svg = Path(tmp) / 'figure.svg'
-            svg.write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 10"><rect width="20" '
-                           'height="10" fill="red"/></svg>')
-            project = latex_project.create_project(tmp, 'Smoke paper', templates.find('latex', 'Article').path)
-            editor = win.documents.open_latex(project)
-            editor.auto_button.setChecked(False)
-            app.processEvents()
-            rel = editor.insert_figure([svg], 'Smoke')
-            assert (project / rel).is_file() and rel in editor.editor.toPlainText()
-            editor.close(); app.processEvents()
-            file = deck.create_project(tmp, 'Smoke talk', template=templates.load_slides_template('Scientific_Talk'))
-            slides = win.documents.open_slides(file)
-            app.processEvents()
-            slides.add_figure([svg], new_slide=True, title='Smoke')
-            slides.add_latex(r'$x^2$', x=48, y=300, w=200, h=40)
-            slides.add_text('Smoke', x=48, y=360, w=200, h=40)
-            app.processEvents()
-            assert slides.save() and len(deck.load(file)['slides']) == 6
-            slides.close(); app.processEvents()
+        for name in ('latex_button', 'slides_button', 'calendar_button', 'todo_button'):
+            assert not getattr(win, name).isVisibleTo(win), name
+        assert win.documents.windows() == [] and win.documents.close_all()
+        from spm_studio.documents.ui.send_dialog import SendDialog
+        dialog = SendDialog(win.documents, win)
+        assert dialog.latex_box is None and dialog.slides_box is None      # Mona is not linked in the smoke test
+        dialog.close(); dialog.deleteLater()
 
     def spectroscopy_composer():
         # v0.0.10: one composer for every spectroscopy method, polylines, parameter box.
@@ -262,24 +219,32 @@ def run(win) -> int:
 
     def without_mona():
         # v0.0.33: SPM Studio without the Mona module shows nothing of it
+        from spm_studio.ai.config import spm_context_file
+        from spm_studio.core import paths
+        # The generated prompt is UTF-8. Without an explicit encoding,
+        # Windows users with a cp1252 locale fail this installer smoke test
+        # on perfectly valid Unicode punctuation (e.g. U+201D).
+        assert str(paths.scripts_dir()) in spm_context_file(paths.scripts_dir()).read_text(encoding='utf-8')
         assert win.ai_dock is None and win.organizer is None
         assert not win.ai_toolbar_button.isVisibleTo(win) and not win.todo_button.isVisibleTo(win)
         assert not win.calendar_button.isVisibleTo(win)
 
-    def mona_default():
-        # v0.0.32: a fresh install opens Mona's web interface (the same pages as the Mona app and the phone)
-        from agent_hub import settings as hub_settings
-        assert hub_settings.interface_choice({}) == (True, ''), hub_settings.interface_choice({})
+    def with_mona():
+        # v0.0.36: Mona is its own app: no panel inside SPM Studio, a link with it, and the Mona button opens it
+        assert win.ai_dock is None and win.organizer is None and win.mona is not None
+        assert win.ai_toolbar_button.isVisibleTo(win) and not win.ai_toolbar_button.isCheckable()
+        assert not win.todo_button.isVisibleTo(win) and not win.calendar_button.isVisibleTo(win)
+        names = [f['key'] for f in win.mona.folders()]
+        assert 'scripts' in names, names
 
     mona = win.mona_available
-    print('SMOKE Mona module: ' + ('loaded' if mona else 'not installed'), flush=True)
-    for name, fn in ((('Mona web interface by default', mona_default) if mona else ('without Mona', without_mona)),
+    print('SMOKE Mona: ' + ('installed (its own app)' if mona else 'not installed'), flush=True)
+    for name, fn in ((('with Mona (its own app)', with_mona) if mona else ('without Mona', without_mona)),
                      ('themes', themes), ('menus', menus), ('settings window', settings),
                      ('to-do and 3D print', todo_and_print3d), ('tutorial and beta', tutorial_and_beta),
                      ('spectroscopy composer', spectroscopy_composer),
-                     *((('assistant panel', assistant),) if mona else ()),
                      ('results options', options), ('live tool detection', live_tools), ('export-panel figures', script_figures),
-                     ('svg result preview', results_view), ('LaTeX and presentation editors', documents)):
+                     ('svg result preview', results_view), ('documents (Mona, Overleaf)', documents)):
         _check(name, fn, failures)
     print('SMOKE ' + ('FAILED: ' + ', '.join(failures) if failures else 'PASSED'), flush=True)
     _wait_for_threads(app)

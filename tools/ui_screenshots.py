@@ -176,22 +176,16 @@ def main(argv=None) -> int:
         win._apply_theme('graphite')
 
     def documents():
-        for name, opener in (('todo', 'open_todo'), ('latex', 'open_latex_editor'), ('slides', 'open_slides_editor')):
-            for theme in themes[:2]:
-                win._apply_theme(theme)
-                doc = getattr(win, opener)()
-                pump(1)
-                target = doc if doc is not None and hasattr(doc, 'grab') else app.activeWindow() or win
-                try:
-                    if name != 'todo':                 # the to-do keeps its compact post-it size
-                        target.resize(1280, 800)
-                except Exception:
-                    pass
-                shot(f'08_{name}_{theme}', target)
-                try:
-                    target.close()
-                except Exception:
-                    pass
+        # 0.0.36: the to-do list and the LaTeX and presentation editors are Mona's pages; SPM Studio keeps the
+        # Documents settings (Overleaf, templates) and Export's hand-over to Mona
+        from spm_studio.ui.settings_dialog import SettingsDialog
+        for theme in themes[:2]:
+            win._apply_theme(theme)
+            dialog = SettingsDialog(win, 'documents')
+            dialog.show()
+            pump(1)
+            shot(f'08_documents_{theme}', dialog)
+            dialog.close()
         win._apply_theme('graphite')
 
     def print3d():

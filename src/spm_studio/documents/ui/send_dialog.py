@@ -5,10 +5,9 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QGroupBox, QLabel, QComboBox, QLineEdit,
-                               QDialogButtonBox, QPushButton, QListWidget, QListWidgetItem, QFormLayout,
-                               QFileDialog)
+                               QDialogButtonBox, QPushButton, QListWidget, QListWidgetItem, QFormLayout)
 
-from spm_studio.documents import settings as doc_settings, overleaf, latex_project, deck as deck_model
+from spm_studio.documents import settings as doc_settings, overleaf
 from spm_studio.shared.dialogs import MessageDialog
 from .common import run_in_thread
 
@@ -40,6 +39,9 @@ class SendDialog(QDialog):
             remembered = {k for k in ('latex', 'slides', 'overleaf') if self.preset.get(k)} | (
                 {'folder'} if self.preset.get('folder') else set())
         self.folder_box = self.latex_box = self.slides_box = self.overleaf_box = None
+        # v0.0.36: LaTeX documents and presentations are Mona's (its LaTeX and Presentations pages)
+        bridge = getattr(getattr(hub, 'main_window', None), 'mona', None) if hub else None
+        self.mona = bridge if bridge is not None and bridge.live else None
         if allow_folder and only in (None, 'folder'):
             self.folder_box = QGroupBox('Save in a folder')
             self.folder_box.setCheckable(True)
@@ -47,8 +49,8 @@ class SendDialog(QDialog):
             v = QVBoxLayout(self.folder_box)
             v.addWidget(_hint('You choose the folder and the file name next (as before).'))
             layout.addWidget(self.folder_box)
-        if (self.conf.get('latex_enabled') or self.preset.get('latex')) and only in (None, 'latex'):
-            self.latex_box = QGroupBox('Insert in a LaTeX document')
+        if self.mona is not None and only in (None, 'latex'):
+            self.latex_box = QGroupBox('Insert in a LaTeX document (Mona)')
             self.latex_box.setCheckable(True)
             self.latex_box.setChecked('latex' in remembered)
             form = QFormLayout(self.latex_box)
@@ -58,11 +60,12 @@ class SendDialog(QDialog):
             self.latex_caption.setPlaceholderText('Caption (optional — the file name is used otherwise)')
             form.addRow('Project', self.latex_target)
             form.addRow('Caption', self.latex_caption)
-            form.addRow(_hint('The figure is copied into figures/ (PDF; an SVG is converted to vector PDF) and '
-                              'inserted at the cursor with \\includegraphics.'))
+            form.addRow(_hint('The figure is copied into figures/ of the project in Mona (PDF first; an SVG becomes a '
+                              'vector PDF) and added before \\end{document} with \\includegraphics. Mona shows it '
+                              'at once, on every device.'))
             layout.addWidget(self.latex_box)
-        if (self.conf.get('slides_enabled') or self.preset.get('slides')) and only in (None, 'slides'):
-            self.slides_box = QGroupBox('Add to a presentation')
+        if self.mona is not None and only in (None, 'slides'):
+            self.slides_box = QGroupBox('Add to a presentation (Mona)')
             self.slides_box.setCheckable(True)
             self.slides_box.setChecked('slides' in remembered)
             form = QFormLayout(self.slides_box)
@@ -70,7 +73,7 @@ class SendDialog(QDialog):
             self._fill_targets(self.slides_target, 'slides', self.preset.get('slides'))
             self.slides_mode = QComboBox()
             self.slides_mode.addItem('On a new slide (title + figure)', 'new')
-            self.slides_mode.addItem('On the current slide', 'current')
+            self.slides_mode.addItem('On the last slide', 'current')
             if self.preset.get('slides_mode'):
                 self.slides_mode.setCurrentIndex(self.slides_mode.findData(self.preset['slides_mode']))
             form.addRow('Presentation', self.slides_target)
@@ -108,8 +111,8 @@ class SendDialog(QDialog):
             form.addRow(self.overleaf_status)
             layout.addWidget(self.overleaf_box)
         if not any((self.folder_box, self.latex_box, self.slides_box, self.overleaf_box)):
-            layout.addWidget(_hint('Nothing to send to: switch on the LaTeX editor, the presentation editor or '
-                                   'add an Overleaf project in Settings › Documents.'))
+            layout.addWidget(_hint('Nothing to send to: open Mona (LaTeX and Presentations pages) or add an Overleaf '
+                                   'project in Settings › Documents.'))
         box = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         box.button(QDialogButtonBox.StandardButton.Ok).setText('Continue')
         box.button(QDialogButtonBox.StandardButton.Ok).setProperty('primary', True)
@@ -118,36 +121,16 @@ class SendDialog(QDialog):
         layout.addWidget(box)
 
     def _fill_targets(self, combo, kind, preset):
-        windows = self.hub.windows(kind) if self.hub else []
-        seen = set()
-        for win in windows:
-            label = (win.project.name if kind == 'latex' else win.title()) + '  (open)'
-            combo.addItem(label, ('window', win))
-            seen.add(str(win.project if kind == 'latex' else win.deck_path))
-        for path in doc_settings.recent(kind):
-            if str(path) not in seen:
-                combo.addItem(path.parent.name if path.suffix == deck_model.SUFFIX else path.name, ('path', path))
-        combo.addItem('Choose another…', ('choose', None))
-        if preset is not None:
-            for i in range(combo.count()):
-                data = combo.itemData(i)
-                if data and data[1] is preset:
-                    combo.setCurrentIndex(i)
-                    break
-        combo.activated.connect(lambda i, c=combo, k=kind: self._choose(c, k) if c.itemData(i)[0] == 'choose' else None)
-
-    def _choose(self, combo, kind):
-        if kind == 'latex':
-            folder = QFileDialog.getExistingDirectory(self, 'LaTeX project folder', str(doc_settings.latex_root()))
-            if folder and latex_project.is_project(folder):
-                combo.insertItem(0, Path(folder).name, ('path', Path(folder)))
-                combo.setCurrentIndex(0)
-        else:
-            file, _ = QFileDialog.getOpenFileName(self, 'Presentation', str(doc_settings.slides_root()),
-                                                  f'Presentations (*{deck_model.SUFFIX})')
-            if file:
-                combo.insertItem(0, Path(file).parent.name, ('path', Path(file)))
-                combo.setCurrentIndex(0)
+        """v0.0.36: the LaTeX projects or presentations of Mona (newest first)."""
+        projects = self.mona.projects(kind) if self.mona is not None else []
+        wanted = preset[1] if isinstance(preset, tuple) and len(preset) == 2 and preset[0] == 'mona' else None
+        for entry in projects:
+            combo.addItem(entry['name'], ('mona', ('mona', entry['path'])))
+            if wanted and str(wanted) in (entry['path'], str(Path(entry['path']).parent)):
+                combo.setCurrentIndex(combo.count() - 1)
+        if not projects:
+            combo.addItem('No project yet: create one on Mona\'s ' + ('LaTeX' if kind == 'latex' else 'Presentations')
+                          + ' page', ('choose', None))
 
     def _add_project(self):
         project_id = add_overleaf_project(self)

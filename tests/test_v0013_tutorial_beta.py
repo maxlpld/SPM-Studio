@@ -526,23 +526,7 @@ def test_beta_page_activation_flow(window, fake_service):
 
 
 def test_assistant_states_and_extension_hooks(window):
-    # v0.0.21: the Agent Hub engine reports the same states to extensions as the classic panel did
-    dock = window.ai_dock
-    core = dock.ensure()
-    seen = []
-    window.extension_api.assistantState.connect(seen.append)
-    chat = core.store.new_chat()
-    run = core.run_for(chat['id'])
-    run.set_state('running')
-    core.detail_state('thinking')
-    run._activity('Running tool: read')
-    run._text('Hello')
-    run.set_state('done')
-    for state in ('thinking', 'working', 'talking', 'success'):
-        assert state in seen, (state, seen)
-    assert seen.index('thinking') < seen.index('talking') < seen.index('success')
-    run.set_state('error')
-    assert seen[-1] == 'error'
+    # v0.0.36: Mona is a separate app (no engine inside SPM Studio); the extension hooks stay
     from spm_studio.beta.api import ExtensionAPI
     api = window.extension_api
     handle = api.for_extension({'id': 'demo-ext', 'permissions': ['settings_page', 'assistant_instructions']})
