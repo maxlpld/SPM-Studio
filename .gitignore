@@ -73,3 +73,6 @@ desktop.ini
 .idea/
 *.swp
 *~
+
+# local-ci: the Mona release the tests install (tools/fetch_mona.py)
+.local-ci-mona/
