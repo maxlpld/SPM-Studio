@@ -370,7 +370,7 @@ Project layout:
 ```text
 src/spm_studio/        the application (core = readers, processing, export, updates; ui = Qt; ai, assistant = AI)
                        Mona (the assistant, calendar, to-do, e-mail) is not in this repository: it is a module
-                       (src/spm_studio/assistant/mona_module.py); for development: pip install -e ../Agent-Hub
+                       (src/spm_studio/assistant/mona_module.py); for development: pip install -e ../Mona
 scripts/               the analysis tools shipped to users (copied to their scripts folder on first start)
 customization/         themes, colour maps, profiles, presets, shortcuts
 tests/                 pytest suite (headless; Qt tests run when PySide6 is installed)
