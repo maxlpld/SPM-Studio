@@ -14,7 +14,7 @@ SPM Studio and Mona are separate programs. Mona lives in its own versions folder
 * without Mona, SPM Studio shows nothing of it: no Mona button, no menu entry, no to-do or calendar entries.
 
 At start, :func:`activate` loads the newest compatible copy: a module copy, a copy installed in this Python
-environment (developers: ``pip install -e ../Agent-Hub``), or the standalone Mona app on the same computer.
+environment (developers: ``pip install -e ../Mona``), or the standalone Mona app on the same computer.
 
 Command line (the installers use it)::
 

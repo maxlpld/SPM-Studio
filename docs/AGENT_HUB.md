@@ -22,7 +22,7 @@ released independently; working on one never requires touching the other.
 ## Developing with Mona
 
 ```bash
-pip install -e ../Agent-Hub          # SPM Studio then uses this copy (source "environment")
+pip install -e ../Mona          # SPM Studio then uses this copy (source "environment")
 python -m pytest -q
 ```
 
