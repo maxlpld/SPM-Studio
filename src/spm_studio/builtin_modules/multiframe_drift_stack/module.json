@@ -2,150 +2,47 @@
   "api_version": "1.0",
   "id": "multiframe_drift_stack",
   "name": "MultiFrame physical stack",
-  "short_name": "multiframe",
-  "version": "0.6.0",
-  "description": "Original SPM MultiFrame 0.1.2 drift, primitive reciprocal lattice, overlap and stacking engines; Studio output routing, headless common-region choice.",
+  "version": "0.4.3",
+  "description": "Experimental physical-coordinate resampling and overlap. Drift fitting/lattice estimation are unavailable without original multiframe engines.",
   "category": "MultiFrame",
-  "mode": "analysis",
-  "status": "experimental",
   "entrypoint": "module:run",
-  "snapshot_channels": "selected",
+  "status": "experimental",
+  "mode": "analysis",
   "requires": [
     "numpy",
     "scipy",
-    "matplotlib",
-    "pandas",
-    "skimage",
-    "shapely",
-    "rich",
-    "tifffile",
-    "gwyfile"
+    "matplotlib"
   ],
+  "parameters": {
+    "estimate_drift": {
+      "type": "bool",
+      "label": "Estimate drift (not available)",
+      "default": false
+    },
+    "allow_unverified_orientation": {
+      "type": "bool",
+      "label": "Acknowledge unverified orientation",
+      "default": false
+    },
+    "exclude_filenames": {
+      "type": "string",
+      "label": "Exclude filenames (comma list)",
+      "default": ""
+    },
+    "min_contributors": {
+      "type": "integer",
+      "label": "Min contributors per pixel",
+      "default": 2,
+      "min": 2,
+      "max": 1000
+    }
+  },
+  "snapshot_channels": "selected",
   "selection": {
     "tools": [
       "rectangle"
     ],
     "multiple": false,
-    "preview": "none"
-  },
-  "multi_scan": true,
-  "parameters": {
-    "estimate_drift": {
-      "type": "bool",
-      "label": "Fit original physical lateral drift",
-      "default": true,
-      "group": "Scans"
-    },
-    "stack_frames": {
-      "type": "bool",
-      "label": "Stack selected scans after lattice analysis",
-      "default": true
-    },
-    "trace_direction": {
-      "type": "choice",
-      "label": "Trace direction",
-      "choices": [
-        "forward",
-        "backward",
-        "both"
-      ],
-      "default": "forward"
-    },
-    "stack_channels": {
-      "type": "string",
-      "label": "Stack channels (comma-separated)",
-      "default": "",
-      "description": "Leave empty to stack only active channel. Example for KPFM: Z,Bias. Choose channels present in your scans."
-    },
-    "combination_method": {
-      "type": "choice",
-      "label": "Stack combination method",
-      "default": "sigma_clipped_mean",
-      "choices": [
-        "mean",
-        "weighted_mean",
-        "sigma_clipped_mean",
-        "median"
-      ]
-    },
-    "drift_bootstrap": {
-      "type": "integer",
-      "label": "Drift bootstrap repeats",
-      "default": 32,
-      "min": 0,
-      "max": 5000,
-      "group": "Statistics",
-      "advanced": true
-    },
-    "lattice_bootstrap": {
-      "type": "integer",
-      "label": "Lattice bootstrap repeats",
-      "default": 400,
-      "min": 0,
-      "max": 5000,
-      "advanced": true
-    },
-    "exclude_filenames": {
-      "type": "string",
-      "label": "Exclude scans by filename (comma list)",
-      "default": "",
-      "group": "Scans used",
-      "advanced": true
-    },
-    "atom_tracking_path": {
-      "type": "string",
-      "label": "Atom tracking file path (optional)",
-      "default": "",
-      "group": "Atom tracking",
-      "advanced": true
-    },
-    "use_manual_atom_velocity": {
-      "type": "bool",
-      "label": "Use manual atom tracking drift hint",
-      "default": false,
-      "advanced": true
-    },
-    "atom_vx": {
-      "type": "float",
-      "label": "Atom tracking Vx",
-      "default": 0.0,
-      "advanced": true
-    },
-    "atom_vy": {
-      "type": "float",
-      "label": "Atom tracking Vy",
-      "default": 0.0,
-      "advanced": true
-    },
-    "atom_velocity_unit": {
-      "type": "choice",
-      "label": "Atom tracking velocity unit",
-      "default": "nm/s",
-      "choices": [
-        "nm/s",
-        "pm/s",
-        "m/s",
-        "nm/min"
-      ],
-      "advanced": true
-    },
-    "atom_velocity_convention": {
-      "type": "choice",
-      "label": "Velocity refers to",
-      "default": "correction",
-      "choices": [
-        "correction",
-        "sample"
-      ],
-      "advanced": true
-    },
-    "save_all_engine_files": {
-      "type": "bool",
-      "label": "Also save every diagnostic file of the engine",
-      "default": false,
-      "description": "FFT diagnostics, per-figure PNG copies, manifests and reports of the original MultiFrame engine",
-      "group": "Extra files",
-      "advanced": true
-    }
+    "preview": "histogram"
   }
 }
