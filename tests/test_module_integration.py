@@ -41,7 +41,7 @@ def test_module_event_stream_and_output(tmp_path):
     out=subprocess.run(cmd,env=env,capture_output=True,text=True,timeout=30)
     assert out.returncode==0,out.stdout+'\n'+out.stderr
     assert 'SPM_EVENT ' in out.stdout
-    assert (context.parent/'flake_height.pdf').is_file()
+    assert (context.parent/'heights.pdf').is_file()        # v0.0.35: one figure, short name
     assert (context.parent/'heights.csv').is_file()
 
 def test_line_profile_interpolation():
@@ -99,7 +99,7 @@ def test_v36_real_runner_accepts_svg_formats_and_scan_display(tmp_path):
          '--context',str(context)]
     out=subprocess.run(cmd,env=env,capture_output=True,text=True,timeout=60)
     assert out.returncode==0,out.stdout+'\n'+out.stderr
-    assert (context.parent/'flake_height.svg').is_file() and (context.parent/'flake_height.png').is_file()
+    assert (context.parent/'heights.svg').is_file() and (context.parent/'heights.png').is_file()
 
 
 def test_unicode_module_runner_and_plot_exports_under_legacy_encoding(tmp_path):
