@@ -4,6 +4,14 @@ By default **only the scan you are currently viewing** is used for the lattice F
 Tick *Analyze ALL SXM/GWY scans in current folder* in Tool settings to fit
 multiple scans (such as for drift). Leave the checkbox off for one scan.
 
+## Results
+
+Results go to `Script results/Lattice measurements/` in the folder you work in (the project folder, otherwise the scan's), named `<scan>_lattice_<result>`; a new run adds `_2`, `_3` …. Figures are saved in the formats ticked next to **Run** (SVG by default).
+
+- `lattice_overlay.svg` — the scan region with the lattice vectors a and b (Export-panel look).
+- `lattice_result.json` — the lattice (a, b, γ, region, pixel size); Molecule placement finds it by itself.
+- *Extra files* (Advanced): a Gwyddion `.gwy` of the region; the full-scan diagnostic figures.
+
 Primitive vectors retain arrows and angle arc on the image. Their **a** and
 **b** lengths appear in a corner legend (top left by default). Both vector
 colors and the legend corner are editable in Tool settings, and the same
@@ -21,14 +29,7 @@ The unchanged full-scan mode delegates to the original MultiFrame 0.1.2 engine a
 
 For a selected rectangle (Tool settings → Draw region), **primitive_auto** analyzes **only the pixels inside that rectangle**, using the original FFT peak, candidate scoring, and Gauss-reduction functions. This ROI-only mode deliberately does **not** estimate drift or its uncertainties. It does not substitute the full MultiFrame multiframe analysis. Line-selection diagnostics remain available through `profile_fft_diagnostic`.
 
-When finished, results appear beside the scan under `SPM_Studio_Results/<scan>/<run>/`:
-
-- `cropped_scan.npy`: original cropped calibrated channel numbers, with missing values preserved
-- `cropped_scan.png`: grayscale reference of exactly that physical ROI
-- `lattice_preview.png`: copy annotated with vectors a/b and angle γ
-- `lattice_preview.pdf`: when PDF exports are enabled
-- `lattice_region.gwy`: physical cropped scan, separate lattice display channel, and native Gwyddion line selections; no original file is modified
-- `lattice_result.json`: definitive physical ROI/pixel/vector contract for molecule placement
+The files written are listed under **Results** above (the cropped region `cropped_scan.npy` stays with the run, for Molecule placement and Export).
 
 If no rectangle was selected, the **original full-scan engine** is used before these additional calibrated outputs are produced. The cropped file's scale comes from the original source metadata, not from on-screen DPI or the raster of the PDF export.
 

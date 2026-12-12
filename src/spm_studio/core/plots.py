@@ -29,8 +29,117 @@ def plot_style(preset=None):
       'legend.frameon':False,'savefig.bbox':'tight','savefig.pad_inches':0.01,
       'figure.dpi':110,
     }
+    # v0.0.35: one paper look for every script (the Microscope calibration figures): titles on the left, a calm
+    # colour order (dark blue, red, pale grey …), legends on a white, borderless box so they never hide data
+    # lines, and no "×10⁻⁷ + offset" axis text (scripts show values in nm / pm / mV instead).
+    from cycler import cycler
+    rc.update({'axes.titlelocation':'left','axes.titlepad':5.0,'axes.titleweight':'normal',
+               'axes.prop_cycle':cycler(color=list(PAPER['cycle'])),
+               'axes.formatter.useoffset':False,'axes.formatter.limits':(-3,4),
+               'legend.frameon':True,'legend.framealpha':0.9,'legend.edgecolor':'none',
+               'legend.facecolor':'white','legend.fancybox':False,'legend.borderaxespad':0.4,
+               'errorbar.capsize':2.0,'scatter.edgecolors':'none'})
     with plt.rc_context(rc):
         yield plt
+
+
+# v0.0.35 — the shared colours of script figures (from the Microscope calibration figures)
+PAPER = {
+    'new': '#1f4e79',        # the result / after / main series: dark blue
+    'old': '#9aa6b2',        # reference / before: pale grey-blue
+    'accent': '#c8102e',     # what to look at: red
+    'band': '#e8eef5',       # uncertainty / tolerance bands
+    'line': '#444444',       # zero lines, guides
+    'cycle': ('#1f4e79', '#c8102e', '#9aa6b2', '#2a7f62', '#d08c00', '#6b4c9a', '#4a90c2', '#7f4f24'),
+}
+SI_PREFIXES = ((1e-15, 'f'), (1e-12, 'p'), (1e-9, 'n'), (1e-6, 'µ'), (1e-3, 'm'), (1.0, ''), (1e3, 'k'), (1e6, 'M'),
+               (1e9, 'G'))
+
+
+def si_scale(values, unit, *, basis='range'):
+    """``(factor, label)`` to show SI values in readable units: heights of 0.3 nm in pm, 120 nm in nm, 0.05 V in
+    mV. Multiply the data by ``factor`` and write ``label`` on the axis. Units SPM Studio does not scale (°, %, a.u.,
+    composite units) are returned unchanged with factor 1. ``basis``: ``'range'`` (peak-to-peak, for heights and
+    profiles) or ``'max'`` (largest magnitude)."""
+    import numpy as np
+    unit = str(unit or '')
+    if unit not in ('m', 'V', 'A', 'Hz', 'N', 'F', 'S', 'W', 'H', 's'):
+        return 1.0, unit
+    v = np.asarray(values, float)
+    v = v[np.isfinite(v)]
+    if not v.size:
+        return 1.0, unit
+    size = float(np.ptp(v)) if basis == 'range' else float(np.max(np.abs(v)))
+    if size == 0:
+        size = float(np.max(np.abs(v)))
+    if size == 0:
+        return 1.0, unit
+    chosen = SI_PREFIXES[0]
+    for scale, prefix in SI_PREFIXES:
+        if size >= scale * 0.995:
+            chosen = (scale, prefix)
+    if unit in ('Hz', 's', 'A') and chosen[0] > 1:
+        chosen = (1.0, '') if unit in ('s', 'A') else chosen
+    return float(f'{1.0 / chosen[0]:.12g}'), chosen[1] + unit
+
+
+def resolve_overlaps(fig, *, tries=4):
+    """v0.0.35: panels must never cover each other's titles, labels or tick labels. Lays the figure out with
+    Matplotlib's constrained layout (falls back to tight layout), freezes it, then widens the gaps while text of two
+    different panels still overlaps."""
+    import matplotlib.pyplot as plt  # noqa: F401  (backend already chosen by plot_style)
+    if getattr(fig, '_spm_manual_layout', False):
+        return fig
+    try:
+        if fig.get_layout_engine() is None:
+            fig.set_layout_engine('constrained')
+        fig.canvas.draw()
+        fig.set_layout_engine('none')
+    except Exception:
+        try:
+            fig.tight_layout()
+        except Exception:
+            pass
+    panels = [ax for ax in fig.axes if ax.get_visible() and not _is_colorbar_axes(ax)
+              and not getattr(ax, '_spm_inset', False)]
+    if len(panels) < 2:
+        return fig
+    renderer = _renderer(fig)
+    for _ in range(tries):
+        boxes = []
+        for ax in panels:
+            try:
+                boxes.append((ax, ax.get_tightbbox(renderer)))
+            except Exception:
+                continue
+        clash_x = clash_y = False
+        for i, (a, ba) in enumerate(boxes):
+            for b, bb in boxes[i + 1:]:
+                if ba is None or bb is None or not ba.overlaps(bb):
+                    continue
+                pa, pb = a.get_position(), b.get_position()
+                if pa.overlaps(pb):                      # inset / twin axes: same place on purpose
+                    continue
+                same_row = min(pa.y1, pb.y1) > max(pa.y0, pb.y0)
+                if same_row:
+                    clash_x = True
+                else:
+                    clash_y = True
+        if not (clash_x or clash_y):
+            break
+        w, h = fig.get_size_inches()
+        fig.set_size_inches(w * (1.12 if clash_x else 1.0), h * (1.12 if clash_y else 1.0))
+        try:
+            fig.set_layout_engine('constrained')
+            fig.canvas.draw()
+            fig.set_layout_engine('none')
+        except Exception:
+            try:
+                fig.tight_layout()
+            except Exception:
+                break
+        renderer = _renderer(fig)
+    return fig
 
 
 def style_axes(fig,preset):
@@ -48,8 +157,10 @@ def style_axes(fig,preset):
         for axis in (ax.xaxis,ax.yaxis):
             if not isinstance(axis.get_major_locator(), FixedLocator):
                 axis.set_major_locator(MaxNLocator(nbins=p['max_ticks']))
-            if p['scientific_notation'] and axis.get_scale()=='linear':
-                fmt=ScalarFormatter(useMathText=True)
+            # v0.0.35: only the default number formatter is replaced; text tick labels (lines, scans …) stay
+            if p['scientific_notation'] and axis.get_scale()=='linear' and \
+                    type(axis.get_major_formatter()) is ScalarFormatter:
+                fmt=ScalarFormatter(useMathText=True,useOffset=False)
                 fmt.set_powerlimits((-3,4))
                 axis.set_major_formatter(fmt)
         if p['auto_limits']:
@@ -184,8 +295,33 @@ def add_panel_labels(fig, *, order='rows', fontsize=None, start=0, force=False):
         txt=fig.text(max(.002,x0),y,letter,fontsize=size,fontweight='bold',
                      ha='left',va='bottom',color='black')
         txt._spm_panel_label=True
+        _clear_title(fig,ax,txt,renderer,inv,pad)
         created.append(txt)
     return created
+
+
+def _clear_title(fig,ax,letter,renderer,inv,pad):
+    """v0.0.35: titles sit on the left of their panel; the letter goes left of the title, or above it when the
+    figure edge leaves no room, so the two never overlap."""
+    title=ax.title if ax.title.get_text() else (ax._left_title if ax._left_title.get_text() else None)
+    if title is None or not title.get_visible():
+        return
+    try:
+        tb=inv.transform(title.get_window_extent(renderer).get_points())
+        lb=inv.transform(letter.get_window_extent(renderer).get_points())
+    except Exception:
+        return
+    overlaps=lambda a,b:a[0][0]<b[1][0] and b[0][0]<a[1][0] and a[0][1]<b[1][1] and b[0][1]<a[1][1]
+    if not overlaps(lb,tb):
+        return
+    width=lb[1][0]-lb[0][0]
+    gap=2/72/fig.get_figwidth()
+    x=tb[0][0]-width-gap
+    if x>=.002:
+        letter.set_x(x)
+        letter.set_y(tb[0][1])
+    else:
+        letter.set_y(tb[1][1]+pad)
 
 
 def finalize_publication_figure(fig, style=None, *, order='rows'):
@@ -198,9 +334,24 @@ def finalize_publication_figure(fig, style=None, *, order='rows'):
                 apply_journal_ticks(ax,inset=getattr(ax,'_spm_inset',False))
                 for child in getattr(ax,'child_axes',[]):
                     apply_journal_ticks(child,inset=True)
+    _offset_text_right(fig)
     if p['panel_labels']:
         add_panel_labels(fig,order=order,fontsize=p['label_size']+3)
     return fig
+
+
+def _offset_text_right(fig):
+    """v0.0.35: a "×10⁻⁶" multiplier of the y axis sits top-left, where the (left) title is: move it top-right."""
+    try:
+        fig.canvas.draw()
+    except Exception:
+        return
+    for ax in fig.axes:
+        if _is_colorbar_axes(ax) or not hasattr(ax,'yaxis'):continue
+        text=ax.yaxis.get_offset_text()
+        if text.get_text() and any(ax.get_title(loc=w) for w in ('left','center')):
+            try:ax.yaxis.set_offset_position('right')
+            except Exception:pass
 
 
 # ---------------------------------------------------------------------------
@@ -290,7 +441,8 @@ def _apply_viewer_titles(fig, p):
         return s
     for ax in fig.axes:
         ax.set_xlabel(fix(ax.get_xlabel()));ax.set_ylabel(fix(ax.get_ylabel()))
-        if ax.get_title():ax.set_title(fix(ax.get_title()))
+        for where in ('left','center','right'):
+            if ax.get_title(loc=where):ax.set_title(fix(ax.get_title(loc=where)),loc=where)
         for t in ax.texts:t.set_text(fix(t.get_text()))
 
 
@@ -317,8 +469,9 @@ def apply_figure_customization(fig, style=None):
                    and hasattr(coll,'set_cmap') and type(coll).__name__ in ('QuadMesh','PolyCollection','PathCollection'):
                     try:coll.set_cmap(cmap)
                     except Exception:pass
-        if not p['show_titles']:ax.set_title('')
-        elif pairs:ax.set_title(_replace(ax.get_title(),pairs))
+        for where in ('left','center','right'):       # v0.0.35: titles are on the left by default
+            if not p['show_titles']:ax.set_title('',loc=where)
+            elif pairs and ax.get_title(loc=where):ax.set_title(_replace(ax.get_title(loc=where),pairs),loc=where)
         if pairs:
             ax.set_xlabel(_replace(ax.get_xlabel(),pairs));ax.set_ylabel(_replace(ax.get_ylabel(),pairs))
             for t in ax.texts:t.set_text(_replace(t.get_text(),pairs))
@@ -335,7 +488,11 @@ def apply_figure_customization(fig, style=None):
                 if mode=='outside right':kw.update(loc='upper left',bbox_to_anchor=(1.02,1.),borderaxespad=0.)
                 else:kw['loc']=mode
                 ax.legend(handles,labels,**kw)
-            else:leg.set_frame_on(bool(p['legend_frame']))
+            elif p['legend_frame']:leg.set_frame_on(True)
+            else:
+                # v0.0.35: no border line, but keep the white box so a legend never makes data unreadable
+                frame=leg.get_frame()
+                if leg.get_frame_on() and frame is not None:frame.set_edgecolor('none')
     if fig._suptitle is not None:
         if not p['show_titles']:fig._suptitle.set_text('')
         elif pairs:fig._suptitle.set_text(_replace(fig._suptitle.get_text(),pairs))
@@ -364,10 +521,11 @@ def apply_figure_customization(fig, style=None):
             cb.remove()
             new=fig.colorbar(mappable,ax=parent,location=mode,fraction=float(p['colorbar_size_pct'])/100.,pad=.02)
             if label:new.set_label(label)
-            if mode=='top' and parent.get_title():
+            where=next((w for w in ('left','center','right') if parent.get_title(loc=w)),None)
+            if mode=='top' and where:
                 # keep the plot title above the bar instead of hidden behind it
-                new.ax.set_title(parent.get_title(),fontsize=parent.title.get_fontsize(),pad=4)
-                parent.set_title('')
+                new.ax.set_title(parent.get_title(loc=where),loc=where,pad=4)
+                parent.set_title('',loc=where)
         except Exception:
             pass
     return fig

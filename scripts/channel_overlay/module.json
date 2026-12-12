@@ -2,28 +2,33 @@
   "api_version": "1.0",
   "id": "channel_overlay",
   "name": "Channel overlay · transparency",
-  "version": "1.0.0",
+  "short_name": "overlay",
+  "version": "1.1.0",
   "description": "Superimpose 2–5 or more calibrated channels; live opacity preview, per-channel colourmaps, PNG/PDF/SVG publication output. No resampling of measurements.",
   "category": "Overlays",
-  "entrypoint": "module:run",
-  "status": "operational",
   "mode": "analysis",
+  "status": "operational",
+  "entrypoint": "module:run",
+  "snapshot_channels": "all",
   "requires": [
     "numpy",
     "PySide6"
   ],
-  "snapshot_channels": "all",
   "selection": {
     "tools": [],
     "multiple": false,
     "preview": "none"
   },
+  "panels": [
+    "layer_overlay"
+  ],
   "parameters": {
     "channel_2": {
       "type": "channel",
       "label": "Layer 2 · channel (required)",
       "default": "",
-      "description": "A second channel is required; later layers are optional."
+      "description": "A second channel is required; later layers are optional.",
+      "group": "Layer 2"
     },
     "opacity_2": {
       "type": "float",
@@ -56,14 +61,17 @@
       "type": "channel",
       "label": "Layer 3 · channel (optional)",
       "default": "",
-      "description": "A second channel is required; later layers are optional."
+      "description": "A second channel is required; later layers are optional.",
+      "group": "More layers",
+      "advanced": true
     },
     "opacity_3": {
       "type": "float",
       "label": "Layer 3 · opacity (0–1)",
       "default": 0.4,
       "min": 0,
-      "max": 1
+      "max": 1,
+      "advanced": true
     },
     "palette_3": {
       "type": "choice",
@@ -83,20 +91,23 @@
         "cividis",
         "coolwarm"
       ],
-      "default": "viridis"
+      "default": "viridis",
+      "advanced": true
     },
     "channel_4": {
       "type": "channel",
       "label": "Layer 4 · channel (optional)",
       "default": "",
-      "description": "A second channel is required; later layers are optional."
+      "description": "A second channel is required; later layers are optional.",
+      "advanced": true
     },
     "opacity_4": {
       "type": "float",
       "label": "Layer 4 · opacity (0–1)",
       "default": 0.4,
       "min": 0,
-      "max": 1
+      "max": 1,
+      "advanced": true
     },
     "palette_4": {
       "type": "choice",
@@ -116,20 +127,23 @@
         "cividis",
         "coolwarm"
       ],
-      "default": "ice"
+      "default": "ice",
+      "advanced": true
     },
     "channel_5": {
       "type": "channel",
       "label": "Layer 5 · channel (optional)",
       "default": "",
-      "description": "A second channel is required; later layers are optional."
+      "description": "A second channel is required; later layers are optional.",
+      "advanced": true
     },
     "opacity_5": {
       "type": "float",
       "label": "Layer 5 · opacity (0–1)",
       "default": 0.4,
       "min": 0,
-      "max": 1
+      "max": 1,
+      "advanced": true
     },
     "palette_5": {
       "type": "choice",
@@ -149,39 +163,46 @@
         "cividis",
         "coolwarm"
       ],
-      "default": "ruby"
+      "default": "ruby",
+      "advanced": true
     },
     "additional_channels": {
       "type": "string",
       "label": "Extra channels (comma-separated)",
       "default": "",
-      "description": "Optional unlimited extra channel names, separated by commas; must have the same scan geometry."
+      "description": "Optional unlimited extra channel names, separated by commas; must have the same scan geometry.",
+      "advanced": true
     },
     "additional_opacity": {
       "type": "float",
       "label": "Extra channel opacity (0–1)",
       "default": 0.4,
       "min": 0,
-      "max": 1
+      "max": 1,
+      "advanced": true
     },
     "show_colorbars": {
       "type": "bool",
       "label": "Quantitative colourbars for all layers",
-      "default": true
+      "default": true,
+      "group": "Figure",
+      "advanced": true
     },
     "export_dpi": {
       "type": "integer",
       "label": "Export resolution (DPI)",
       "default": 600,
       "min": 150,
-      "max": 2400
+      "max": 2400,
+      "advanced": true
     },
     "export_width_mm": {
       "type": "float",
       "label": "Export page width (mm)",
       "default": 178.0,
       "min": 60.0,
-      "max": 300.0
+      "max": 300.0,
+      "advanced": true
     }
   }
 }

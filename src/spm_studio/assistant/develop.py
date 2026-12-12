@@ -22,8 +22,9 @@ def _guide(name: str) -> Path:
 def instructions(stage: Path, request: str) -> str:
     return ('Build ONE new SPM Studio API 1.0 analysis module. Write module.json, module.py and README.md inside '
             f'the folder {stage} (create nothing outside it). Do not send commands to laboratory hardware or '
-            'Nanonis; analysis is OFFLINE ONLY. FIRST read the checklist ' + str(_guide('README.md')) +
-            ' and the exact module contract ' + str(_guide('README_SCRIPT.md')) + ', and follow both. The '
+            'Nanonis; analysis is OFFLINE ONLY. FIRST read the whole guide ' + str(_guide('README.md')) +
+            ' and follow it exactly (option layout, shared figure look, results and their names; README_SCRIPT.md '
+            'in the same folder is only the request template). The '
             'README.md is required: it is what the user reads with the "Read me" button of the Analysis panel. '
             'Use only non-destructive analysis of saved data. Run syntax validation and write a brief test report. '
             'Never install global dependencies or change Pi settings. When you are done, tell the user to use '

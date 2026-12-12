@@ -14,6 +14,25 @@ def _ensure_streams():
             setattr(sys, name, open(os.devnull, 'w', encoding='utf-8'))
 
 
+def prepare_qt_for_webengine():
+    """v0.0.35: call before the QApplication exists. Mona's panel is a Qt WebEngine view, which keeps Qt Quick items
+    inside. With PySide6 6.12, an application-wide Python event filter (SPM Studio has several: shortcuts, themes,
+    tutorial, dialogs) that receives an event for such an item whose Python type is unknown crashes the whole
+    process (native segfault, the window just closes). Importing QtQuick makes the type known, so nothing crashes.
+    Sharing OpenGL contexts is what Qt WebEngine asks for when it is loaded after the application starts."""
+    try:
+        from PySide6.QtCore import QCoreApplication, Qt
+        if QCoreApplication.instance() is None:
+            QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
+    except Exception:
+        pass
+    try:
+        import PySide6.QtQuick  # noqa: F401
+    except Exception:          # PySide6-Essentials without Addons: no WebEngine either, nothing to protect
+        return False
+    return True
+
+
 def main():
     _ensure_streams()
     if '--check-update' in sys.argv or '--update' in sys.argv:
@@ -53,6 +72,7 @@ def main():
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('SPMStudio.SPMStudio')
         except Exception:
             pass
+    prepare_qt_for_webengine()
     from PySide6.QtWidgets import QApplication
     from PySide6.QtGui import QIcon
     from pathlib import Path

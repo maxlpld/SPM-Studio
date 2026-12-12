@@ -29,6 +29,11 @@ class ModuleContext:
     plot_config: dict | None = None
     plot_formats: tuple[str, ...] = ('png', 'pdf')
     channel_units: dict[str, str] | None = None
+    # v0.0.35: where published results of this work folder live (``<work>/Script results``) and who runs
+    results_dir: Path | None = None
+    module_id: str = ''
+    short_name: str = ''
+    script_slugs: dict[str, str] | None = None
 
     def image(self, channel: str | None = None, direction: str | None = None):
         ch, tr = channel or self.channel, direction or self.direction
@@ -60,6 +65,52 @@ class ModuleContext:
 
     def overlay(self, primitives):
         emit('overlay', primitives=primitives)
+
+    # ---- v0.0.35: the same results everywhere (see scripts/README_SCRIPT.md)
+    def save_figure(self, fig, result: str):
+        """Save a Matplotlib figure in the formats chosen next to Run (SVG / PDF / PNG), with the shared paper look
+        (journal frame, a b c panel letters, no overlapping panels). ``result`` is a short name such as
+        ``'profiles'``; SPM Studio files it as ``<scan>_<script>_profiles.svg`` in ``Script results/<Script>/``."""
+        from .analysis_utils import save_plot
+        save_plot(self, fig, result)
+
+    def save_table(self, result: str, columns, rows, title: str = ''):
+        """Save a CSV table (one header line, then the rows) and show it in Results. Numbers stay in SI unless the
+        column name says otherwise (e.g. ``height_nm``)."""
+        import csv
+        path = self.output_dir / f'{str(result).replace("/", "_")}.csv'
+        with path.open('w', newline='', encoding='utf-8') as f:
+            writer = csv.writer(f)
+            writer.writerow(list(columns))
+            for row in rows:
+                writer.writerow(list(row))
+        self.result_file(path, title or str(result))
+        return path
+
+    def save_data(self, result: str, array):
+        """Save a NumPy array (``.npy``) as a result, e.g. a corrected image other tools can read."""
+        path = self.output_dir / f'{str(result).replace("/", "_")}.npy'
+        np.save(path, np.asarray(array))
+        self.result_file(path, str(result))
+        return path
+
+    def find_result(self, module_id: str, result: str, ext: str = '.json'):
+        """The newest published ``result`` of another script for this scan (``None`` if there is none), e.g.
+        ``ctx.find_result('lattice_measurements', 'result')`` for the lattice of this scan."""
+        from .script_output import find_previous
+        return find_previous(self.results_dir, self.scan_path, module_id, result, ext, slugs=self.script_slugs)
+
+    @staticmethod
+    def display_units(values, unit: str, basis: str = 'range'):
+        """``(factor, label)``: show values in nm / pm / mV … (``values * factor``, axis label ``label``)."""
+        from .plots import si_scale
+        return si_scale(values, unit, basis=basis)
+
+    @staticmethod
+    def colors() -> dict:
+        """The shared figure colours: ``new`` (dark blue), ``old`` (pale), ``accent`` (red), ``band``, ``cycle``."""
+        from .plots import PAPER
+        return dict(PAPER)
 
 
 def select_snapshot_arrays(scan, selected_channel, snapshot_channels='selected', extra_channels=()):
@@ -98,4 +149,6 @@ def from_snapshot(context_json: Path) -> ModuleContext:
                          ROI(roi['kind'], tuple(tuple(x) for x in roi['points_px'])) if roi else None,
                          info.get('processing',[]),info.get('channel_geometries',{}),all_rois,
          validate_plot(info.get('plot_config',{'schema_version':1})),formats,
-         info.get('channel_units',{}))
+         info.get('channel_units',{}),
+         Path(info['results_dir']) if info.get('results_dir') else None,
+         str(info.get('module_id','')), str(info.get('short_name','')), dict(info.get('script_slugs') or {}))

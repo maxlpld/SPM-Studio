@@ -19,7 +19,7 @@ def test_factory_molecule_tool_and_obsolete_tools_removed():
     molecule=load_manifest(ROOT/'scripts/molecule_placement/module.json')
     assert molecule.id=='molecule_placement'
     assert molecule.status=='experimental'
-    assert molecule.version=='0.10.0'
+    assert molecule.version=='0.11.0'
     assert molecule.parameters['molecule_image']['type']=='file'
     assert molecule.selection['preview']=='molecule_placement'
     for field in ('molecule_width_nm','molecule_height_nm','rotation_offset_deg','molecule_count'):
@@ -42,7 +42,7 @@ def test_migrate_legacy_molecule_and_retire_batch_on_existing_install(tmp_path,m
     notices=paths.synchronize_molecule_tools_v14()
     assert notices
     assert not batch.exists()
-    assert json.loads((old/'module.json').read_text())['version']=='0.10.0'
+    assert json.loads((old/'module.json').read_text())['version']=='0.11.0'
     assert (old/'preview_worker.py').exists()
     backups=local/'.factory_backups_v14'
     assert any(p.read_text()=='keep these notes' for p in backups.rglob('my_notes.txt'))

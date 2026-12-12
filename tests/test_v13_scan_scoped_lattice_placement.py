@@ -147,8 +147,8 @@ def test_per_scan_profile_isolation_wired_in_qt_source():
 
 def test_new_module_manifest_is_valid_and_uses_svg_and_exact_count():
     from spm_studio.core.registry import load_manifest
-    assert load_manifest(LATTICE/'module.json').version=='0.9.0'
-    assert load_manifest(MOLECULE/'module.json').version=='0.10.0'
+    assert load_manifest(LATTICE/'module.json').version=='0.10.0'
+    assert load_manifest(MOLECULE/'module.json').version=='0.11.0'
     manifest=json.loads((MOLECULE/'module.json').read_text())
     assert manifest['parameters']['molecule_image']['type']=='file'
     assert manifest['parameters']['molecule_count']['default']==0

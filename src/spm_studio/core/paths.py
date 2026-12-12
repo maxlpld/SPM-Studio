@@ -1113,7 +1113,21 @@ GUIDES = (
     # v0.0.8: templates of the LaTeX and presentation editors.
     ('customization/latex_templates/README.md', 'latex_templates', 'customization'),
     ('customization/presentation_templates/README.md', 'presentation_templates', 'customization'),
+    # v0.0.35: the request templates of the two root folders (they point to the guide above)
+    ('scripts/README_SCRIPT.md', '', 'scripts', 'README_SCRIPT.md'),
+    ('customization/README_CUSTOMIZATION.md', '', 'customization', 'README_CUSTOMIZATION.md'),
 )
+
+
+def _released_guides() -> dict:
+    """v0.0.35: every released version of each guide (scripts/factory_history.json): an untouched copy of any of
+    them is refreshed, also when this computer never recorded it."""
+    import json
+    try:
+        data = json.loads((bundled_studio_root() / 'scripts' / 'factory_history.json').read_text(encoding='utf8'))
+        return {k: set(v) for k, v in (data.get('guides') or {}).items()}
+    except (OSError, ValueError, AttributeError):
+        return {}
 
 
 def install_factory_templates():
@@ -1172,22 +1186,27 @@ def ensure_guides():
     except (OSError, ValueError):
         state = {}
     changed = False
-    for relative, folder, kind in GUIDES:
+    released = _released_guides()
+    for entry in GUIDES:
+        relative, folder, kind = entry[:3]
+        name = entry[3] if len(entry) > 3 else 'README.md'
         source = source_root / relative
         if not source.is_file():
             continue
         target_dir = (scripts_dir() if kind == 'scripts' else customization_dir()) / folder
         target_dir.mkdir(parents=True, exist_ok=True)
-        target = target_dir / 'README.md'
+        target = target_dir / name
         new_bytes = source.read_bytes()
         new_digest = hashlib.sha256(new_bytes).hexdigest()
-        key = f'{kind}/{folder}'.rstrip('/')
+        key = f'{kind}/{folder}'.rstrip('/') + ('' if name == 'README.md' else '/' + name)
         if not target.exists():
             shutil.copy2(source, target)
             notes.append(f'Installed guide {target}')
         else:
-            current = hashlib.sha256(target.read_bytes()).hexdigest()
-            if current != new_digest and current == state.get(key):
+            raw = target.read_bytes()
+            current = hashlib.sha256(raw).hexdigest()
+            shipped = hashlib.sha256(raw.replace(b'\r\n', b'\n')).hexdigest() in released.get(relative, ())
+            if current != new_digest and (current == state.get(key) or shipped):
                 shutil.copy2(source, target)      # untouched copy of an older release
                 notes.append(f'Updated guide {target}')
             elif current != new_digest:

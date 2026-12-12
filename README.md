@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version 0.0.34" src="https://img.shields.io/badge/version-0.0.34-57758B">
+  <img alt="Version 0.0.35" src="https://img.shields.io/badge/version-0.0.35-57758B">
   <img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-3776AB">
   <img alt="Linux, Windows, macOS" src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS-555555">
   <img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-2E7D32">
@@ -112,7 +112,7 @@ Several projects can be open at once (tabs above the scan list). Everything else
 
 ## Guided tutorial
 
-At the first start SPM Studio offers a 10-minute guided tour (or skip it with *La science n’attend pas !*). It uses
+At the first start SPM Studio offers a short guided tour (or skip it with *La science n’attend pas !*). It uses
 three real KBr(001) nc-AFM scans bundled with the app (`src/spm_studio/resources/tutorial_scan`, unmodified Nanonis
 files with their SHA-256 checksums) and the real controls: you open, inspect, apply a profile, duplicate a profile,
 compare scans, inspect an incomplete scan, use a tool, read the guides, meet the assistant and export. A lesson
@@ -205,6 +205,11 @@ You can also run the same uninstaller from an extracted release archive. Details
 | Molecule placement | Molecules drawn at true scale on a lattice result. |
 | MultiFrame physical stack | Drift, primitive reciprocal lattice, overlap and stacking engines (SPM MultiFrame 0.1.2). |
 
+**Script results** — every script saves into `Script results/<script>/` of the folder you work in (the project
+folder, else the scan's), flat and named `<scan>_<script>_<result>.svg`; a new run adds `_2`, `_3` …. Only the
+useful files are saved, figures in the formats ticked next to **Run** (SVG, PDF, PNG). All scripts share one option
+layout (basic options, then *Advanced*) and one figure look.
+
 **Figures and export**
 - Publication exports in **SVG**, PDF and PNG with page presets (single/double column), scale bars,
   colour bars and consistent fonts; analysis figures use the same renderer as *Export…*.
@@ -216,8 +221,8 @@ keyboard shortcuts are plain JSON/CSV files. **Settings › Library** imports a 
 duplicates and removes them, and **exports** any selection (scripts included) as one `.zip` that a colleague
 installs with *Import file…*; nothing needs a restart. Every folder contains a `README.md` guide that says
 exactly how its files are built — the assistant reads it before it creates a script or a profile for you.
-See [`customization/README_CUSTOMIZATION.md`](customization/README_CUSTOMIZATION.md),
-[`scripts/README.md`](scripts/README.md) and [`docs/MODULE_API.md`](docs/MODULE_API.md) for writing your own tools.
+**[`scripts/README.md`](scripts/README.md) is the complete guide** (scripts and every personalisation file): give
+it to any AI agent to build or adapt something for SPM Studio.
 
 **Export profiles** — in *Export*, *Custom* takes 1 to 12 images (channels, other scans of the list, analysis
 results and plots) in a row, a triangle or a grid; **Save as export profile…** keeps the whole figure under a

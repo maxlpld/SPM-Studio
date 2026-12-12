@@ -22,6 +22,12 @@ def find_lattice_manifest(pdf_path:Path):
     for folder in (pdf_path.parent,pdf_path.parent.parent):
         candidate=folder/'lattice_result.json'
         if candidate.is_file():return candidate
+    # v0.0.35: published results, <scan>_lattice_overlay[_n].svg next to <scan>_lattice_result[_n].json
+    import re
+    match=re.fullmatch(r'(.+)_overlay(_\d+)?',pdf_path.stem)
+    if match:
+        candidate=pdf_path.parent/f'{match.group(1)}_result{match.group(2) or ""}.json'
+        if candidate.is_file():return candidate
     return None
 
 
@@ -34,9 +40,11 @@ def panel_defaults(scan, choice, trace='forward'):
     path=Path(choice['path'])
     # A lattice run also exports FFT plots, which must remain actual plots.
     # Only its numeric-overlay artifacts can be reconstructed with a colourbar.
-    is_lattice_overlay=(path.stem in {'07_reference_scan_lattice_overlay','lattice_preview'} or
+    import re
+    is_lattice_overlay=(path.stem in {'07_reference_scan_lattice_overlay','lattice_preview','lattice_overlay'} or
                         path.stem.endswith('__07_reference_scan_lattice_overlay') or
-                        path.stem.endswith('__lattice_preview'))
+                        path.stem.endswith('__lattice_preview') or
+                        re.search(r'_lattice_overlay(_\d+)?$',path.stem) is not None)
     manifest=find_lattice_manifest(path) if is_lattice_overlay else None
     if manifest:
         info=json.loads(manifest.read_text(encoding='utf-8'))

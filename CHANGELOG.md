@@ -7,6 +7,43 @@ so write it for users. Add new versions **at the top**.
 The internal builds that preceded the GitHub project (0.7.0 – 0.8.3) are documented in
 [`docs/DEVELOPMENT_HISTORY.md`](docs/DEVELOPMENT_HISTORY.md).
 
+## 0.0.35 — 2026-12-12
+
+### Mona's panel no longer closes SPM Studio
+
+- Opening the AI panel could close SPM Studio at once (a crash of PySide6 6.12 with web pages inside the app). Fixed
+  in SPM Studio and in Mona 0.17, so either update is enough.
+- 0.0.34 was never published (its release step failed); everything of it is in this version.
+
+### Every script works the same way
+
+- **Same options layout everywhere**: a few basic options in groups, everything else behind *Advanced settings*,
+  and every “Also save …” switch in *Extra files* (off).
+- **Same figure look everywhere**, the one of Microscope calibration: titles on the left, dark blue / pale grey /
+  red, values in nm, pm or mV, no panels or legends covering each other.
+- **Save figures as SVG, PDF and/or PNG** right next to Run, like in Export.
+
+### Results: one folder, clear names, nothing twice
+
+- Results go to **Script results / <script>** in the folder you work in (the project, else the scan's folder),
+  flat: `<scan>_<script>_<result>.svg`. A new run adds `_2`, `_3` …; nothing is overwritten. **Open results**
+  opens the folder.
+- Each script saves only what is useful: e.g. Microscope calibration 4 files instead of 10 and a sub-folder,
+  multiframe 13 instead of 45. Extra figures, masks and diagnostics are options.
+- Export… saves straight into the folder you work in (no more `selection/` sub-folder).
+
+### Scripts stay yours
+
+- Built-in scripts update by themselves when you have not changed them; edited ones are kept (Tools › Restore
+  built-in tools replaces them, with a backup). Deleted ones stay deleted.
+- **One guide for people and AI agents**: `README.md` in the scripts folder explains how to build or adapt a script
+  and every personalisation file. Give it to any AI; Mona reads it before creating or changing anything.
+- Mona's Code page lists each kind of personalisation (profiles, themes, colormaps …) with its guide.
+
+### Shorter tutorial
+
+- Each step of the tour is now one or two short sentences.
+
 ## 0.0.34 — 2026-12-11
 
 ### SPM Studio's folders on Mona's Code page

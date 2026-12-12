@@ -2,12 +2,14 @@
   "api_version": "1.0",
   "id": "multiframe_drift_stack",
   "name": "MultiFrame physical stack",
-  "version": "0.5.0",
+  "short_name": "multiframe",
+  "version": "0.6.0",
   "description": "Original SPM MultiFrame 0.1.2 drift, primitive reciprocal lattice, overlap and stacking engines; Studio output routing, headless common-region choice.",
   "category": "MultiFrame",
-  "entrypoint": "module:run",
-  "status": "experimental",
   "mode": "analysis",
+  "status": "experimental",
+  "entrypoint": "module:run",
+  "snapshot_channels": "selected",
   "requires": [
     "numpy",
     "scipy",
@@ -19,11 +21,20 @@
     "tifffile",
     "gwyfile"
   ],
+  "selection": {
+    "tools": [
+      "rectangle"
+    ],
+    "multiple": false,
+    "preview": "none"
+  },
+  "multi_scan": true,
   "parameters": {
     "estimate_drift": {
       "type": "bool",
       "label": "Fit original physical lateral drift",
-      "default": true
+      "default": true,
+      "group": "Scans"
     },
     "stack_frames": {
       "type": "bool",
@@ -57,44 +68,54 @@
         "median"
       ]
     },
-    "exclude_filenames": {
-      "type": "string",
-      "label": "Exclude scans by filename (comma list)",
-      "default": ""
-    },
     "drift_bootstrap": {
       "type": "integer",
       "label": "Drift bootstrap repeats",
       "default": 32,
       "min": 0,
-      "max": 5000
+      "max": 5000,
+      "group": "Statistics",
+      "advanced": true
     },
     "lattice_bootstrap": {
       "type": "integer",
       "label": "Lattice bootstrap repeats",
       "default": 400,
       "min": 0,
-      "max": 5000
+      "max": 5000,
+      "advanced": true
+    },
+    "exclude_filenames": {
+      "type": "string",
+      "label": "Exclude scans by filename (comma list)",
+      "default": "",
+      "group": "Scans used",
+      "advanced": true
     },
     "atom_tracking_path": {
       "type": "string",
       "label": "Atom tracking file path (optional)",
-      "default": ""
+      "default": "",
+      "group": "Atom tracking",
+      "advanced": true
     },
     "use_manual_atom_velocity": {
       "type": "bool",
       "label": "Use manual atom tracking drift hint",
-      "default": false
+      "default": false,
+      "advanced": true
     },
     "atom_vx": {
       "type": "float",
       "label": "Atom tracking Vx",
-      "default": 0.0
+      "default": 0.0,
+      "advanced": true
     },
     "atom_vy": {
       "type": "float",
       "label": "Atom tracking Vy",
-      "default": 0.0
+      "default": 0.0,
+      "advanced": true
     },
     "atom_velocity_unit": {
       "type": "choice",
@@ -105,7 +126,8 @@
         "pm/s",
         "m/s",
         "nm/min"
-      ]
+      ],
+      "advanced": true
     },
     "atom_velocity_convention": {
       "type": "choice",
@@ -114,15 +136,16 @@
       "choices": [
         "correction",
         "sample"
-      ]
+      ],
+      "advanced": true
+    },
+    "save_all_engine_files": {
+      "type": "bool",
+      "label": "Also save every diagnostic file of the engine",
+      "default": false,
+      "description": "FFT diagnostics, per-figure PNG copies, manifests and reports of the original MultiFrame engine",
+      "group": "Extra files",
+      "advanced": true
     }
-  },
-  "snapshot_channels": "selected",
-  "selection": {
-    "tools": [
-      "rectangle"
-    ],
-    "multiple": false,
-    "preview": "none"
   }
 }

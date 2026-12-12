@@ -136,7 +136,7 @@ class Callout(QFrame):
         self.step_label.setText(f'Step {index + 1} / {total}')
         self.text.setText(step.text)
         if step.action:
-            self.todo.setText(('✓ Done: ' if done else '➜ To do: ') + step.action)
+            self.todo.setText('Done' if done else 'To do: ' + step.action)
         self.todo.setVisible(bool(step.action))
         self.extra_button.setVisible(step.button is not None)
         if step.button:
@@ -348,8 +348,8 @@ class WelcomePanel(QFrame):
         title = QLabel('Welcome to SPM Studio')
         title.setObjectName('heading')
         layout.addWidget(title)
-        text = QLabel('A 10-minute guided tour on three real KBr(001) scans: open, inspect, apply a profile, '
-                      'use a tool, export. It works offline and changes none of your data. Esc ends it at any time.')
+        text = QLabel('A short tour on three KBr scans: open, inspect, run a script, export. '
+                      'Works offline; your data are not changed. Esc ends it.')
         text.setWordWrap(True)
         layout.addWidget(text)
         row = QHBoxLayout()

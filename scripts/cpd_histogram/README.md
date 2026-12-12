@@ -7,6 +7,16 @@ applies consistently to image and mask but does not rotate the original data.
 **No AIC/BIC/manual peak editor or v9 legacy function-override audit is claimed.**
 Gaussian least squares may be unstable for overlapping populations: inspect fits.
 
+## Results
+
+Results go to `Script results/CPD / Bias histogram/` in the folder you work in (the project folder, otherwise the scan's), named `<scan>_cpd_<result>`; a new run adds `_2`, `_3` …. Figures are saved in the formats ticked next to **Run** (SVG by default).
+
+- With masks: `<channel>_<trace>_masks.svg` — the images (topography, raw channel, masks) with the histograms, the Gaussian fits and their values.
+- `<trace>_masks.json` — the named masks, to reuse them later.
+- `fits.csv` — the fitted Gaussians (only when Gaussians are fitted).
+- Without masks: `<trace>_histogram.svg` — the distribution and the image.
+- *Extra files* (Advanced): one figure per mask; the masks as pixel arrays (`.npy`).
+
 ## v0.4.2 Studio controls
 
 - Select **Draw region** inside Tool settings and drag the scan. **Delete

@@ -112,11 +112,13 @@ def save_plot(ctx, fig, stem):
     if getattr(fig,'_spm_cpd_panel_names',None) is not None:
         fig.subplots_adjust(left=.035,right=.83,top=.96,bottom=.06)
     else:
-        try:fig.tight_layout()
-        except Exception:pass
+        # v0.0.35: constrained layout + a check that no panel's text covers another panel
+        from .plots import resolve_overlaps
+        resolve_overlaps(fig)
     # Letters must be placed after the final layout so they sit beside the y labels.
     finalize_publication_figure(fig,style)
     formats=getattr(ctx,'plot_formats',('png','pdf'))
+    stem=str(stem).replace('/','_').replace('\\','_')
     for ext in formats:
         if ext not in ('png','pdf','svg'):
             raise ValueError('Unsupported figure output: '+str(ext))

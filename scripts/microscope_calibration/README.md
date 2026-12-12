@@ -4,6 +4,17 @@ Status: **experimental**. It is validated on synthetic lattices, herringbones an
 with known distortion (see `test_module.py`); check it on your own reference scans before relying
 on it.
 
+## Results
+
+Results go to `Script results/Microscope calibration/` in the folder you work in (the project folder, otherwise the scan's), named `<scan>_calibration_<result>`; a new run adds `_2`, `_3` …. Figures are saved in the formats ticked next to **Run** (SVG by default).
+
+- A run uses several scans, so its files are named after the work folder.
+- `calibration_scans.svg` — every scan used, before → after, with the final X / Y calibration below.
+- `calibration_statistics.svg` — the checks of the new calibration.
+- `calibration_vectors.csv` — every lattice vector before and after; `calibration_result.json` — the result.
+- Z from steps: `z_step_profiles.svg` and `z_calibration_statistics.svg`.
+- *Extra files* (Advanced): each scan as its own figure.
+
 Three calibrations in one tool (1.4):
 
 - **X/Y from an atomic lattice** (sections 1–2, unchanged);
@@ -18,6 +29,12 @@ Three calibrations in one tool (1.4):
 - The bar showing the row used is now as long as possible inside the scan (a whole number of rows, stated in
   the legend, e.g. “bar 12 × diagonal”). The value itself comes from the FFT of the whole scan, i.e. from
   every atom of the image, not from the length of the bar.
+
+## What is new in 1.6.0
+
+- Fewer files: `calibration_scans` (with the final values) replaces `calibration_scans_panels` (the same picture
+  without them), each scan on its own is an *Extra files* option, and no `.provenance.json` next to the figures.
+- The shared SPM Studio look and file names (see **Results**).
 
 ## What is new in 1.5.5
 

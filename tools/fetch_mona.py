@@ -14,6 +14,7 @@ import hashlib
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,7 +25,16 @@ from spm_studio.assistant import mona_module  # noqa: E402
 
 def fetch(out: Path) -> dict:
     out.mkdir(parents=True, exist_ok=True)
-    rel = mona_module.latest_release()
+    rel = None
+    for attempt in range(4):          # v0.0.35: a busy runner can hit GitHub's rate limit for a moment
+        try:
+            rel = mona_module.latest_release()
+            break
+        except mona_module.MonaError as exc:
+            if attempt == 3 or 'rate limit' not in str(exc).lower():
+                raise
+            print(f'{exc} Retrying in {30 * (attempt + 1)} s.', flush=True)
+            time.sleep(30 * (attempt + 1))
     wheel = out / rel['wheel']
     wheel.write_bytes(mona_module._get(rel['wheel_url'], timeout=300))
     sums = mona_module._get(rel['sums_url'], timeout=30).decode('utf8', 'replace')

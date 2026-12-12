@@ -287,9 +287,10 @@ def test_workflows_least_privilege_and_tests_before_release():
     assert oses == {'ubuntu-latest', 'windows-latest', 'macos-latest'}      # every release, every OS
     steps = ' '.join(s.get('run', '') for s in suite['jobs']['test']['steps'])
     assert 'pytest' in steps and '--smoke-test' in steps and 'install.py' in steps
-    for job in ('linux', 'windows-macos'):
+    # the focused suite on every push / PR, the full matrix weekly or on request (current tests.yml)
+    for job in ('quick', 'full'):
         assert tests['jobs'][job]['uses'] == './.github/workflows/test-suite.yml'
-    assert 'private' in tests['jobs']['windows-macos']['if']
+    assert 'schedule' in tests['jobs']['full']['if']
     on = tests.get('on') or tests.get(True)
     assert on['push']['tags-ignore'] == ['v*'] and 'pull_request' in on
 

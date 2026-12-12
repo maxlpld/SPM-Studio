@@ -36,7 +36,8 @@ def run(ctx):
     # Validate pixels and alpha even if a transparency is set to zero.
     rgb,legend=composite(layers)
     ctx.progress(60,'Rendering publication figures')
-    files=save_publication(layers,ctx.geometry,ctx.output_dir,formats=('png','pdf','svg'),
+    # v0.0.35: only the formats chosen next to Run
+    files=save_publication(layers,ctx.geometry,ctx.output_dir,formats=tuple(ctx.plot_formats or ('svg',)),
                            width_mm=float(p.get('export_width_mm',178.)),
                            dpi=int(p.get('export_dpi',600)),
                            show_colorbars=bool(p.get('show_colorbars',True)),
@@ -51,8 +52,8 @@ def run(ctx):
                        'raster_pixels_not_interpolated':True,'pdf_svg_annotations_vector':True},
             'figure_files':list(map(str,files))}
     manifest=ctx.output_dir/'channel_overlay.json'
+    # kept with the run (Saved runs) to reproduce the figure; not one of the results
     manifest.write_text(json.dumps(record,indent=2,ensure_ascii=False)+'\n',encoding='utf8')
-    ctx.result_file(manifest,'Channel opacity and calibration metadata')
     ctx.result_table(['channel','palette','opacity','low (SI)','high (SI)'],
                      [[layer.name,layer.palette,layer.opacity,lo,hi] for layer,_,lo,hi in legend],
                      'Displayed layers (visualization only)')

@@ -36,12 +36,31 @@ def selected_sources(ctx, excludes=''):
     return root,scans,('gwy' if '.gwy' in suffixes else 'sxm')
 
 
+# v0.0.35: the results people use; everything else of the engine stays with the run (or all of it, when asked)
+ESSENTIAL=('analysis_report.md','lattice_summary.csv','per_scan_results.csv','drift_summary.csv',
+           '01_drift_fit','03_lattice_a_per_scan','04_lattice_b_per_scan','05_lattice_gamma_per_scan',
+           '07_reference_scan_lattice_overlay','noise_vs_number_of_frames')
+ESSENTIAL_PREFIXES=('stacked_','uncertainty_')
+
+
+def _publish(ctx, folder, everything, title):
+    for path in sorted(folder.rglob('*')):
+        if not path.is_file():
+            continue
+        name=path.name
+        keep=everything or name in ESSENTIAL or path.stem in ESSENTIAL or (
+            name.startswith(ESSENTIAL_PREFIXES) and path.suffix.lower()=='.npy') or (
+            path.stem.startswith('stacked_') and path.stem.endswith('_with_lattice_and_scale'))
+        if keep:
+            ctx.result_file(path,title+name)
+
+
 def run_original(ctx, *, estimate_drift=False, stack=False,
                  registration_channel=None, stack_channels=None,
                  trace='forward', excludes='', method='sigma_clipped_mean',
                  drift_bootstrap=32, lattice_bootstrap=400,
                  atom_tracking_path='', atom_vx=None, atom_vy=None,
-                 atom_units='nm/s', atom_convention='correction'):
+                 atom_units='nm/s', atom_convention='correction', everything=False):
     _engine()
     from spm_multiframe.analysis import pipeline
     from spm_multiframe.config import AnalysisConfig,StackConfig
@@ -86,12 +105,7 @@ def run_original(ctx, *, estimate_drift=False, stack=False,
             atom_tracking_hint=hint,config=cfg,progress=progress(0,72 if stack else 100))
     finally:
         pipeline.discover_scan_files=original_discover
-    ctx.result_file(result.manifest_path,'Original drift and primitive lattice analysis')
-    ctx.result_file(result.report_path,'Drift/lattice scientific report')
-    # Save output files to the Results drawer, not just an unlinked subfolder.
-    for path in sorted(analysis_output.rglob('*')):
-        if path.is_file() and path not in (result.manifest_path,result.report_path):
-            ctx.result_file(path,'Analysis: '+path.name)
+    _publish(ctx,analysis_output,everything,'Analysis: ')
     manifest=json.loads(result.manifest_path.read_text(encoding='utf8'))
     lat=manifest['lattice']
     ctx.log(f'Primitive lattice: a={lat.get("a_nm")} nm, b={lat.get("b_nm")} nm, γ={lat.get("gamma_deg")}°')
@@ -107,9 +121,5 @@ def run_original(ctx, *, estimate_drift=False, stack=False,
     stacked=run_stack(folder,registration_channel=channel,stack_channels=requested,
                      manifest_path=result.manifest_path,output_dir=target,
                      config=scfg,use_gui=False,progress=progress(72,100))
-    ctx.result_file(stacked.manifest_path,'Original MultiFrame stack manifest')
-    ctx.result_file(stacked.report_path,'Stacking report')
-    for path in sorted(target.rglob('*')):
-        if path.is_file() and path not in (stacked.manifest_path,stacked.report_path):
-            ctx.result_file(path,'Stack: '+path.name)
+    _publish(ctx,target,everything,'Stack: ')
     return stacked

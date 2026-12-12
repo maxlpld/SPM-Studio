@@ -2,12 +2,14 @@
   "api_version": "1.0",
   "id": "lattice_measurements",
   "name": "Lattice measurements",
-  "version": "0.9.0",
+  "short_name": "lattice",
+  "version": "0.10.0",
   "description": "Primitive lattice vectors on the scan, exported exactly like Export… (SVG by default).",
   "category": "Lattice",
-  "entrypoint": "module:run",
-  "status": "experimental",
   "mode": "analysis",
+  "status": "experimental",
+  "entrypoint": "module:run",
+  "snapshot_channels": "selected",
   "requires": [
     "numpy",
     "scipy",
@@ -19,13 +21,15 @@
     "tifffile",
     "gwyfile"
   ],
+  "selection": {
+    "tools": [
+      "rectangle",
+      "line"
+    ],
+    "multiple": true,
+    "preview": "none"
+  },
   "parameters": {
-    "use_all_scans": {
-      "type": "bool",
-      "label": "Analyze ALL SXM/GWY scans in current folder",
-      "default": false,
-      "description": "Unchecked (default): use only the currently selected scan. Check to analyze every SXM/GWY scan of the same format in the current scan folder (including files not open in Studio). Drift fitting needs this checked and no rectangle ROI."
-    },
     "analysis_method": {
       "type": "choice",
       "label": "Lattice analysis",
@@ -33,12 +37,8 @@
       "choices": [
         "primitive_auto",
         "profile_fft_diagnostic"
-      ]
-    },
-    "estimate_drift": {
-      "type": "bool",
-      "label": "Estimate lateral drift (needs multiple scans)",
-      "default": false
+      ],
+      "group": "Lattice"
     },
     "trace_direction": {
       "type": "choice",
@@ -50,37 +50,55 @@
         "both"
       ]
     },
+    "use_all_scans": {
+      "type": "bool",
+      "label": "Analyze ALL SXM/GWY scans in current folder",
+      "default": false,
+      "description": "Unchecked (default): use only the currently selected scan. Check to analyze every SXM/GWY scan of the same format in the current scan folder (including files not open in Studio). Drift fitting needs this checked and no rectangle ROI."
+    },
+    "estimate_drift": {
+      "type": "bool",
+      "label": "Estimate lateral drift (needs multiple scans)",
+      "default": false
+    },
     "lattice_bootstrap": {
       "type": "integer",
       "label": "Lattice bootstrap repeats",
       "default": 400,
       "min": 0,
-      "max": 5000
+      "max": 5000,
+      "group": "Statistics",
+      "advanced": true
     },
     "drift_bootstrap": {
       "type": "integer",
       "label": "Drift bootstrap repeats",
       "default": 32,
       "min": 0,
-      "max": 5000
+      "max": 5000,
+      "advanced": true
     },
     "peak_prominence_si": {
       "type": "float",
       "label": "Prominence (SI)",
       "default": 0.0,
-      "min": 0.0
+      "min": 0.0,
+      "group": "Peak detection",
+      "advanced": true
     },
     "min_distance_px": {
       "type": "integer",
       "label": "Min peak distance (px)",
       "default": 3,
       "min": 1,
-      "max": 500
+      "max": 500,
+      "advanced": true
     },
     "window_fft": {
       "type": "bool",
       "label": "Hann-window FFT",
-      "default": true
+      "default": true,
+      "advanced": true
     },
     "scan_colormap": {
       "type": "choice",
@@ -105,7 +123,67 @@
         "Greys",
         "gray_r"
       ],
-      "description": "Current scan display = the colormap and contrast set on the scan."
+      "description": "Current scan display = the colormap and contrast set on the scan.",
+      "group": "Figure",
+      "advanced": true
+    },
+    "show_colorbar": {
+      "type": "bool",
+      "label": "Show colourbar",
+      "default": true,
+      "advanced": true
+    },
+    "colorbar_position": {
+      "type": "choice",
+      "label": "Colourbar",
+      "default": "below",
+      "choices": [
+        "below",
+        "right",
+        "left",
+        "none"
+      ],
+      "description": "Same placement as in Export…",
+      "advanced": true
+    },
+    "colorbar_title": {
+      "type": "string",
+      "label": "Colourbar title (empty = scan title)",
+      "default": "",
+      "advanced": true
+    },
+    "overlay_title": {
+      "type": "string",
+      "label": "Figure title (optional)",
+      "default": "",
+      "advanced": true
+    },
+    "vector_legend_corner": {
+      "type": "choice",
+      "label": "Vector legend corner",
+      "default": "top_left",
+      "choices": [
+        "top_left",
+        "top_right",
+        "bottom_left",
+        "bottom_right"
+      ],
+      "description": "Position of the color-matched a, b vector length legend (default top left). Angle arc stays between arrows.",
+      "advanced": true
+    },
+    "vector_a_color": {
+      "type": "color",
+      "label": "Vector a colour",
+      "default": "#16d8f5",
+      "description": "Choose arrow a and its legend text color.",
+      "advanced": true
+    },
+    "vector_b_color": {
+      "type": "color",
+      "label": "Vector b colour",
+      "default": "#fbb748",
+      "description": "Choose arrow b and its legend text color.",
+      "advanced": true
     },
     "fft_colormap": {
       "type": "choice",
@@ -130,84 +208,29 @@
         "Greys",
         "gray_r"
       ],
-      "description": "auto = the plot profile colormap for this channel."
-    },
-    "show_colorbar": {
-      "type": "bool",
-      "label": "Show colourbar",
-      "default": true
-    },
-    "overlay_title": {
-      "type": "string",
-      "label": "Figure title (optional)",
-      "default": ""
-    },
-    "colorbar_title": {
-      "type": "string",
-      "label": "Colourbar title (empty = scan title)",
-      "default": ""
+      "description": "auto = the plot profile colormap for this channel.",
+      "advanced": true
     },
     "diagnostic_titles": {
       "type": "bool",
       "label": "Titles on diagnostic plots",
-      "default": true
-    },
-    "colorbar_position": {
-      "type": "choice",
-      "label": "Colourbar",
-      "default": "below",
-      "choices": [
-        "below",
-        "right",
-        "left",
-        "none"
-      ],
-      "description": "Same placement as in Export…"
-    },
-    "vector_legend_corner": {
-      "type": "choice",
-      "label": "Vector legend corner",
-      "default": "top_left",
-      "choices": [
-        "top_left",
-        "top_right",
-        "bottom_left",
-        "bottom_right"
-      ],
-      "description": "Position of the color-matched a, b vector length legend (default top left). Angle arc stays between arrows."
-    },
-    "vector_a_color": {
-      "type": "color",
-      "label": "Vector a colour",
-      "default": "#16d8f5",
-      "description": "Choose arrow a and its legend text color."
-    },
-    "vector_b_color": {
-      "type": "color",
-      "label": "Vector b colour",
-      "default": "#fbb748",
-      "description": "Choose arrow b and its legend text color."
+      "default": true,
+      "advanced": true
     },
     "export_gwy": {
       "type": "bool",
       "label": "Also save Gwyddion .gwy of the region",
       "default": false,
-      "description": "Off: only the publication figure is saved (format set in Options › Results)."
+      "description": "Off: only the publication figure is saved (format set in Options › Results).",
+      "group": "Extra files",
+      "advanced": true
     },
     "diagnostic_figures": {
       "type": "bool",
       "label": "Keep full-scan diagnostic figures",
       "default": false,
-      "description": "Full-scan mode only: keep the FFT / drift report figures of the original engine."
+      "description": "Full-scan mode only: keep the FFT / drift report figures of the original engine.",
+      "advanced": true
     }
-  },
-  "snapshot_channels": "selected",
-  "selection": {
-    "tools": [
-      "rectangle",
-      "line"
-    ],
-    "multiple": true,
-    "preview": "none"
   }
 }

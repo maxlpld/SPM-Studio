@@ -40,8 +40,9 @@ def _run(ctx):
 
 def test_composite_mask_comparison_filename_and_contents(tmp_path):
     ctx=_ctx(tmp_path)
+    ctx.parameters['save_mask_arrays']=True             # v0.0.35: pixel masks are an "Extra files" option
     files=_run(ctx)
-    expected=tmp_path/'20260818_Ag_TClTAP_Pt_0008_with_masks_bias_histogram_forward_mask_comparison_with_masked_image.png'
+    expected=tmp_path/'bias_forward_masks.png'          # v0.0.35: short names (scan and script added on publishing)
     assert expected in files and expected.stat().st_size>10000
     import matplotlib.image as mpimg
     im=mpimg.imread(expected)
@@ -52,13 +53,13 @@ def test_composite_mask_comparison_filename_and_contents(tmp_path):
     for n in (1,2):
         mask=np.load(tmp_path/f'forward_mask_{n:02d}.npy')
         assert np.all(~mask|area)
-    assert (tmp_path/'histogram_fits.csv').is_file()
+    assert not (tmp_path/'fits.csv').exists()          # v0.0.35: no empty table when nothing was fitted
 
 
 def test_comparison_respects_pdf_only(tmp_path):
     ctx=_ctx(tmp_path,('pdf',))
     files=_run(ctx)
-    assert any(p.name.endswith('with_masked_image.pdf') for p in files)
+    assert any(p.name.endswith('forward_masks.pdf') for p in files)
     assert all(p.suffix!='.png' for p in files if p.suffix in ('.png','.pdf'))
 
 
@@ -66,10 +67,10 @@ def test_mask_derived_raw_fit_with_one_component(tmp_path):
     ctx=_ctx(tmp_path,populations=1)
     _run(ctx)
     import csv
-    with (tmp_path/'histogram_fits.csv').open() as f:
+    with (tmp_path/'fits.csv').open() as f:
         rows=list(csv.DictReader(f))
     assert len(rows)==2
-    assert all(float(r['sigma_SI'])>0 for r in rows)
+    assert all(float(r[f'sigma_{ctx.unit}'])>0 for r in rows)      # v0.0.35: the unit in the column name
 
 
 def test_rectangle_bounds_are_bounded_and_non_destructive():

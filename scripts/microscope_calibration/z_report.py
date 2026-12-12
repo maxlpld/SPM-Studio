@@ -801,7 +801,7 @@ def statistics_figure(ctx, zscans, estimates, fit, h0, boot, loo, singles, subse
         ax = axes[1, 0]
         if subsets:
             pos = np.arange(len(subsets))
-            ax.bar(pos, [d for _n, d, _s in subsets], .55, yerr=[s for _n, _d, s in subsets], color='#5b8fc7',
+            ax.bar(pos, [d for _n, d, _s in subsets], .55, yerr=[s for _n, _d, s in subsets], color='#1f4e79',
                    capsize=2)
             ax.axhline(0, color='#444444', lw=.8)
             ax.set_xticks([])

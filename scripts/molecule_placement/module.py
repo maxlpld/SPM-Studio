@@ -9,7 +9,8 @@ from placement_engine import find_lattice_result, prepare_artwork, render_molecu
 
 def run(ctx):
     p=dict(ctx.parameters)
-    source,doc=find_lattice_result(ctx.scan_path,p.get('lattice_result_json',''))
+    source,doc=find_lattice_result(ctx.scan_path,p.get('lattice_result_json',''),
+                                   getattr(ctx,'results_dir',None),getattr(ctx,'script_slugs',None))
     doc=view_for_session_crop(doc,(getattr(ctx,'metadata',{}) or {}).get('session_crop'))
     ctx.log(f'Using lattice ROI produced by {source}')
     ctx.log('Artwork placement is a geometric registry hypothesis, NOT an adsorption or DFT prediction.')

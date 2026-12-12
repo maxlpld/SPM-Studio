@@ -112,6 +112,8 @@ jobs:
         with:
           python-version: '3.12'
       - name: Release notes, archive and checksums
+        env:
+          GH_TOKEN: ${{ github.token }}     # v0.0.35: reading Mona's releases anonymously hit the shared runner's rate limit
         run: |
           python tools/release_tools.py notes "$TAG" > release_notes.md
           # v0.0.33: two downloads: SPM Studio, and SPM Studio with Mona (the newest Mona release that fits, as a module)

@@ -21,11 +21,9 @@ def run(ctx):
         records=[]
         for i,roi in enumerate(lines,1):
             xx,yy=profile_between(ctx.data,*roi.points_px)
-            if ctx.geometry.size_m:
-                (x0,y0),(x1,y1)=roi.points_px
-                d=np.hypot((x1-x0)*ctx.geometry.size_m[0]/ctx.geometry.shape[1],
-                           (y1-y0)*ctx.geometry.size_m[1]/ctx.geometry.shape[0])
-                xx=np.linspace(0,d,len(xx))
+            if ctx.geometry.size_m:                 # physical distance along the line or polyline (v0.0.10)
+                from spm_studio.core.analysis_utils import profile_along,geometry_spacing
+                xx,yy=profile_along(ctx.data,roi.points_px,spacing=geometry_spacing(ctx.geometry))
             if not np.isfinite(yy).all():
                 ctx.log(f'Line {i} skipped: incomplete signal','warning')
                 continue
@@ -71,8 +69,7 @@ def run(ctx):
     gy=np.fft.fftshift(np.fft.fftfreq(ny,dy))
     ctx.log('FFT spatial frequency convention: cycles/m (NOT rad/m), B = G^(-T).')
     fft_path=ctx.output_dir/'fft_magnitude.npy'
-    np.save(fft_path,transform)
-    ctx.result_file(fft_path)
+    np.save(fft_path,transform)                  # kept with the run; the figure shows it
     ctx.progress(75,'Saving diagnostics')
     with plot_style(ctx.plot_config) as plt:
         fig,axes=plt.subplots(1,2,figsize=((getattr(ctx,'plot_config',None) or {}).get('figure_width_in',7)*1.35,
@@ -162,7 +159,7 @@ def run_primitive_with_crop(ctx):
     if not all(is_color_like(c) for c in vector_colors):
         raise ValueError('Vector colors must be valid colors, e.g. #16d8f5')
     ctx.progress(80,'Rendering publication figure (Export-panel layout)')
-    written=figures.export_scan_figure(ctx.output_dir/'07_reference_scan_lattice_overlay',
+    written=figures.export_scan_figure(ctx.output_dir/'lattice_overlay',
         scan_path=ctx.scan_path,data=crop,size_nm=geometry['size_nm'],channel=ctx.channel,unit=ctx.unit,
         plot_config=cfg,formats=getattr(ctx,'plot_formats',('svg',)),style=style,lattice=lattice_info,
         colorbar_position=('below' if side=='none' else side),

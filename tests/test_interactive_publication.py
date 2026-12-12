@@ -44,9 +44,10 @@ def _fixture(tmp_path,module,parameters,plot_formats=('png',)):
 def test_masked_histograms_respect_pdf_only_and_produce_reusable_masks(tmp_path):
     mask={'name':'Island','low':.07,'high':.13,'color':'#72aadd','populations':1}
     folder=_fixture(tmp_path,'cpd_histogram',{'trace_mode':'selected','bins':45,
-        'populations':2,'masks_json':json.dumps([mask])},('pdf',))
-    assert (folder/'forward_histograms_and_mask.pdf').is_file()
-    assert (folder/'forward_mask_comparison.pdf').is_file()
+        'populations':2,'masks_json':json.dumps([mask]),
+        'mask_detail_figures':True,'save_mask_arrays':True},('pdf',))     # v0.0.35: these two are Extra files
+    assert list(folder.glob('*_forward_masks.pdf'))                       # the one main figure (composite)
+    assert not (folder/'forward_histograms_and_mask.pdf').exists()        # its parts are no longer saved twice
     assert (folder/'forward_mask_01.pdf').is_file()
     assert not list(folder.glob('*.png'))
     assert (folder/'forward_mask_01.npy').is_file()

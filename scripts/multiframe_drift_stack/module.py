@@ -13,4 +13,5 @@ def run(ctx):
         atom_tracking_path=p['atom_tracking_path'],
         atom_vx=(p['atom_vx'] if p['use_manual_atom_velocity'] else None),
         atom_vy=(p['atom_vy'] if p['use_manual_atom_velocity'] else None),
-        atom_units=p['atom_velocity_unit'],atom_convention=p['atom_velocity_convention'])
+        atom_units=p['atom_velocity_unit'],atom_convention=p['atom_velocity_convention'],
+        everything=bool(p.get('save_all_engine_files',False)))
