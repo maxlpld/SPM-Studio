@@ -7,7 +7,7 @@ test = [
   "python -m compileall -q src scripts tools install.py",
   "python install.py --dry-run",
   "for f in *.sh *.command; do bash -n \"$f\" || exit 1; done",
-  "python tools/vendor_agent_hub.py --check",
+  "python tools/release_tools.py check-changelog",   # 0.0.35: Mona is a separate module since 0.0.33 (no vendored copy to check)
   "python -X faulthandler -m spm_studio --smoke-test",
   "python -X faulthandler -m pytest -q -rs -n auto -p no:cacheprovider",
 ]
