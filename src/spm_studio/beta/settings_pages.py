@@ -165,6 +165,8 @@ class MonaModuleBox(QGroupBox):
             text = 'Mona is installed. Open it to work together with SPM Studio.'
         else:
             text = 'Mona is installed (' + command[0] + ').'
+        if bridge is not None and command is not None and hasattr(bridge, 'summary'):
+            text += '\n' + bridge.summary()                 # 0.0.37: what the link is doing, or why it is not
         self.status.setText(message or text)
         try:
             old = bool(mona_module.candidates())

@@ -99,8 +99,104 @@ def launch(*args: str) -> bool:
     return True
 
 
+# ------------------------------------------------------------------ 0.0.37: the link without Mona's command
+def mona_data_dir() -> Path:
+    """Where Mona keeps its settings on this computer (the same rule as Mona's own)."""
+    env = os.environ.get('AGENT_HUB_DATA', '').strip()
+    if env:
+        base = Path(env).expanduser()
+    elif sys.platform == 'win32':
+        base = Path(os.environ.get('APPDATA', Path.home() / 'AppData' / 'Roaming')) / 'Agent Hub'
+    elif sys.platform == 'darwin':
+        base = Path.home() / 'Library' / 'Application Support' / 'Agent Hub'
+    else:
+        base = Path(os.environ.get('XDG_DATA_HOME', '') or Path.home() / '.local' / 'share') / 'agent-hub'
+    return base / 'hub'
+
+
+def _keyring_token(url: str) -> str:
+    """This computer's device token for Mona's server: the entry Mona's app keeps in the system keyring."""
+    from urllib.parse import urlsplit
+    parts = urlsplit(url.strip())
+    name = 'agent-hub-server:' + f'{parts.scheme}://{parts.netloc}'.lower()
+    try:
+        import keyring
+        return keyring.get_password('spm-studio-ai', name) or ''
+    except Exception:
+        return ''
+
+
+def _hello(url: str, timeout: float = 4.0) -> dict | None:
+    try:
+        with urllib.request.urlopen(url.rstrip('/') + '/api/v1/hello', timeout=timeout) as resp:
+            return json.loads(resp.read().decode('utf8') or '{}') if resp.status == 200 else None
+    except (OSError, ValueError):
+        return None
+
+
+def known_to_this_computer() -> bool:
+    """Mona was set up on this computer (its settings exist), whether or not its command is found."""
+    return (mona_data_dir() / 'settings.json').is_file()
+
+
+def native_link() -> dict:
+    """Where Mona's engine is, read from Mona's own settings: works with any version of the Mona app on this
+    computer (an older app has no ``link`` command), as long as the engine itself is recent enough."""
+    root = mona_data_dir()
+    try:
+        conf = json.loads((root / 'settings.json').read_text(encoding='utf8'))
+    except (OSError, ValueError):
+        raise MonaUnavailable('Mona is not set up on this computer: open Mona once.') from None
+    out = {'data_root': str(root), 'native': True}
+    remote = str(conf.get('remote_url') or '').strip()
+    if conf.get('mode') == 'remote' and remote:
+        hello = _hello(remote)
+        out.update(mode='server', url=remote.rstrip('/'), token=_keyring_token(remote), running=hello is not None,
+                   engine_version=str((hello or {}).get('version', '')), contract=list((hello or {}).get('contract') or []))
+        return out
+    url = token = ''
+    try:
+        url = str(json.loads((root / 'engine' / 'server.json').read_text(encoding='utf8')).get('url') or '')
+        token = (root / 'engine' / 'local-token').read_text(encoding='utf8').strip()
+    except (OSError, ValueError):
+        pass
+    hello = _hello(url) if url else None
+    out.update(mode='local', url=url if hello else '', token=token if hello else '', running=hello is not None,
+               engine_version=str((hello or {}).get('version', '')), contract=list((hello or {}).get('contract') or []))
+    return out
+
+
+def explain(where: dict) -> str:
+    """Why the link is not working, in one sentence for the user ('' when it works)."""
+    if where.get('running') and where.get('url') and where.get('token'):
+        contract = tuple(int(x) for x in (where.get('contract') or [])[:2]) if where.get('contract') else None
+        if contract is not None and contract < (1, 7):
+            return (f"Mona on {where['url']} is version {where.get('engine_version') or 'older than 0.18'}: "
+                    'update it (Mona › Settings › Updates) so it can work with SPM Studio.')
+        return ''
+    if where.get('mode') == 'server':
+        if not where.get('running'):
+            return f"Mona's server ({where.get('url')}) does not answer now."
+        return ("This computer is not paired with Mona's server yet (or the system keyring is locked): open the "
+                'Mona app here once and pair it.')
+    return 'Mona is not running on this computer: open Mona (its folders are linked as soon as it runs).'
+
+
 def link(register: dict | None = None, timeout: float = 45.0) -> dict:
-    """``agent-hub link`` (Mona 0.18+): where Mona's engine is, and SPM Studio registered with it."""
+    """Where Mona's engine is, and SPM Studio registered with it: ``agent-hub link`` (Mona 0.18+) and, when this
+    computer's Mona app is older or its command is not found, Mona's own settings read directly."""
+    try:
+        return _command_link(register, timeout)
+    except MonaUnavailable as first:
+        if not known_to_this_computer():
+            raise
+        try:
+            return native_link()
+        except MonaUnavailable:
+            raise first from None
+
+
+def _command_link(register: dict | None = None, timeout: float = 45.0) -> dict:
     command = find_command()
     if command is None:
         raise MonaUnavailable('Mona is not installed')

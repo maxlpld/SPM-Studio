@@ -120,7 +120,8 @@ class MainWindow(QMainWindow):
         # installed SPM Studio works together with it (assistant/mona_bridge.py); without it nothing of it is shown
         from spm_studio.assistant import mona_app
         import os as _os
-        self.mona_available=mona_app.installed() and (not paths.automated_run() or bool(_os.environ.get(mona_app.COMMAND_ENV)))
+        # v0.0.37: Mona counts as there when its app is installed here, or when it was set up on this computer
+        self.mona_available=(mona_app.installed() or (mona_app.known_to_this_computer() and not _os.environ.get(mona_app.COMMAND_ENV))) and (not paths.automated_run() or bool(_os.environ.get(mona_app.COMMAND_ENV)))
         self.mona=None
         self.setAcceptDrops(True)
         self.settings=QSettings('SPM Studio','SPM Studio AI 0.7')
@@ -1293,8 +1294,13 @@ class MainWindow(QMainWindow):
         text={'connected':'Mona: connected — it sees your scripts, results and the open scan',
               'registered':'Mona: SPM Studio\'s folders are known to Mona (open Mona to work together)',
               'waiting':'Mona: not reachable now (SPM Studio keeps working on its own)'}.get(status)
+        mona=getattr(self,'mona',None)
+        detail=mona.summary() if mona is not None and hasattr(mona,'summary') else ''
         if text:
-            self.ai_toolbar_button.setToolTip(text+'. Click to open Mona (Ctrl+Alt+A).')
+            self.ai_toolbar_button.setToolTip((detail or text).rstrip('.')+'. Click to open Mona (Ctrl+Alt+A).')
+        if status=='connected' and not getattr(self,'_mona_link_said',False) and detail:
+            self._mona_link_said=True
+            self._log(detail)
 
     def _apply_mona_presence(self):
         """v0.0.33: the Mona button only when Mona is there (v0.0.36: the app, installed on this computer)."""

@@ -81,6 +81,8 @@ class MonaBridge(QObject):
         self.direct = False
         self.state = {}
         self.status = 'off'
+        self.problem = ''
+        self._last_error = ''
         self._stop = threading.Event()
         self._wake = threading.Event()
         self._threads = []
@@ -125,6 +127,25 @@ class MonaBridge(QObject):
             self.status = status
             self._gui.emit(lambda s=status: self.statusChanged.emit(s))
 
+    def _problem(self, text: str):
+        """0.0.37: why the link is not working, said once in the log and kept for the Mona button and Settings."""
+        if text == getattr(self, 'problem', ''):
+            return
+        self.problem = text
+        if text:
+            self._log('Mona: ' + text, important=True)
+        self._gui.emit(lambda s=self.status: self.statusChanged.emit(s))
+
+    def summary(self) -> str:
+        """One line on the link, for the Mona button and Settings › Updates."""
+        where = getattr(self, 'where', None) or {}
+        if self.status == 'connected':
+            place = 'this computer' if self.direct else where.get('url', 'your server')
+            n = len(self.folders())
+            return (f'Linked with Mona on {place}: {n} folders (scripts, personalisation, results) are on '
+                    "Mona's Code page" + ('' if self.direct else ' and kept in step') + '.')
+        return getattr(self, 'problem', '') or getattr(self, '_last_error', '') or 'Looking for Mona…'
+
     def _log(self, text: str, important=False):
         self._gui.emit(lambda: self.window._log(text, important=important))
 
@@ -148,6 +169,7 @@ class MonaBridge(QObject):
                 self.client = None
                 self._set_status('waiting')
                 self._last_error = str(exc)
+                self._problem(str(exc))
             except Exception as exc:                    # never let the bridge break SPM Studio
                 self._last_error = str(exc)
             self._wake.wait(5)
@@ -157,10 +179,13 @@ class MonaBridge(QObject):
         description = self.app_description(direct=None)
         where = mona_app.link(register=description)
         self.where = where
-        if not where.get('running') or not where.get('url') or not where.get('token'):
+        problem = mona_app.explain(where)
+        if problem:
             self.client = None
+            self._problem(problem)
             self._set_status('registered' if (where.get('register') or {}).get('registered') else 'waiting')
             return
+        self._problem('')
         self.client = Client(where['url'], where['token'])
         self.direct = where.get('mode') == 'local'
         self.engine_key = where.get('mode', '') + ':' + where['url']
