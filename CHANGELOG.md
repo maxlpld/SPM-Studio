@@ -7,6 +7,18 @@ so write it for users. Add new versions **at the top**.
 The internal builds that preceded the GitHub project (0.7.0 – 0.8.3) are documented in
 [`docs/DEVELOPMENT_HISTORY.md`](docs/DEVELOPMENT_HISTORY.md).
 
+## 0.0.37 — 2026-12-13
+
+### The link with Mona works with any Mona app on the PC, and says what it is doing
+
+- SPM Studio's folders did not reach Mona's Code page when the Mona app on this computer was older than 0.18
+  (it has no `link` command), and SPM Studio said nothing. SPM Studio now reads where Mona's engine is from Mona's
+  own settings (your server and this computer's pairing, or the engine on this computer), whatever the version of
+  the app here.
+- When the link cannot work, the log, the Mona button and *Settings › Updates › Mona* say why: the server does not
+  answer, this computer is not paired yet, Mona's engine is too old, or Mona is not running. When it works, they
+  say where the folders are linked.
+
 ## 0.0.36 — 2026-12-12
 
 ### SPM Studio and Mona: two apps that work as one

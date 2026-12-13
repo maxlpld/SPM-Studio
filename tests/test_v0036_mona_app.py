@@ -293,6 +293,7 @@ def test_link_command_of_mona_is_used_and_old_mona_is_told_to_update(tmp_path, m
     old.write_text('#!/bin/sh\necho "usage: agent-hub [-h]"\nexit 2\n')
     old.chmod(0o755)
     monkeypatch.setenv('SPM_MONA_COMMAND', str(old))
+    monkeypatch.setenv('AGENT_HUB_DATA', str(tmp_path / 'no-mona-data'))
     with pytest.raises(mona_app.MonaUnavailable, match='too old'):
         mona_app.link()
     new = tmp_path / 'agent-hub-new'
