@@ -31,8 +31,7 @@ def setup_env(tmp: Path):
     os.environ.update(HOME=str(tmp / 'home'), SPM_STUDIO_NO_UPDATE_CHECK='1', SPM_STUDIO_AUTOMATED='1',
                       SPM_STUDIO_NO_ONBOARDING='1', SPM_STUDIO_BETA_API='http://127.0.0.1:9',
                       SPM_STUDIO_USE_GH_CLI='0', SPM_ASSISTANT_DATA=str(tmp / 'ai-panel'),
-                      SPM_ASSISTANT_NO_AUTO_REFRESH='1', PYTHON_KEYRING_BACKEND='keyring.backends.fail.Keyring',
-                      SPM_STUDIO_NO_STANDALONE_HUB='1')
+                      SPM_ASSISTANT_NO_AUTO_REFRESH='1', PYTHON_KEYRING_BACKEND='keyring.backends.fail.Keyring')
     (tmp / 'home').mkdir(parents=True, exist_ok=True)
     if os.environ.get('SPM_STUDIO_SRC'):
         sys.path.insert(0, os.environ['SPM_STUDIO_SRC'])
