@@ -217,25 +217,10 @@ prune_old() {
   for t in "${targets[@]}"; do rm -rf -- "$t"; echo "Removed $t"; done
 }
 
-# v0.0.36: Mona (the AI assistant, calendar, to-do, LaTeX, presentations) is its own app, linked with SPM Studio.
-# The "with Mona" download carries a
-# release in mona/ and installs the Mona app from it; otherwise someone who used Mona gets the app (from GitHub).
-mona() {
-  if compgen -G "$ROOT/mona/agent_hub-*.whl" >/dev/null; then
-    "$PY" -m spm_studio.assistant.mona_app install --from "$ROOT/mona" \
-      || echo 'Mona could not be installed now: install it later in SPM Studio › Settings › Updates.'
-  elif [[ "${SPM_WITH_MONA:-}" == 1 ]]; then
-    "$PY" -m spm_studio.assistant.mona_app install \
-      || echo 'Mona could not be installed now: install it later in SPM Studio › Settings › Updates.'
-  else
-    "$PY" -m spm_studio.assistant.mona_app ensure || true
-  fi
-}
-
 case "$MODE" in
   --dry-run) dry_run;;
   --stage) stage;;
-  --activate) activate; mona;;
-  --install) stage; activate; mona;;
+  --activate) activate;;
+  --install) stage; activate;;
   --prune-old) prune_old;;
 esac

@@ -29,9 +29,6 @@ class ExtensionAPI(QObject):
         self._shutdown: dict[str, list] = {}
         self._widgets: dict[str, list] = {}
         self._decorator_owner: dict[int, str] = {}
-        dock = getattr(window, 'ai_dock', None)
-        if dock is not None and hasattr(dock, 'agentState'):
-            dock.agentState.connect(self.assistantState)
 
     def for_extension(self, descriptor: dict) -> 'ExtensionHandle':
         return ExtensionHandle(self, descriptor)
@@ -141,18 +138,15 @@ class ExtensionHandle:
         return self._api.assistantState
 
     def open_assistant(self):
-        dock = getattr(self._api.window, 'ai_dock', None)
-        if dock is not None:
-            dock.first_open()
+        window = self._api.window
+        if hasattr(window, 'open_ai_assistant'):
+            window.open_ai_assistant()
 
     def prefill_assistant(self, text: str):
-        """Put text in the assistant's input box (the user decides to send it)."""
-        dock = getattr(self._api.window, 'ai_dock', None)
-        if dock is not None:
-            try:
-                dock.prefill(text)
-            except AttributeError:
-                pass
+        """Put text in the message box of a new chat of the AI panel (the user decides to send it)."""
+        window = self._api.window
+        if hasattr(window, 'ask_ai'):
+            window.ask_ai(text)
 
     def set_assistant_instructions(self, text: str | None):
         """Tone instructions added (hidden) to the next messages; ``None`` removes them at once."""
@@ -162,15 +156,13 @@ class ExtensionHandle:
         else:
             self._api.assistant_notes.pop(self.id, None)
 
-    # -- to-do
+    # -- to-do (SPM Studio has no to-do list any more; kept so that an older extension does not fail)
     def open_todo_count(self) -> int:
         self._need('todo_read')
-        from spm_studio.assistant.todo_bridge import open_count
-        return open_count()
+        return 0
 
     def open_todo(self):
         self._need('todo_read')
-        self._api.window.open_todo()
 
     # -- tutorial
     def add_tutorial_decorator(self, decorate):

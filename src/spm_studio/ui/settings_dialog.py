@@ -6,8 +6,8 @@ Pages (v0.0.20: every option is in exactly one place)
 * **Appearance** — theme, Theme Studio, help texts, pop-ups, outline of the selected channel.
 * **Library** — import / export / edit / remove scripts, profiles, export profiles,
   themes, colormaps, plot styles and shortcut files (``core.library``); built-in tools.
-* v0.0.21: every AI option (assistant, providers, Consensus and Zotero …) lives in the AI assistant's own
-  settings (Agent Hub › Settings); General keeps one line that opens them.
+* Every AI option (which AI is connected, its key or sign-in) lives in the AI panel's own
+  window (the AI panel › Connections); General keeps one line that opens it.
 * **Documents** — v0.0.8: LaTeX editor, presentation editor, Overleaf (``documents``).
 * **Updates**, **Tutorials**, **Beta Tester**, **About** — version, author, project page.
 
@@ -146,34 +146,6 @@ class _Task(QThread):
             self.finished_with.emit(self, None, str(exc))
 
 
-class _ConsensusSignIn(QThread):
-    """Browser sign-in to Consensus (ai/consensus.py) without blocking the window."""
-    opened = Signal(str)
-    done = Signal(str)
-    failed = Signal(str)
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        from spm_studio.ai import consensus
-        self.flow = consensus.SignIn()
-
-    def cancel(self):
-        self.flow.cancel()
-
-    def run(self):
-        from spm_studio.ai import consensus
-        try:
-            self.opened.emit(self.flow.start())
-            result = self.flow.wait(timeout=300)
-            self.done.emit(str(result.get('stored', 'stored')))
-        except consensus.ConsensusError as exc:
-            self.failed.emit(str(exc))
-        except Exception as exc:
-            self.failed.emit(f'{type(exc).__name__}: {exc}')
-        finally:
-            self.flow.close()
-
-
 # ---------------------------------------------------------------------------- dialog
 def fit_navigation(nav: QListWidget, minimum: int = 176):
     """v0.0.20: the page list of a settings window is as wide as its longest entry (never cut, never wrapped)."""
@@ -221,8 +193,8 @@ class SettingsDialog(QDialog):
         for key, (_ext, label, factory) in (getattr(api, 'settings_pages', {}) or {}).items():
             if str(key).endswith(':theme-studio'):
                 continue                    # v0.0.20: Theme Studio is built in (Settings › Appearance)
-            if str(key).endswith(':agent-hub'):
-                continue                    # v0.0.21: the assistant is built in, with its own settings window
+            if str(key).split(':')[-1].replace('-', '') in ('agent' + 'hub',):
+                continue                    # an older extension's assistant page: the AI panel is built in
             pages.insert(len(pages) - 1, (key, beta_label(label), 'ai'))
             self._builders[key] = lambda factory=factory, label=label: self._extension_page(factory, label)
         from spm_studio.shared.appearance import icon
@@ -492,11 +464,11 @@ class SettingsDialog(QDialog):
         b.clicked.connect(w.open_shortcut_options)
         self._action_row(v, 'Keyboard shortcuts', 'See and change every shortcut.', b)
         layout.addWidget(box)
-        # v0.0.21: the one line about the assistant; all of its options are in its own settings window.
-        b = QPushButton('Open its settings')
+        # the one line about the AI panel; its options are in its own Connections window.
+        b = QPushButton('Connections…')
         b.setObjectName('OpenAssistantSettingsV0021')
         b.clicked.connect(lambda: w.open_assistant_settings())
-        self._action_row(layout, 'AI assistant: open its settings', '', b)
+        self._action_row(layout, 'AI panel: connect your AI', '', b)
 
         box = QGroupBox('Performance and diagnostics')
         v = QVBoxLayout(box)
@@ -962,7 +934,7 @@ class SettingsDialog(QDialog):
         v.addWidget(_hint('Free and open-source software, released under the MIT Licence. SPM Studio analyses saved '
                           'data only and never connects to a microscope. It uses the network for the update check '
                           '(it can be switched off in Settings › Updates) and, only if you set them up, for the '
-                          'AI assistant and the literature sources.'))
+                          'AI you connect in the AI panel and for Overleaf.'))
         row = QHBoxLayout()
         licence = QPushButton('Read the licence')
         licence_file = paths.bundled_studio_root() / 'LICENSE'

@@ -10,12 +10,10 @@
 # It downloads the newest released version (or SPM_VERSION=x.y.z), then runs that version's own
 # installer (install_spm_studio_clean.sh on Linux, install_spm_studio_macos.sh on macOS), which builds
 # the new release next to the current one, self-tests it, and only then switches the launcher.
-# Running it again later updates SPM Studio. Your scans, results, tools, settings and AI accounts are kept.
+# Running it again later updates SPM Studio. Your scans, results, tools, settings and AI connections are kept.
 #
 # Options (environment variables):  SPM_VERSION=0.0.1   SPM_INSTALL_ARGS=--stage   SPM_REPO=owner/name
 #                                    SPM_SKIP_SYSTEM_PACKAGES=1 (no apt check)
-#                                    SPM_WITH_MONA=1 / 0 (add Mona, the AI assistant app, or not; a first install
-#                                    asks; an update keeps Mona when it is there)
 # Private repositories: the GitHub sign-in is taken from SPM_STUDIO_GITHUB_TOKEN, GH_TOKEN, GITHUB_TOKEN
 # or `gh auth token` (SPM_STUDIO_USE_GH_CLI=0 disables the latter). It is sent only to api.github.com,
 # through a temporary file readable only by you (never on the command line), and deleted afterwards.
@@ -109,17 +107,7 @@ if command -v spm-studio >/dev/null 2>&1 || [[ -x "$HOME/.local/bin/spm-studio" 
   say "Updating SPM Studio to $VERSION ($OS) from github.com/$REPO"
 else
   say "Installing SPM Studio $VERSION ($OS) from github.com/$REPO"
-  # v0.0.36: Mona (AI agents, calendar, to-do, LaTeX, presentations) is its own app that works with SPM Studio:
-  # chosen now, or later in Settings › Updates
-  if [[ -z "${SPM_WITH_MONA:-}" ]]; then
-    if ask 'Also install Mona, the AI assistant app (agents, calendar, to-do list, LaTeX, presentations)? It is its own app and works together with SPM Studio; you can add it later in Settings > Updates.'; then
-      SPM_WITH_MONA=1
-    else
-      SPM_WITH_MONA=0
-    fi
-  fi
 fi
-export SPM_WITH_MONA="${SPM_WITH_MONA:-}"
 
 if (( ${#AUTH[@]} )); then   # private: authenticated API archive (GitHub redirects to a signed URL; curl drops the header there)
   URL="$API/zipball/$TAG"

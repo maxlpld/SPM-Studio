@@ -5,8 +5,7 @@
     python tools/theme_shots.py OUT --themes imperial,rebel [--tag after] [--only main,settings]
 
 Screens: main window (empty and with a scan), scan view, export panel, LaTeX and presentation editors, settings,
-Theme Studio, the AI panel (Agent Hub, docked), and Agent Hub's calendar and to-do windows (they follow the theme
-through the host bridge). (From the private beta's Clean-theme tool, v0.0.25.)
+Theme Studio and the AI panel (docked). (From the private beta's Clean-theme tool, v0.0.25.)
 
 The audit (``audit.json`` next to the pictures) lists, per screen: labels and buttons whose text does not fit
 (clipped), rows whose buttons, fields and lists differ in height, and widgets that reach outside their window.
@@ -31,8 +30,8 @@ def setup_env(tmp: Path):
         os.environ[name] = str(tmp / name.lower())
     os.environ.update(HOME=str(tmp / 'home'), SPM_STUDIO_NO_UPDATE_CHECK='1', SPM_STUDIO_AUTOMATED='1',
                       SPM_STUDIO_NO_ONBOARDING='1', SPM_STUDIO_BETA_API='http://127.0.0.1:9',
-                      SPM_STUDIO_USE_GH_CLI='0', AGENT_HUB_DATA=str(tmp / 'agent-hub'),
-                      AGENT_HUB_NO_AUTO_REFRESH='1', PYTHON_KEYRING_BACKEND='keyring.backends.fail.Keyring',
+                      SPM_STUDIO_USE_GH_CLI='0', SPM_ASSISTANT_DATA=str(tmp / 'ai-panel'),
+                      SPM_ASSISTANT_NO_AUTO_REFRESH='1', PYTHON_KEYRING_BACKEND='keyring.backends.fail.Keyring',
                       SPM_STUDIO_NO_STANDALONE_HUB='1')
     (tmp / 'home').mkdir(parents=True, exist_ok=True)
     if os.environ.get('SPM_STUDIO_SRC'):
@@ -238,44 +237,20 @@ def main(argv=None) -> int:
 
         def ai_panel():
             use(theme)
-            win.ai_dock.open_panel()
-            pump(1.5)
-            core = win.ai_dock.core
-            if not core.store.chats() if hasattr(core.store, 'chats') else False:
+            dock = win.open_ai_assistant()
+            pump(1.0)
+            core = win.ai_core
+            if not core.store.chats():
                 chat = core.store.new_chat(project='scripts', title='Fit the lattice of scan 0024')
                 core.store.add_message(chat['id'], 'user', 'Fit the lattice of scan 0024.')
                 core.chatsChanged.emit()
+                dock.assistant.open_chat(chat['id'])
+            pump(0.5)
             shot(theme, '09-ai-panel')
-            win.ai_dock.close_panel()
-
-        def organizer():
-            use(theme)
-            from agent_hub.organizer import shared
-            from agent_hub.ui.organizer.windows import open_window
-            import datetime as dt
-            org = shared()
-            if not org.calendar.events():
-                today = dt.date.today()
-                monday = today - dt.timedelta(days=today.weekday())
-                org.create_event({'title': 'Group meeting', 'start': f'{monday}T10:00:00', 'end': f'{monday}T11:00:00',
-                                  'rrule': 'FREQ=WEEKLY', 'kind': 'meeting',
-                                  'conference': 'https://meet.google.com/abc-defg-hij'})
-                org.create_event({'title': 'Beamtime', 'start': str(monday + dt.timedelta(days=2)), 'all_day': True,
-                                  'end': str(monday + dt.timedelta(days=4))})
-                org.add_task({'title': 'Send the STM images', 'due': f'{monday + dt.timedelta(days=1)}T09:00',
-                              'tags': ['lab']})
-                org.add_task({'title': 'Order tips', 'tags': ['admin']})
-            for screen, which in (('10-calendar', 'calendar'), ('11-todo', 'todo')):
-                w = open_window(which, parent=win, organizer=org)
-                w.resize(1280, 820)
-                if which == 'todo':
-                    w.select_view('all')
-                shot(theme, screen, w)
-                w.close()
+            win.toggle_ai_assistant()
 
         for name, fn in (('main', main_empty), ('scan', main_scan), ('export', export_panel), ('editors', editors),
-                         ('settings', settings), ('theme-studio', theme_studio), ('ai', ai_panel),
-                         ('organizer', organizer)):
+                         ('settings', settings), ('theme-studio', theme_studio), ('ai', ai_panel)):
             step(name, fn)
     (out / f'audit{"-" + tag if tag else ""}.json').write_text(json.dumps(results, indent=1), encoding='utf8')
     print('FAILED STEPS:', failures or 'none', flush=True)

@@ -185,7 +185,7 @@ function Invoke-Activate {
     Write-Host $where
     Write-Host "From a terminal: `"$Launcher`""
     Write-Host "Installed release: $Release"
-    Write-Host 'Mona, the AI assistant: Settings > Updates > Install Mona (or download "SPM Studio with Mona").'
+    Write-Host 'AI panel: the button with the stars. Connect your own AI there (Claude or ChatGPT account, API key, or a local model).'
     Write-Host 'Older releases are kept until you run:  install_spm_studio_windows.bat -Mode PruneOld'
 }
 
@@ -220,27 +220,10 @@ function Invoke-PruneOld {
     $targets | ForEach-Object { Remove-Item -Recurse -Force -LiteralPath $_.FullName; Write-Host "Removed $($_.FullName)" }
 }
 
-# v0.0.36: Mona (the AI assistant, calendar, to-do, LaTeX, presentations) is its own app, linked with SPM Studio.
-# The "with Mona" download carries a
-# release in mona\ and installs the Mona app from it; otherwise someone who used Mona gets the app (from GitHub).
-function Invoke-Mona {
-    $monaDir = Join-Path $Root 'mona'
-    $later = 'Mona could not be installed now: install it later in SPM Studio > Settings > Updates.'
-    if (Get-ChildItem -Path $monaDir -Filter 'agent_hub-*.whl' -ErrorAction SilentlyContinue) {
-        & $Py -X utf8 -m spm_studio.assistant.mona_app install --from $monaDir
-        if ($LASTEXITCODE -ne 0) { Write-Host $later -ForegroundColor Yellow }
-    } elseif ($env:SPM_WITH_MONA -eq '1') {
-        & $Py -X utf8 -m spm_studio.assistant.mona_app install
-        if ($LASTEXITCODE -ne 0) { Write-Host $later -ForegroundColor Yellow }
-    } else {
-        & $Py -X utf8 -m spm_studio.assistant.mona_app ensure
-    }
-}
-
 switch ($Mode) {
     'DryRun'   { Invoke-DryRun }
     'Stage'    { Invoke-Stage }
-    'Activate' { Invoke-Activate; Invoke-Mona }
-    'Install'  { Invoke-Stage; Invoke-Activate; Invoke-Mona }
+    'Activate' { Invoke-Activate }
+    'Install'  { Invoke-Stage; Invoke-Activate }
     'PruneOld' { Invoke-PruneOld }
 }

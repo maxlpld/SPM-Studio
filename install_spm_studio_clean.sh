@@ -117,7 +117,7 @@ EOF
   echo "SPM Studio $VERSION installed successfully."
   echo "Launch: $LAUNCHER"
   echo "Installed release: $RELEASE"
-  echo 'Mona, the AI assistant: Settings › Updates › Install Mona (or download "SPM Studio with Mona").'
+  echo 'AI panel: the button with the stars. Connect your own AI there (Claude or ChatGPT account, API key, or a local model).'
   echo 'Older releases are kept until you run: bash install_spm_studio_clean.sh --prune-old'
 }
 prune_old() {
@@ -138,23 +138,9 @@ prune_old() {
   [[ "$ACK" == 'REMOVE OLD RELEASES' ]] || { echo 'Cancelled';exit 2; }
   for t in "${targets[@]}";do rm -rf -- "$t";echo "Removed $t";done
 }
-# v0.0.36: Mona (the AI assistant, calendar, to-do, LaTeX, presentations) is its own app, linked with SPM Studio.
-# The "with Mona" download carries a
-# release in mona/ and installs the Mona app from it; otherwise someone who used Mona gets the app (from GitHub).
-mona() {
-  if compgen -G "$ROOT/mona/agent_hub-*.whl" >/dev/null; then
-    "$PY" -m spm_studio.assistant.mona_app install --from "$ROOT/mona" \
-      || echo 'Mona could not be installed now: install it later in SPM Studio › Settings › Updates.'
-  elif [[ "${SPM_WITH_MONA:-}" == 1 ]]; then
-    "$PY" -m spm_studio.assistant.mona_app install \
-      || echo 'Mona could not be installed now: install it later in SPM Studio › Settings › Updates.'
-  else
-    "$PY" -m spm_studio.assistant.mona_app ensure || true
-  fi
-}
 case "$MODE" in
  --stage) stage;;
- --activate) activate;mona;;
- --install) stage;activate;mona;;
+ --activate) activate;;
+ --install) stage;activate;;
  --prune-old) prune_old;;
 esac

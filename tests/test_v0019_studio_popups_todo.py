@@ -195,6 +195,6 @@ def _outline_settings_and_order_of_channel_tiles(window, app):
 
 
 def test_main_window_studio_outline_and_todo(window, app):
-    """One main window for the checks (0.0.36: the to-do list is in Mona) (window creation is slow on CI runners)."""
+    """One main window for the checks (window creation is slow on CI runners)."""
     _studio_theme_applies_overlay_and_tones(window, app)
     _outline_settings_and_order_of_channel_tiles(window, app)

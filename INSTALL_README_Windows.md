@@ -1,10 +1,10 @@
 # SPM Studio 0.0.1 — install on Windows 10 / 11
 
 Download: **`SPM-Studio-0.0.1.zip`** from the repository's *Releases* page (one archive for every operating system; for a private repository you must be signed in to GitHub)
-(same application and AI assistant as the Ubuntu and macOS versions).
+(the same application as the Ubuntu and macOS versions).
 
 The zip contains only the application source: no virtual environment, no API keys, no login tokens, no AI
-chat history, no personal scans/results, no Pi configuration. It was checked for secrets before release.
+chat history, no personal scans/results, no AI sign-in. It was checked for secrets before release.
 
 ## Easiest: one command (installs or updates)
 
@@ -69,34 +69,26 @@ Start menu › **SPM Studio** (or the desktop icon). From a terminal:
 & "$env:LOCALAPPDATA\SPMStudio\bin\spm-studio.cmd"
 ```
 
-## Connecting the AI assistant
+## Connecting an AI (optional)
 
-The scientific application needs **no** Pi, Ollama, API key or Node.js. To use the assistant, click
-**Assistant** in the header; the first time, a dialog offers:
+The scientific application needs no AI, no API key and nothing else to install. To use the AI panel, click the
+button with the stars in the header, then *Connections…*:
 
-- **Set up Pi** (pre-selected when no Pi is installed) — *Start guided setup…* does everything:
-  private Node.js if needed (from nodejs.org, checksum-verified), Pi + smart routing + subagents, and
-  *Install Git for Windows* if Git Bash is missing (Pi uses it to run commands). Then sign in with
-  ChatGPT Plus/Pro or GitHub Copilot in your browser (a small window opens with the exact command to type),
-  or paste an API key; choose models; then it asks **“Would you like a small local AI model to pre-classify
-  your requests…?”** — if yes it checks your RAM/GPU, proposes three models, installs Ollama (winget or the
-  official installer), downloads the model and tests it. Ends with a real test message.
-- **My Pi** — reuse an existing Pi (`pi.cmd`) with its own configuration, unchanged.
-- **Claude / Codex** — Claude Code (official installer) or OpenAI Codex CLI with their own sign-in.
-- **Cloud API** — direct chat with OpenAI / Anthropic / Gemini / OpenRouter / local Ollama (key stored in
-  Windows Credential Manager).
-- **Later** — assistant off.
+- **Sign in with your browser** — your Claude or ChatGPT account, through the provider's own command-line
+  program (the window shows the one-line install command and opens the sign-in). The AI can then read and change
+  the files of the project a chat is in.
+- **A cloud AI with an API key** — Anthropic, OpenAI, Gemini, OpenRouter, Mistral, DeepSeek or a compatible
+  server (the key goes to the system keyring).
+- **A local AI** — Ollama, LM Studio, llama.cpp: nothing leaves the computer.
 
-The first time an agent opens it asks once whether it may work in
-`%USERPROFILE%\.local\share\spm-studio-ai\scripts` (the Tools folder). Say yes to let it create/edit analysis
-tools there. Full guide: `docs\AI_ASSISTANT_SETUP.md`.
+You choose the model and the effort by hand in the message box. Start a chat in the built-in **Scripts** project
+and ask for a script: the AI reads the guide of the scripts folder and builds it there.
+Full guide: `docs/AI_ASSISTANT_SETUP.md`.
 
-## LaTeX editor and presentation editor (optional, 0.0.8)
+## Figures to Overleaf (optional)
 
-Switch them on in *Settings › Documents*. The LaTeX editor compiles with **MiKTeX**
-(https://miktex.org/download — allow it to install missing packages on the fly) or TeX Live. Overleaf sync
-needs **Git for Windows** (https://git-scm.com/download/win). LaTeX boxes of the presentation editor use
-the same TeX installation. Details: [`docs/DOCUMENTS.md`](docs/DOCUMENTS.md).
+*Settings › Documents*: add your Overleaf Git token and your projects; *Export…* can then upload figures. Git
+must be installed (https://git-scm.com/download/win). Details: [`docs/DOCUMENTS.md`](docs/DOCUMENTS.md).
 
 ## Push-to-talk voice input
 
@@ -109,7 +101,7 @@ Microphone › Let desktop apps access your microphone*.
 | What | Folder |
 |---|---|
 | Application (replaceable) | `%LOCALAPPDATA%\SPMStudio` |
-| Tools, results, AI conversations, private Node.js/Pi | `%USERPROFILE%\.local\share\spm-studio-ai` |
+| Tools, results, chats of the AI panel | `%USERPROFILE%\.local\share\spm-studio-ai` |
 | Settings, themes, profiles | `%USERPROFILE%\.config\spm-studio-ai` |
 | Crash log | `%USERPROFILE%\.cache\spm-studio-ai\crash.log` |
 
@@ -122,7 +114,7 @@ cd $HOME\Downloads\SPM-Studio-0.0.1
 .\uninstall_spm_studio_windows.bat -Apply -RemoveAiRuntime # also SPM's private Node.js/Pi program files
 ```
 
-Your data, AI sign-ins/keys, Ollama and its models are always kept.
+Your data and your AI connections are always kept.
 
 ## Troubleshooting
 
@@ -131,4 +123,3 @@ Your data, AI sign-ins/keys, Ollama and its models are always kept.
 - **Typing `python` opens the Microsoft Store**: that is the Store stub; the installer ignores it — install
   a real Python as above.
 - **`SMOKE FAILED`**: nothing switched; delete `%LOCALAPPDATA%\SPMStudio\releases\0.0.1` and retry.
-- **Assistant says Pi cannot run commands**: install Git for Windows (button in the setup) and reconnect.

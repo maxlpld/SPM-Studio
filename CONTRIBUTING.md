@@ -48,7 +48,8 @@ pass**; if a scientific result changes on purpose, explain why in the pull reque
 |---|---|
 | `src/spm_studio/core/` | readers (`io.py`, `sxm_native.py`), processing, export, registry, paths, updates |
 | `src/spm_studio/ui/` | Qt main window, panels, dialogs |
-| `src/spm_studio/ai/` | assistant: Pi RPC, CLI agents, direct API providers, setup wizards, plugin staging |
+| `src/spm_studio/assistant/` | the AI panel: connections, model lists, chats, projects, usage rings |
+| `src/spm_studio/ai/` | shared helpers: key store, platform utilities |
 | `scripts/` | analysis tools copied to the user's scripts folder; contract in `docs/MODULE_API.md` |
 | `customization/` | factory themes, colour maps, profiles, presets, shortcuts |
 | `tests/` | pytest suite |

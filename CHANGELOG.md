@@ -7,55 +7,94 @@ so write it for users. Add new versions **at the top**.
 The internal builds that preceded the GitHub project (0.7.0 – 0.8.3) are documented in
 [`docs/DEVELOPMENT_HISTORY.md`](docs/DEVELOPMENT_HISTORY.md).
 
+## 0.0.38 — 2026-12-14
+
+### SPM Studio has its own AI panel: connect your AI and work
+
+SPM Studio is about image processing and analysis again, with one simple AI panel of its own. It is no longer
+linked with any other app, and there is one download for everyone.
+
+- **The AI button** shows the stars only. It opens the AI panel inside SPM Studio (Ctrl+Alt+A).
+- **Connect your own AI** in *Connections…*: sign in with your browser (your Claude or ChatGPT account, through
+  the provider's own program), a cloud AI with an API key, or a local AI. Several can be connected at once.
+- **You choose, by hand.** The message box lists every connected AI with the models your account offers now — the
+  list is read from the provider, so a new model appears without an update of SPM Studio — and, in its own menu,
+  the effort levels of that model. Nothing is chosen, switched or optimised for you.
+- **Chats**: new chats, several open at once (tabs, side by side, grid), the whole history on the left, files and
+  pictures attached, the open scan added with one click, and the microphone.
+- **Projects that know SPM Studio.** *Scripts* and *Personalisation* are built in: a chat there works in that
+  folder, and the AI is given its guide (how a script or a profile is built, where it goes, the checks to run).
+  Connect your account, open *Scripts*, write what you want. You can add projects of your own.
+- **Usage rings**: for each AI connected with a subscription, the share used of the 5-hour window and of the week,
+  as the provider reports them.
+- **Safety, as before**: an AI changes files only in the folder of the chat's project without asking; anything
+  else asks, and anything that would leave the computer asks every time. API keys are in the system keyring.
+
+### Export on Windows
+
+- An export that could not write its file looked finished and left only a line in the log. SPM Studio now checks
+  before it renders that the file can be written (open in another program, read-only folder, path too long for
+  Windows), and a failed export opens a window that says why.
+- File names proposed by Export keep only characters every system accepts, and are shorter.
+- The PDF and SVG writers no longer end silently when the file cannot be created.
+
+### Removed
+
+- Everything of the separate assistant app: its button, its install in *Settings › Updates*, the link with it,
+  the "with / without" downloads and the question of the installers, the LaTeX and presentation destinations of
+  Export (Overleaf stays).
+- The Pi setup, the local Judge and automatic routing between models.
+- The Consensus and Zotero lookups, which had no settings page any more.
+
 ## 0.0.37 — 2026-12-13
 
-### The link with Mona works with any Mona app on the PC, and says what it is doing
+### The link with the assistant app works with any version of the assistant app on the PC, and says what it is doing
 
-- SPM Studio's folders did not reach Mona's Code page when the Mona app on this computer was older than 0.18
-  (it has no `link` command), and SPM Studio said nothing. SPM Studio now reads where Mona's engine is from Mona's
+- SPM Studio's folders did not reach the assistant app's Code page when the assistant app on this computer was older than 0.18
+  (it has no `link` command), and SPM Studio said nothing. SPM Studio now reads where the assistant app's engine is from the assistant app's
   own settings (your server and this computer's pairing, or the engine on this computer), whatever the version of
   the app here.
-- When the link cannot work, the log, the Mona button and *Settings › Updates › Mona* say why: the server does not
-  answer, this computer is not paired yet, Mona's engine is too old, or Mona is not running. When it works, they
+- When the link cannot work, the log, the assistant app button and *Settings › Updates* say why: the server does not
+  answer, this computer is not paired yet, the assistant app's engine is too old, or the assistant app is not running. When it works, they
   say where the folders are linked.
 
 ## 0.0.36 — 2026-12-12
 
-### SPM Studio and Mona: two apps that work as one
+### SPM Studio and the assistant app: two apps that work as one
 
-- **Mona is its own app now.** The Mona button (Ctrl+Alt+A) opens the Mona app itself — no more Mona inside SPM
-  Studio. *SPM Studio with Mona* (downloads, one-command installer, *Settings › Updates › Mona*) installs the full
-  Mona app with its own launcher. Each works alone; with both, they work together.
-- **Your scripts in Mona's Code page, by category.** SPM Studio registers its folders with the Mona you use —
+- **The assistant app is its own app now.** The assistant app button (Ctrl+Alt+A) opens the assistant app itself — no longer a panel inside SPM
+  Studio. *SPM Studio with the assistant app* (downloads, one-command installer, *Settings › Updates*) installs the full
+  assistant app with its own launcher. Each works alone; with both, they work together.
+- **Your scripts in the assistant app's Code page, by category.** SPM Studio registers its folders with the assistant app you use —
   *Scripts* (yours, and the built-in ones), *Personalisation* (themes, export profiles, colour maps, templates …)
   and *Results* of the folder you work in — each with its guide for the agents.
-- **Works from anywhere.** With Mona on a server, SPM Studio keeps Mona's copy of these folders in step both
-  ways: a script Mona patched from your phone is in SPM Studio when you open it again. A file changed on both
-  sides keeps both versions (`<name>.from-mona.<ext>`).
-- **Mona can work with the open SPM Studio**: it sees what is open (scan, channels, script, newest results) and
+- **Works from anywhere.** With the assistant app on a server, SPM Studio keeps the assistant app's copy of these folders in step both
+  ways: a script the assistant app patched from your phone is in SPM Studio when you open it again. A file changed on both
+  sides keeps both versions (a copy with its own name).
+- **The assistant app can work with the open SPM Studio**: it sees what is open (scan, channels, script, newest results) and
   can read it, reload or run a script with options and look at the result, open a scan, or export the open scan
   into a LaTeX project or a presentation.
 
-### LaTeX and presentations moved to Mona
+### LaTeX and presentations moved to the assistant app
 
-- The **LaTeX editor** and the **presentation editor** are now pages of Mona, with the same options — so you can
-  write from your phone too, and ask Mona to write or correct your document or slides. Your projects are copied
-  into Mona once; the originals stay.
-- **Export…** can still put a figure into a LaTeX project or a presentation (of Mona, while it runs), and into
+- The **LaTeX editor** and the **presentation editor** are now pages of the assistant app, with the same options — so you can
+  write from your phone too, and ask the assistant app to write or correct your document or slides. Your projects are copied
+  into the assistant app once; the originals stay.
+- **Export…** can still put a figure into a LaTeX project or a presentation (of the assistant app, while it runs), and into
   Overleaf.
 
 ### Removed (as asked)
 
-- The **Calendar**, **To-do**, **LaTeX** and **Slides** buttons (they are in Mona), the docked Mona panel, and the
+- The **Calendar**, **To-do**, **LaTeX** and **Slides** buttons (they are in the assistant app), the docked assistant panel, and the
   LaTeX, presentation and to-do settings of *Settings › Documents* (Overleaf and templates stay). Also in
   SPM Studio without AI.
 
 ## 0.0.35 — 2026-12-12
 
-### Mona's panel no longer closes SPM Studio
+### The assistant app's panel no longer closes SPM Studio
 
 - Opening the AI panel could close SPM Studio at once (a crash of PySide6 6.12 with web pages inside the app). Fixed
-  in SPM Studio and in Mona 0.17, so either update is enough.
+  in SPM Studio and in the assistant app 0.17, so either update is enough.
 - 0.0.34 was never published (its release step failed); everything of it is in this version.
 
 ### Every script works the same way
@@ -80,8 +119,8 @@ The internal builds that preceded the GitHub project (0.7.0 – 0.8.3) are docum
 - Built-in scripts update by themselves when you have not changed them; edited ones are kept (Tools › Restore
   built-in tools replaces them, with a backup). Deleted ones stay deleted.
 - **One guide for people and AI agents**: `README.md` in the scripts folder explains how to build or adapt a script
-  and every personalisation file. Give it to any AI; Mona reads it before creating or changing anything.
-- Mona's Code page lists each kind of personalisation (profiles, themes, colormaps …) with its guide.
+  and every personalisation file. Give it to any AI; the assistant app reads it before creating or changing anything.
+- The assistant app's Code page lists each kind of personalisation (profiles, themes, colormaps …) with its guide.
 
 ### Shorter tutorial
 
@@ -89,75 +128,75 @@ The internal builds that preceded the GitHub project (0.7.0 – 0.8.3) are docum
 
 ## 0.0.34 — 2026-12-11
 
-### SPM Studio's folders on Mona's Code page
+### SPM Studio's folders on the assistant app's Code page
 
-- With Mona 0.16 or newer, Mona's **Code** page lists SPM Studio's folders under *SPM Studio*: your scripts (with
+- With the assistant app 0.16 or newer, the assistant app's **Code** page lists SPM Studio's folders under *SPM Studio*: your scripts (with
   `README_SCRIPT.md`), the personalisation, the app's own scripts and guides, documents, LaTeX, slides, data,
-  settings and the changes in progress. One click opens a folder with its files, the editor, Run and Mona, so the
+  settings and the changes in progress. One click opens a folder with its files, the editor, Run and the assistant app, so the
   scripts, the `.md` guides and the personalisation are right there to read or change.
-- Nothing changes with an older Mona; update Mona in Mona › Settings › Updates.
+- Nothing changes with an older the assistant app; update the assistant app in the assistant app › Settings › Updates.
 
 ## 0.0.33 — 2026-12-09
 
-### Mona is a module: install it or not, and it updates on its own
+### The assistant app is a module: install it or not, and it updates on its own
 
 - **Two downloads.** Each release has *SPM-Studio-0.0.33.zip* (SPM Studio alone) and
-  *SPM-Studio-0.0.33-with-Mona.zip* (with Mona, the AI assistant with the calendar, the to-do list and e-mail).
-  The one-command installer asks at the first install whether to add Mona.
-- **Install or uninstall Mona** at any time in Settings › Updates › *Mona, the AI assistant (module)*. Without Mona,
-  SPM Studio shows nothing of it: no Mona button, no menu entry, no to-do list or calendar. Uninstalling keeps
-  Mona's chats, notes, calendar and settings on the computer, so installing it again brings everything back.
-- **Mona updates on its own** (Mona › Settings › Updates), and SPM Studio's updates never change it: Mona lives in
-  its own folder, outside SPM Studio's install. A new Mona needs no new SPM Studio, and the other way round.
-  SPM Studio uses the newest Mona that fits it: the module, or the standalone Mona app on the same computer.
-- **Mona follows SPM Studio's theme**, and changes with it when you pick another theme in SPM Studio.
-- **Updating from 0.0.32 or earlier** (Mona came inside SPM Studio): if you used Mona, the installer (or the first
+  a second archive (with the assistant app, the AI assistant with the calendar, the to-do list and e-mail).
+  The one-command installer asks at the first install whether to add the assistant app.
+- **Install or uninstall the assistant app** at any time in Settings › Updates › *the assistant app, the AI assistant (module)*. Without the assistant app,
+  SPM Studio shows nothing of it: no assistant button, no menu entry, no to-do list or calendar. Uninstalling keeps
+  the assistant app's chats, notes, calendar and settings on the computer, so installing it again brings everything back.
+- **The assistant app updates on its own** (the assistant app › Settings › Updates), and SPM Studio's updates never change it: it lives in
+  its own folder, outside SPM Studio's install. A new the assistant app needs no new SPM Studio, and the other way round.
+  SPM Studio uses the newest the assistant app that fits it: the module, or the standalone the assistant app on the same computer.
+- **The assistant app follows SPM Studio's theme**, and changes with it when you pick another theme in SPM Studio.
+- **Updating from 0.0.32 or earlier** (the assistant app came inside SPM Studio): if you used the assistant app, the installer (or the first
   start) installs it as a module for you; your chats and settings are where they were.
-- Every Mona installation is checked before it is used: the SHA-256 of the download against the release's checksum
-  file and its pin, the package files against the pin, and Mona's host contract.
+- Every the assistant app installation is checked before it is used: the SHA-256 of the download against the release's checksum
+  file and its pin, the package files against the pin, and the assistant app's host contract.
 
 ## 0.0.32 — 2026-12-08
 
-### Mona: the AI assistant inside SPM Studio is now Mona (Agent Hub 0.10)
+### The AI assistant inside SPM Studio is now an app of its own
 
-- **Mona is here.** The assistant is now called Mona, with its black cat, the new logo and the quiet black-and-white
-  look. The toolbar button says Mona; the panel shows the same Mona as the app, the browser and the iPhone. The
-  0.0.31 changes (calendar, to-do and notes from the same engine, the panel opening what the Mona app opens, one
-  pairing for every window) now really come with the Mona inside SPM Studio.
-- **Pair once.** A device stays signed in; the panel connects by itself when the Mona app on this computer is
+- **The assistant app is here.** The assistant is now called the assistant app, with its black cat, the new logo and the quiet black-and-white
+  look. The toolbar button says the assistant app; the panel shows the same the assistant app as the app, the browser and the iPhone. The
+  0.0.31 changes (calendar, to-do and notes from the same engine, the panel opening what the assistant app opens, one
+  pairing for every window) now really come with the assistant app inside SPM Studio.
+- **Pair once.** A device stays signed in; the panel connects by itself when the assistant app on this computer is
   paired with your server.
 - **Auto picks a model that can answer** (an agent without an account is skipped) and matches its strength to the
   request: a quicker model for short questions, the strongest for development work.
-- **Personalisation** (Mona › Settings): Mona, Mona Night and all SPM Studio themes; inside SPM Studio "Mona
-  (automatic)" keeps SPM Studio's colours.
+- **Personalisation** (in the assistant app's settings): its own two themes and all SPM Studio themes; inside SPM Studio
+  the automatic choice keeps SPM Studio's colours.
 - **Add a device from any device**, the research crew of the Daily Paper, usage shown as the fish, the kibble bowl
-  and the yarn, and everything else of Mona 0.9 and 0.10.
-- Newer Mona versions arrive automatically in SPM Studio updates; Mona can also be updated on its own from its
+  and the yarn, and everything else of the assistant app 0.9 and 0.10.
+- Newer assistant app versions arrive automatically in SPM Studio updates; the assistant app can also be updated on its own from its
   Settings › Updates.
 
 ## 0.0.31 — 2026-12-08
 
-### Agent Hub 0.9.2: the same Agent Hub everywhere, notes on every device, a research crew that learns
+### The assistant 0.9.2: the same the assistant everywhere, notes on every device, a research crew that learns
 
-- **Calendar, to-do and notes are Agent Hub's, everywhere.** The To-do and Calendar buttons now open the same Agent
+- **Calendar, to-do and notes are the assistant's, everywhere.** The To-do and Calendar buttons now open the same Agent
   Hub pages as the app, the browser and the iPhone, from the same engine. With your own server ("My server" in
-  Agent Hub's settings) you see there exactly what you wrote on the phone: start on the train, continue on the PC.
+  the assistant's settings) you see there exactly what you wrote on the phone: start on the train, continue on the PC.
   The notes are a page of their own in the panel (Notes), saved by themselves; a change made meanwhile on another
   device is never overwritten. With the native interface chosen, the windows are the native ones, as before.
-- **The panel opens what the Agent Hub app opens**: your server when you use one, otherwise this computer.
-- **Pair once.** When the Agent Hub app on this computer is already paired with your server, the panel in SPM Studio
+- **The panel opens what the assistant app opens**: your server when you use one, otherwise this computer.
+- **Pair once.** When the assistant app on this computer is already paired with your server, the panel in SPM Studio
   connects by itself (the pairing is kept in the system keyring), and the other way round.
 - **Reminders come from where the calendar lives**: with your server, it reminds you on all your devices, so SPM
   Studio no longer shows reminders from an old copy on this computer.
 - **The research crew.** The Daily Paper now trains five research agents — Scout, Reader, Explainer, Synthesist and
   Critic — that learn from every edition and help Claude Code, Codex and Pi when you write, look for sources or want
-  something explained (Agent Hub › Settings › Daily Paper › Research crew).
-- Agent Hub 0.9.2 also brings everything since 0.8: the Daily Paper, the web interface by default, the new app icon,
+  something explained (the assistant › Settings › Daily Paper › Research crew).
+- The assistant 0.9.2 also brings everything since 0.8: the Daily Paper, the web interface by default, the new app icon,
   one-command installers and one Update button for your server.
 
 ## 0.0.30 — 2026-12-06
 
-### Agent Hub 0.8: any file, visible uploads, project files that teach the assistant your tasks
+### The assistant 0.8: any file, visible uploads, project files that teach the assistant your tasks
 
 - **Give the assistant any file**: PDFs (also the form fields), spreadsheets (ODS, XLSX, CSV), documents (ODT,
   DOCX), slides, e-mails, archives, images. Before, only small text files could be attached and the others were
@@ -232,7 +271,7 @@ The internal builds that preceded the GitHub project (0.7.0 – 0.8.3) are docum
 - A small colour swatch beside each name in the theme menu and in Settings › Appearance. Theme Studio lists every
   built-in theme and can edit a copy of one.
 
-### Agent Hub 0.7
+### The assistant 0.7
 
 - **The calendar creates events again** (the editor did not open), with event types (Event, Task, Meeting, Out of
   office, Focus time), a Video call field that recognises Zoom, Teams, Meet, Webex and other links, and a meeting
@@ -244,17 +283,17 @@ The internal builds that preceded the GitHub project (0.7.0 – 0.8.3) are docum
 
 ## 0.0.24 — 2026-12-01
 
-### Agent Hub 0.6: clearer settings, easy skill installs, updates on its own
+### The assistant 0.6: clearer settings, easy skill installs, updates on its own
 
 - **Literature, not "SPM Studio".** In the assistant's settings, the page with Consensus and Zotero is called
   "Literature" again, with the book icon. The confusing "Connections · From SPM Studio" box is gone. The page uses
   SPM Studio's flat sections (no box inside a box), the "Advanced" parts open and close with a chevron, the help
   text is shown in full, and empty lines no longer leave gaps.
-- **Agent Hub can be updated on its own**, without waiting for an SPM Studio release: the assistant's Updates page
-  shows the version that comes with SPM Studio and the one in use, and "Check for Agent Hub updates" downloads a
+- **The assistant can be updated on its own**, without waiting for an SPM Studio release: the assistant's Updates page
+  shows the version that comes with SPM Studio and the one in use, and "Check for the assistant updates" downloads a
   newer release, checks it and keeps it in your user folder (never in SPM Studio's install folder). SPM Studio uses
   the newest version that fits it at its next start; if that version fails it uses its own copy and says so in one
-  line. "Return to the bundled version" and "Use the previous version" go back, and a newer Agent Hub that comes with
+  line. "Return to the bundled version" and "Use the previous version" go back, and a newer the assistant that comes with
   an SPM Studio update replaces older downloaded ones. "Check for SPM Studio updates" is still on the same page.
 - **Add a skill by pasting what the skills website shows** (a GitHub address, `owner/repo`, `npx skills add …`, or a
   SKILL.md), with a preview of its files before it is installed. Commands are read, never run.
@@ -271,7 +310,7 @@ The internal builds that preceded the GitHub project (0.7.0 – 0.8.3) are docum
 
 ## 0.0.23 — 2026-11-30
 
-### Agent Hub 0.5: it works with your real tools, clearer settings, a calmer look
+### The assistant 0.5: it works with your real tools, clearer settings, a calmer look
 
 - **The assistant answers with the tool you chose and says so.** Pi, Claude Code, Codex and local models were
   checked end to end; every reply shows which one answered and which model it used.
@@ -286,21 +325,21 @@ The internal builds that preceded the GitHub project (0.7.0 – 0.8.3) are docum
   options (literature sources) are on a page named "SPM Studio", and SPM Studio's Pi setup is under Agents › Pi.
 - **Calmer panel**: a thin spinner while working, a line warning icon when a chat waits for you or failed, a small
   dot for an unread reply; a small line cross to close a tab; fewer toolbar icons; a clean model selector.
-- **One assistant for SPM Studio and the Agent Hub app**, whichever you installed first: same chats, accounts,
+- **One assistant for SPM Studio and the assistant app**, whichever you installed first: same chats, accounts,
   settings and skills, and one engine (the one already running is used).
-- The assistant's Updates page points to SPM Studio's own update check (Agent Hub comes with SPM Studio).
-- Behind the scenes: a workflow now bundles every new Agent Hub release after testing it on Linux, Windows and
+- The assistant's Updates page points to SPM Studio's own update check (the assistant comes with SPM Studio).
+- Behind the scenes: a workflow now bundles every new the assistant release after testing it on Linux, Windows and
   macOS, and opens a pull request (or an issue when a test fails).
 
 ## 0.0.22 — 2026-11-29
 
-### Agent Hub 0.4: the same assistant in SPM Studio, your browser and your iPhone
+### The assistant 0.4: the same assistant in SPM Studio, your browser and your iPhone
 
-- **The assistant now runs on its own engine** (Agent Hub 0.4, bundled and verified by hash). Agent runs belong to
+- **The assistant now runs on its own engine** (bundled and verified by hash). Agent runs belong to
   the engine, so a reply keeps going when you close the panel; after a restart, a reply that was cut off is marked
   *interrupted* with a **Resume** button.
 - **New web interface, optional.** In the assistant's settings (General › Interface) you can switch the panel to
-  the new interface — the same pages as the Agent Hub app, a browser and the iPhone — with SPM Studio's colours,
+  the new interface — the same pages as the assistant app, a browser and the iPhone — with SPM Studio's colours,
   the active scan as context, Ctrl+Alt+A, and detach / re-dock. The classic look stays the default for now.
 - **Your phone and a home server.** The assistant can run on a home server or a VPS and be used from SPM Studio
   and from the iPhone (add it to the home screen; notifications for approvals, finished replies and reminders).
@@ -312,15 +351,15 @@ The internal builds that preceded the GitHub project (0.7.0 – 0.8.3) are docum
   a card that shows the files first.
 - Still guaranteed: the assistant never sends an e-mail or anything else for you without your click, whichever
   device you use; usage limits are shown only as reported by the provider.
-- If a future Agent Hub is incompatible, the assistant's place shows a clear message and SPM Studio keeps working.
-- For maintainers: `tools/update_agent_hub.py` updates the bundled Agent Hub from a release (hash checks, tests,
+- If a future the assistant is incompatible, the assistant's place shows a clear message and SPM Studio keeps working.
+- For maintainers: a script of the repository updates the bundled the assistant from a release (hash checks, tests,
   commit only when green).
 
 ## 0.0.21 — 2026-11-29
 
 ### A new AI assistant, and a calendar, a to-do list and e-mail
 
-The assistant is now built on the **Agent Hub** engine. Everything the classic panel did is still there, and much
+The assistant is now built on the **the assistant** engine. Everything the classic panel did is still there, and much
 more. Your conversations and choices from the classic assistant are copied over the first time you open it (the
 originals stay untouched, so going back to 0.0.x still works).
 

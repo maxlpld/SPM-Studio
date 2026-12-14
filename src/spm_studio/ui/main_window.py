@@ -116,13 +116,6 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle('SPM Studio')
         self.resize(1340,860)
-        # v0.0.36: Mona (the AI assistant, calendar, to-do list, LaTeX and presentations) is its own app. When it is
-        # installed SPM Studio works together with it (assistant/mona_bridge.py); without it nothing of it is shown
-        from spm_studio.assistant import mona_app
-        import os as _os
-        # v0.0.37: Mona counts as there when its app is installed here, or when it was set up on this computer
-        self.mona_available=(mona_app.installed() or (mona_app.known_to_this_computer() and not _os.environ.get(mona_app.COMMAND_ENV))) and (not paths.automated_run() or bool(_os.environ.get(mona_app.COMMAND_ENV)))
-        self.mona=None
         self.setAcceptDrops(True)
         self.settings=QSettings('SPM Studio','SPM Studio AI 0.7')
         # Existing persistent records from pre-v0.5.1 must never restore a scan
@@ -256,11 +249,10 @@ class MainWindow(QMainWindow):
         self._update_crop_buttons()
         self._create_actions()
         self._create_ai_dock()
-        # v0.0.8: the hub links this window, the LaTeX / presentation editors and the assistant.
+        # the hub delivers exported figures to an Overleaf project (Settings › Documents)
         from spm_studio.documents.ui.hub import hub as _document_hub
         self.documents=_document_hub()
         self.documents.set_main_window(self)
-        self.refresh_document_buttons()
         # v0.0.20: Theme Studio is part of SPM Studio (the copy of the beta extension is not activated).
         from spm_studio import theme_studio
         theme_studio.shadow_beta_extension()
@@ -484,22 +476,21 @@ class MainWindow(QMainWindow):
                                       'on different scans, side by side, as a table and a chart')
         self.compare_tool.setObjectName('CompareResultsV0020')
         self.compare_tool.clicked.connect(self.compare_button.click)
-        self.ai_toolbar_button=QPushButton('Mona')
+        # v0.0.38: the AI panel is SPM Studio's own: connect your AI (browser sign-in, API key or a local AI) and chat
+        # next to the scans. The button shows the stars only.
+        self.ai_toolbar_button=tool_button('','ai','AI: connect your own AI and chat with it next to your scans '
+                                           '(Ctrl+Alt+A)',icon_only=True,checkable=True)
         self.ai_toolbar_button.setObjectName('AiAssistantToggleV08')
-        self.ai_toolbar_button.setProperty('flat',True)
-        # v0.0.36: opens Mona, the app (or brings it forward); it works on SPM Studio's scripts, results and documents
-        self.ai_toolbar_button.setToolTip('Open Mona, your AI assistant (its own app, working together with SPM '
-                                          'Studio: scripts, results, LaTeX, presentations; Ctrl+Alt+A)')
-        set_icon(self.ai_toolbar_button,'ai')
-        self.ai_toolbar_button.clicked.connect(self.open_mona)
+        self.ai_toolbar_button.setAccessibleName('AI')
+        self.ai_toolbar_button.clicked.connect(self.toggle_ai_assistant)
         # v0.0.5: the menu bar is gone. Logs get a visible toggle, and everything that had no other
         # place lives behind one gear button (Settings).
         self.logs_toolbar_button=tool_button('Logs','logs','Show / hide the Logs panel (run output and result files)',
                                              checkable=True)
         self.logs_toolbar_button.setObjectName('LogsToggleV005')
         self.logs_toolbar_button.clicked.connect(self._toggle_logs)
-        self.settings_button=tool_button('','gear','Settings: library, theme, documents, shortcuts, updates, about '
-                                         '(the AI assistant has its own settings)',icon_only=True)
+        self.settings_button=tool_button('','gear','Settings: library, theme, documents, shortcuts, updates, about',
+                                         icon_only=True)
         self.settings_button.setObjectName('SettingsGearV005')
         self.settings_button.setAccessibleName('Settings')
         from PySide6.QtCore import QSize as _QSize
@@ -515,25 +506,6 @@ class MainWindow(QMainWindow):
         self.topbar.addWidget(self.export_tool)
         self.topbar.addWidget(separator())
         self.topbar.addWidget(self.compare_tool)
-        # v0.0.8: shown only when switched on in Settings › Documents.
-        self.latex_button=tool_button('LaTeX','latex','LaTeX editor: new project, open, import (Overleaf-like, live PDF)')
-        self.latex_button.setObjectName('OpenLatexEditorV008')
-        self.latex_button.clicked.connect(self.open_latex_editor)
-        self.slides_button=tool_button('Slides','slides','Presentation editor: new presentation, open, import')
-        self.slides_button.setObjectName('OpenSlidesEditorV008')
-        self.slides_button.clicked.connect(self.open_slides_editor)
-        self.todo_button=tool_button('To-do','todo','To-do list & notes: lists, deadlines, tags, priorities, '
-                                     'subtasks; tasks with a deadline appear in the calendar (own window)')
-        self.todo_button.setObjectName('OpenTodoV0012')
-        self.todo_button.clicked.connect(self.open_todo)
-        # v0.0.21: calendar (works without any AI connected)
-        self.calendar_button=tool_button('Calendar','calendar','Calendar: day, week, month and schedule views, '
-                                         'reminders, .ics import / export, subscriptions (own window)')
-        self.calendar_button.setObjectName('OpenCalendarV0021')
-        self.calendar_button.clicked.connect(self.open_calendar)
-        # v0.0.36: LaTeX, Slides, Calendar and To-do moved to Mona (its own app): no buttons here any more
-        for moved in (self.latex_button,self.slides_button,self.calendar_button,self.todo_button):
-            moved.hide();moved.setParent(central)
         self.topbar.addWidget(self.logs_toolbar_button)
         self.topbar.addWidget(self.ai_toolbar_button)
         self.topbar.addWidget(separator())
@@ -721,26 +693,6 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage('Ready  ·  Ctrl+Shift+O open project  ·  Ctrl+O add scans  ·  ↑↓ scans  ·  '
                                      '←→ channels  ·  Shift+↑↓ + Enter select several scans')
 
-    # ---- v0.0.8: LaTeX editor, presentation editor, Overleaf (spm_studio/documents)
-    def refresh_document_buttons(self):
-        """v0.0.36: the LaTeX editor, the presentation editor, the calendar and the to-do list are pages of Mona, the
-        app (its LaTeX, Presentations, Calendar and To-do pages, also on the phone): their buttons are gone here."""
-        for name in ('latex_button','slides_button','todo_button','calendar_button'):
-            button=getattr(self,name,None)
-            if button is not None:button.setVisible(False)
-
-    def open_todo(self):
-        return self.open_mona()
-
-    def open_calendar(self):
-        return self.open_mona()
-
-    def open_latex_editor(self):
-        return self.open_mona()
-
-    def open_slides_editor(self):
-        return self.open_mona()
-
     def _result_menu(self,pos):
         from PySide6.QtWidgets import QMenu
         item=self.logs.outputs.itemAt(pos)
@@ -750,8 +702,8 @@ class MainWindow(QMainWindow):
         menu=QMenu(self)
         menu.addAction('Open',lambda:self._show_result(path))
         from spm_studio.documents import settings as doc_settings
-        if doc_settings.any_enabled() or (self.mona is not None and self.mona.live):
-            menu.addAction('Send to LaTeX / presentation (Mona) / Overleaf…',lambda:self.send_result(path))
+        if doc_settings.any_enabled():
+            menu.addAction('Send to Overleaf…',lambda:self.send_result(path))
         menu.addAction('Show in folder',lambda:self._open_directory(Path(path).parent))
         menu.exec(self.logs.outputs.viewport().mapToGlobal(pos))
 
@@ -896,15 +848,14 @@ class MainWindow(QMainWindow):
             self._fit_header()
 
     def set_header_compact(self, mode: str = 'off'):
-        """v0.0.24 hook for extension themes: 'auto' shows the secondary header buttons (Compare, LaTeX, Slides,
-        Calendar, To-do, Logs, Assistant) as icons only while the header does not fit the window, 'on' always,
+        """v0.0.24 hook for extension themes: 'auto' shows the secondary header buttons (Compare, Logs) as icons
+        only while the header does not fit the window, 'on' always,
         'off' (the default, every public theme) never. Tooltips and accessible names keep the full names."""
         self._header_compact = mode if mode in ('off', 'auto', 'on') else 'off'
         self._fit_header()
 
     def _header_secondary(self):
-        names = ('compare_tool', 'latex_button', 'slides_button', 'calendar_button', 'todo_button',
-                 'logs_toolbar_button', 'ai_toolbar_button')
+        names = ('compare_tool', 'logs_toolbar_button')
         return [w for w in (getattr(self, n, None) for n in names) if w is not None]
 
     def _fit_header(self):
@@ -1238,7 +1189,7 @@ class MainWindow(QMainWindow):
         self._action(view,'Logs','panel.logs',self._show_logs)
         self._action(view,'Show / hide logs','view.results',lambda:self.log_dock.setVisible(not self.log_dock.isVisible()))
         view.addSeparator()
-        self._mona_menu_action=view.addAction('Mona (AI assistant)',self.toggle_ai_assistant)
+        view.addAction('AI panel',self.toggle_ai_assistant)
         self._theme_menu=view.addMenu('Theme')
         # ---- Settings
         options=bar.addMenu('Se&ttings')
@@ -1246,7 +1197,7 @@ class MainWindow(QMainWindow):
         self._action(options,'Keyboard shortcuts…','options.shortcuts',self.open_shortcut_options)
         self._action(options,'Export shortcut file…','options.export_shortcuts',self.export_shortcuts)
         options.addSeparator()
-        options.addAction('AI assistant settings…',self.open_assistant_settings)
+        options.addAction('AI connections…',self.open_assistant_settings)
         options.addAction('Check for updates…',lambda:self.open_update_dialog())
         options.addSeparator()
         self._action(options,'Open customization folder','tool.customization_folder',lambda:self._open_directory(paths.customization_dir()))
@@ -1275,116 +1226,73 @@ class MainWindow(QMainWindow):
         if missing:raise RuntimeError('Unregistered keyboard actions: '+', '.join(sorted(missing)))
 
     def _create_ai_dock(self):
-        # v0.0.36: Mona is its own app. SPM Studio no longer shows it inside (no docked panel, no organizer here): when
-        # Mona is installed, the bridge links both programs (folders, live state, requests from Mona's agents and
-        # pages); the Mona button opens the app.
+        """v0.0.38: the AI panel is built in. Nothing of it is imported or started until it is first opened (no
+        start-up cost, and no AI anywhere for someone who never opens it)."""
         self.ai_dock=None
-        self.organizer=None
-        if self.mona_available:
-            from spm_studio.assistant.mona_bridge import MonaBridge
-            self.mona=MonaBridge(self)
-            self.mona.statusChanged.connect(self._mona_status)
-            self.mona.start()
+        self.ai_core=None
         sc=QShortcut(QKeySequence('Ctrl+Alt+A'),self)
-        sc.activated.connect(self.open_mona)
+        sc.activated.connect(self.toggle_ai_assistant)
         self._assistant_shortcut=sc
-        self._apply_mona_presence()
 
-    def _mona_status(self,status):
-        text={'connected':'Mona: connected — it sees your scripts, results and the open scan',
-              'registered':'Mona: SPM Studio\'s folders are known to Mona (open Mona to work together)',
-              'waiting':'Mona: not reachable now (SPM Studio keeps working on its own)'}.get(status)
-        mona=getattr(self,'mona',None)
-        detail=mona.summary() if mona is not None and hasattr(mona,'summary') else ''
-        if text:
-            self.ai_toolbar_button.setToolTip((detail or text).rstrip('.')+'. Click to open Mona (Ctrl+Alt+A).')
-        if status=='connected' and not getattr(self,'_mona_link_said',False) and detail:
-            self._mona_link_said=True
-            self._log(detail)
+    def _ensure_ai_dock(self):
+        if self.ai_dock is None:
+            from spm_studio.assistant import host as ai_host
+            from spm_studio.assistant.core import AssistantCore
+            from spm_studio.assistant.ui.window import AssistantDock
+            ai_host.current().main_window=self
+            self.ai_core=AssistantCore(parent=self)
+            self.ai_dock=AssistantDock(self.ai_core,self)
+            self.ai_dock.shownChanged.connect(self._ai_shown)
+            api=getattr(self,'extension_api',None)
+            if api is not None:     # extensions follow the state of the AI (idle, thinking, working, success, error)
+                names={'running':'thinking','approval':'working','done':'success'}
+                self.ai_core.stateChanged.connect(lambda _chat,state:api.assistantState.emit(names.get(state,state)))
+        return self.ai_dock
 
-    def _apply_mona_presence(self):
-        """v0.0.33: the Mona button only when Mona is there (v0.0.36: the app, installed on this computer)."""
-        on=bool(getattr(self,'mona_available',False))
-        self.ai_toolbar_button.setVisible(on)
-        for name in ('todo_button','calendar_button','latex_button','slides_button'):
-            button=getattr(self,name,None)
-            if button is not None:
-                button.setVisible(False)
-        action=getattr(self,'_mona_menu_action',None)
-        if action is not None:
-            action.setVisible(on)
-
-    def open_mona(self):
-        """v0.0.36: open Mona, the app (a second start brings its window forward)."""
-        from spm_studio.assistant import mona_app
-        self.tutorial_event('mona')
-        if not mona_app.installed():
-            return self._offer_mona()
-        if self.mona is None and not paths.automated_run():
-            from spm_studio.assistant.mona_bridge import MonaBridge
-            self.mona_available=True
-            self.mona=MonaBridge(self)
-            self.mona.statusChanged.connect(self._mona_status)
-            self.mona.start()
-            self._apply_mona_presence()
-        if paths.automated_run() and not __import__('os').environ.get(mona_app.COMMAND_ENV):
-            self._log('Mona would open now (its own app).')
-            return True
-        if not mona_app.launch():
-            self._log('Mona could not be started.',important=True)
-            return False
-        self._log('Mona opened (its own window).')
-        return True
-
-    def ask_mona(self,text,title=''):
-        """v0.0.36: a request for Mona (a new chat, sent), then Mona's window."""
-        if self.mona is None:
-            return self._offer_mona()
-        return self.mona.ask(text,title)
+    def _ai_shown(self,on):
+        self.ai_toolbar_button.setChecked(bool(on))
 
     def open_ai_assistant(self):
-        return self.open_mona()
-
-    def _offer_mona(self):
-        """v0.0.36: something asked for Mona while it is not installed: say where to install it."""
-        from spm_studio.core import paths as _paths
-        if _paths.automated_run():               # tests and the smoke test: a line in the log, never a modal box
-            try:
-                self._log('Mona is not installed: Settings › Updates › Install Mona.')
-            except Exception:
-                pass
-            return None
-        from PySide6.QtWidgets import QMessageBox
-        box=QMessageBox(QMessageBox.Icon.Information,'Mona is not installed',
-                        'Mona, the AI assistant with the calendar, the to-do list, LaTeX and presentations, is its '
-                        'own app. When it is installed, it works together with SPM Studio: it sees your scripts, '
-                        'results and the open scan, also from your phone. Install it in Settings › Updates.',
-                        QMessageBox.StandardButton.Close,self)
-        go=box.addButton('Open Settings › Updates',QMessageBox.ButtonRole.AcceptRole)
-        box.exec()
-        if box.clickedButton() is go:
-            self.open_settings('updates')
-        return None
+        """Show the AI panel (the Assistant button, Ctrl+Alt+A)."""
+        self.tutorial_event('assistant')
+        dock=self._ensure_ai_dock()
+        dock.open_panel()
+        self._ai_shown(True)
+        return dock
 
     def toggle_ai_assistant(self):
-        return self.open_mona()
+        if self.ai_dock is not None and self.ai_dock.is_open():
+            self.ai_dock.close_panel()
+            self._ai_shown(False)
+            return None
+        return self.open_ai_assistant()
+
+    def ask_ai(self,text,project=''):
+        """A new chat with ``text`` in its message box (the user reads it and sends it)."""
+        dock=self.open_ai_assistant()
+        chat=dock.assistant.new_chat(project=project)
+        panel=dock.assistant.panels.get(chat['id'])
+        if panel is not None:
+            panel.input.setPlainText(str(text))
+            panel.focus_input()
+        return chat
 
     def _keep_builtin_assistant(self):
-        """v0.0.21: an older extension that adds its own assistant panel must not take over the Mona button or
-        Ctrl+Alt+A (v0.0.36: they open Mona, the app)."""
+        """An older extension that adds its own assistant panel must not take over the AI button or Ctrl+Alt+A."""
         try:
             self.ai_toolbar_button.clicked.disconnect()
         except (RuntimeError,TypeError):
             pass
-        self.ai_toolbar_button.clicked.connect(self.open_mona)
+        self.ai_toolbar_button.clicked.connect(self.toggle_ai_assistant)
         own=getattr(self,'_assistant_shortcut',None)
         for sc in self.findChildren(QShortcut):
             if sc is not own and sc.key().matches(QKeySequence('Ctrl+Alt+A'))==QKeySequence.SequenceMatch.ExactMatch:
                 sc.setEnabled(False)
 
     def open_assistant_settings(self):
-        """Mona's settings are in Mona (v0.0.36: its own app)."""
-        return self.open_mona()
+        """Connections: connect, sign in or remove an AI."""
+        dock=self.open_ai_assistant()
+        dock.assistant.open_settings()
 
     @staticmethod
     def _shift_combo(combo,delta):
@@ -1567,31 +1475,15 @@ class MainWindow(QMainWindow):
             self.topbar.invalidate()
         self._brand_visible = visible
 
-    def _restyle_agent_hub(self):
-        """v0.0.25: Agent Hub's own windows (calendar, to-do, e-mail, its main window) follow the new theme at once
-        through the host bridge: their icons and styles are rebuilt from the live colours. v0.0.33: Mona's web pages
-        (the docked panel and its windows) get the new colours too."""
-        if not getattr(self,'mona_available',False):
-            return
-        for widget in QApplication.allWidgets():
-            if type(widget).__module__.startswith('agent_hub.') and callable(getattr(widget, 'push_theme', None)):
-                try:
-                    widget.push_theme()
-                except Exception:
-                    pass
-        if 'agent_hub' not in sys.modules:                # 0.0.36: Mona runs as an app of its own, not in here
+    def _restyle_ai_panel(self):
+        """The AI panel follows a new theme at once: its styles and icons are rebuilt from the live colours."""
+        dock=getattr(self,'ai_dock',None)
+        if dock is None:
             return
         try:
-            from agent_hub.ui import svg_icons
-            svg_icons.refresh()
+            dock.assistant.apply_theme()
         except Exception:
-            return
-        for widget in QApplication.topLevelWidgets():
-            if type(widget).__module__.startswith('agent_hub.') and callable(getattr(widget, 'apply_theme', None)):
-                try:
-                    widget.apply_theme()
-                except Exception:
-                    pass
+            pass
 
     def _design_layout(self):
         """v0.0.25, every theme: no logo in the header, secondary header buttons as icons only while the header
@@ -1632,7 +1524,7 @@ class MainWindow(QMainWindow):
             from spm_studio.shared.appearance import stylesheet
             self.setStyleSheet(stylesheet(tokens)+'\n'+design)
         self._design_layout()
-        self._restyle_agent_hub()
+        self._restyle_ai_panel()
         mark='spm-studio-mark-dark.png' if is_dark(tokens) else 'spm-studio-mark-light.png'
         icon_path=Path(__file__).resolve().parents[1]/'resources'/mark
         self.brand_mark.setPixmap(QPixmap(str(icon_path)))
@@ -4312,9 +4204,11 @@ class MainWindow(QMainWindow):
         if selected is None:return
         # v0.0.35: exports go straight into the folder you work in (project folder, else the scan's), no subfolder
         folder=self._work_folder()
+        from ..core.export import safe_file_stem
         name='_'.join(spec['channel'].replace('/','_') if spec['kind']=='channel'
                       else 'lattice_result' if spec['kind']=='lattice' else 'analysis_result'
                       for spec in selected)
+        name=safe_file_stem(name,limit=90)        # v0.0.38: no character Windows refuses, and never too long
         # v33: the formats ticked in the dialog (PDF / PNG / SVG) are all written with this name.
         suggested=folder/f'{self.scan.path.stem}_{name}.{formats[0]}'
         if suggested.exists():                       # a second export of the same figure: _2, _3 … like scripts
@@ -4328,8 +4222,7 @@ class MainWindow(QMainWindow):
         # v0.0.8: the figure can also (or only) go to the LaTeX editor, a presentation and/or Overleaf.
         from spm_studio.documents import settings as doc_settings
         send_to=None
-        mona_docs=self.mona is not None and self.mona.live        # v0.0.36: Mona's LaTeX and Presentations pages
-        if targets or doc_settings.any_enabled() or mona_docs:
+        if targets or doc_settings.any_enabled():
             from spm_studio.documents.ui.send_dialog import SendDialog
             preset=dict(targets or {})
             if targets:preset.setdefault('folder',False)
@@ -4369,14 +4262,23 @@ class MainWindow(QMainWindow):
             for p in produced:self._export_done(p)
             if send_to and any(send_to.get(k) for k in ('latex','slides','overleaf')):
                 self.documents.deliver(produced,send_to,caption=send_to.get('latex_caption') or '')
-        self._export_started=True                 # v0.0.36: Mona asked for this export: it is on its way
-        def failed(_,exc,send_to=send_to):
-            self._log(f'Export failed:\n{exc}',important=True)
-            if self.mona is not None and send_to:
-                for kind in ('latex','slides'):
-                    if send_to.get(kind):self.mona.export_failed(kind,str(exc))
+        def failed(_,exc,destination=destination):
+            self._export_failed(destination,exc)
         self._start_task(task,finished,failed)
         self._log(f'Publication export requested: {destination}')
+
+    def _export_failed(self,destination,error):
+        """v0.0.38: an export that fails says so in a window, with the reason in plain words (it used to leave only
+        a line in the Logs panel, so the export looked done while no file was written)."""
+        from ..core.export import explain_export_error
+        reason=explain_export_error(error,destination)
+        self._log(f'Export failed: {reason}\n{error}',important=True,error=True)
+        if paths.automated_run():
+            return
+        box=QMessageBox(QMessageBox.Icon.Warning,'The export failed',
+                        f'No file was written.\n\n{reason}',QMessageBox.StandardButton.Ok,self)
+        if hasattr(box,'setDetailedText'):box.setDetailedText(str(error))
+        box.exec()
 
     def _prepare_publication_specs(self,selected,quiet=False):
         """Steps, display style and drawn overlays of every panel (used by Export… and the size preview)."""
@@ -5099,11 +5001,6 @@ class MainWindow(QMainWindow):
                     self._last_results_folder=done['folder']
         except Exception as exc:
             self._log('Results not published (they stay in the run folder): '+str(exc),important=True)
-        if getattr(self,'mona',None) is not None:     # v0.0.36: Mona asked for this run, or shows the newest results
-            try:
-                self.mona.run_finished(ok,list(self._run_files) if ok else [])
-            except Exception:
-                pass
         try:
             source_hash=json.loads(self._run_context.read_text(encoding='utf8')).get('source_sha256')
             record=make_record(self._run_context,self._run_module,ok,self._run_files,source_sha=source_hash)
@@ -5211,16 +5108,11 @@ class MainWindow(QMainWindow):
             pass
         self._stop_molecule_preview()
         try:
-            self.ai_dock.save_state()
-            self.ai_dock.shutdown()
+            if self.ai_dock is not None:self.ai_dock.shutdown()
         except (AttributeError,RuntimeError):
             pass
         try:
-            if self.mona is not None:self.mona.stop()       # v0.0.36: Mona knows SPM Studio was closed
-        except (AttributeError,RuntimeError):
-            pass
-        try:
-            self.organizer.stop()
+            if self.ai_core is not None:self.ai_core.shutdown()
         except (AttributeError,RuntimeError):
             pass
         self.settings.setValue('geometry',self.saveGeometry())

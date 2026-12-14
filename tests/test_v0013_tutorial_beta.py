@@ -399,13 +399,10 @@ def test_public_tree_holds_no_private_material():
         if private_words((ROOT / name).read_text(encoding='utf8')):
             offenders.append(name)
     assert not offenders
-    # no image other than the existing app resources and the bundled Agent Hub's web-app icons (its public logo
-    # rendered at the sizes phones need: Agent Hub 0.4 / SPM Studio 0.0.22)
-    hub_icons = {'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'}
+    # no image other than the existing app resources
     pngs = {p.relative_to(ROOT / 'src').as_posix() for p in (ROOT / 'src').rglob('*.png')}
     allowed = {'spm-studio.png'} | {p.relative_to(ROOT / 'src').as_posix()
-                                    for p in (ROOT / 'src' / 'spm_studio' / 'resources').glob('*.png')} | \
-        {f'agent_hub/web/src/img/{n}' for n in hub_icons}
+                                    for p in (ROOT / 'src' / 'spm_studio' / 'resources').glob('*.png')}
     assert {p for p in pngs if p.rsplit('/', 1)[-1] != 'spm-studio.png'} <= allowed
 
 
@@ -526,7 +523,7 @@ def test_beta_page_activation_flow(window, fake_service):
 
 
 def test_assistant_states_and_extension_hooks(window):
-    # v0.0.36: Mona is a separate app (no engine inside SPM Studio); the extension hooks stay
+    # the AI panel is SPM Studio's own; the extension hooks stay
     from spm_studio.beta.api import ExtensionAPI
     api = window.extension_api
     handle = api.for_extension({'id': 'demo-ext', 'permissions': ['settings_page', 'assistant_instructions']})

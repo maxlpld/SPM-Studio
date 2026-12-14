@@ -385,7 +385,7 @@ def whats_new_steps(version: str) -> list[course_mod.Step]:
     except OSError:
         text = ''
     targets = {'tutorial': 'settings_button', 'update': 'settings_button', 'beta': 'settings_button',
-               'to-do': 'todo_button', 'assistant': 'ai_toolbar_button', 'export': 'export_tool',
+               'assistant': 'ai_toolbar_button', ' ai ': 'ai_toolbar_button', 'export': 'export_tool',
                'project': 'folder_button', 'compare': 'compare_tool', 'settings': 'settings_button',
                'theme': 'settings_button', 'scan list': 'browser.files'}
     steps = []

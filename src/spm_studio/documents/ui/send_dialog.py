@@ -1,4 +1,4 @@
-"""Where an export goes: a folder, a LaTeX document, a presentation and/or Overleaf (any combination)."""
+"""Where an export goes: a folder and/or an Overleaf project."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -36,12 +36,9 @@ class SendDialog(QDialog):
             layout.addWidget(_hint('Files: ' + ', '.join(Path(f).name for f in files)))
         remembered = set(self.conf.get('export_targets', ['folder']))
         if self.preset:
-            remembered = {k for k in ('latex', 'slides', 'overleaf') if self.preset.get(k)} | (
+            remembered = {k for k in ('overleaf',) if self.preset.get(k)} | (
                 {'folder'} if self.preset.get('folder') else set())
-        self.folder_box = self.latex_box = self.slides_box = self.overleaf_box = None
-        # v0.0.36: LaTeX documents and presentations are Mona's (its LaTeX and Presentations pages)
-        bridge = getattr(getattr(hub, 'main_window', None), 'mona', None) if hub else None
-        self.mona = bridge if bridge is not None and bridge.live else None
+        self.folder_box = self.overleaf_box = None
         if allow_folder and only in (None, 'folder'):
             self.folder_box = QGroupBox('Save in a folder')
             self.folder_box.setCheckable(True)
@@ -49,36 +46,6 @@ class SendDialog(QDialog):
             v = QVBoxLayout(self.folder_box)
             v.addWidget(_hint('You choose the folder and the file name next (as before).'))
             layout.addWidget(self.folder_box)
-        if self.mona is not None and only in (None, 'latex'):
-            self.latex_box = QGroupBox('Insert in a LaTeX document (Mona)')
-            self.latex_box.setCheckable(True)
-            self.latex_box.setChecked('latex' in remembered)
-            form = QFormLayout(self.latex_box)
-            self.latex_target = QComboBox()
-            self._fill_targets(self.latex_target, 'latex', self.preset.get('latex'))
-            self.latex_caption = QLineEdit()
-            self.latex_caption.setPlaceholderText('Caption (optional — the file name is used otherwise)')
-            form.addRow('Project', self.latex_target)
-            form.addRow('Caption', self.latex_caption)
-            form.addRow(_hint('The figure is copied into figures/ of the project in Mona (PDF first; an SVG becomes a '
-                              'vector PDF) and added before \\end{document} with \\includegraphics. Mona shows it '
-                              'at once, on every device.'))
-            layout.addWidget(self.latex_box)
-        if self.mona is not None and only in (None, 'slides'):
-            self.slides_box = QGroupBox('Add to a presentation (Mona)')
-            self.slides_box.setCheckable(True)
-            self.slides_box.setChecked('slides' in remembered)
-            form = QFormLayout(self.slides_box)
-            self.slides_target = QComboBox()
-            self._fill_targets(self.slides_target, 'slides', self.preset.get('slides'))
-            self.slides_mode = QComboBox()
-            self.slides_mode.addItem('On a new slide (title + figure)', 'new')
-            self.slides_mode.addItem('On the last slide', 'current')
-            if self.preset.get('slides_mode'):
-                self.slides_mode.setCurrentIndex(self.slides_mode.findData(self.preset['slides_mode']))
-            form.addRow('Presentation', self.slides_target)
-            form.addRow('Place', self.slides_mode)
-            layout.addWidget(self.slides_box)
         projects = self.conf.get('overleaf_projects') or []
         if only in (None, 'overleaf') and (projects or only == 'overleaf'):
             self.overleaf_box = QGroupBox('Upload to Overleaf')
@@ -110,27 +77,14 @@ class SendDialog(QDialog):
             self.overleaf_status = _hint('Type a folder (it is created if needed) or list the existing ones.')
             form.addRow(self.overleaf_status)
             layout.addWidget(self.overleaf_box)
-        if not any((self.folder_box, self.latex_box, self.slides_box, self.overleaf_box)):
-            layout.addWidget(_hint('Nothing to send to: open Mona (LaTeX and Presentations pages) or add an Overleaf '
-                                   'project in Settings › Documents.'))
+        if not any((self.folder_box, self.overleaf_box)):
+            layout.addWidget(_hint('Nothing to send to: add an Overleaf project in Settings › Documents.'))
         box = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         box.button(QDialogButtonBox.StandardButton.Ok).setText('Continue')
         box.button(QDialogButtonBox.StandardButton.Ok).setProperty('primary', True)
         box.accepted.connect(self._accept)
         box.rejected.connect(self.reject)
         layout.addWidget(box)
-
-    def _fill_targets(self, combo, kind, preset):
-        """v0.0.36: the LaTeX projects or presentations of Mona (newest first)."""
-        projects = self.mona.projects(kind) if self.mona is not None else []
-        wanted = preset[1] if isinstance(preset, tuple) and len(preset) == 2 and preset[0] == 'mona' else None
-        for entry in projects:
-            combo.addItem(entry['name'], ('mona', ('mona', entry['path'])))
-            if wanted and str(wanted) in (entry['path'], str(Path(entry['path']).parent)):
-                combo.setCurrentIndex(combo.count() - 1)
-        if not projects:
-            combo.addItem('No project yet: create one on Mona\'s ' + ('LaTeX' if kind == 'latex' else 'Presentations')
-                          + ' page', ('choose', None))
 
     def _add_project(self):
         project_id = add_overleaf_project(self)
@@ -164,13 +118,13 @@ class SendDialog(QDialog):
 
     def _accept(self):
         chosen = self.targets()
-        if not any(chosen.get(k) for k in ('folder', 'latex', 'slides', 'overleaf')):
+        if not any(chosen.get(k) for k in ('folder', 'overleaf')):
             MessageDialog.information(self, 'Send to', 'Choose at least one destination.')
             return
         if self.overleaf_box is not None and self.overleaf_box.isChecked() and not overleaf.get_token():
             MessageDialog.warning(self, 'Overleaf', 'Add your Overleaf Git token in Settings › Documents first.')
             return
-        keep = [k for k in ('folder', 'latex', 'slides', 'overleaf') if chosen.get(k)]
+        keep = [k for k in ('folder', 'overleaf') if chosen.get(k)]
         changes = {'export_targets': keep}
         if chosen.get('overleaf'):
             changes['overleaf_last_project'] = chosen['overleaf']['project']
@@ -180,14 +134,6 @@ class SendDialog(QDialog):
 
     def targets(self) -> dict:
         out = {'folder': bool(self.folder_box is not None and self.folder_box.isChecked())}
-        if self.latex_box is not None and self.latex_box.isChecked():
-            kind, value = self.latex_target.currentData() or ('choose', None)
-            out['latex'] = value if kind != 'choose' else None
-            out['latex_caption'] = self.latex_caption.text().strip()
-        if self.slides_box is not None and self.slides_box.isChecked():
-            kind, value = self.slides_target.currentData() or ('choose', None)
-            out['slides'] = value if kind != 'choose' else None
-            out['slides_mode'] = self.slides_mode.currentData()
         if self.overleaf_box is not None and self.overleaf_box.isChecked() and self.overleaf_project.currentData():
             folder = self.overleaf_folder.currentData()
             if folder is None or self.overleaf_folder.currentText() not in (folder, '(project root)'):

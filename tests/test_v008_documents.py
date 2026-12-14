@@ -299,19 +299,6 @@ def test_assistant_protocol():
     assert protocol.agent_context(False, False) == ''
 
 
-def test_assistant_context_mentions_the_editors(home):
-    from spm_studio.documents import settings
-    from spm_studio.ai.config import spm_context_file
-    path = spm_context_file(home / 'work')
-    assert 'presentation_templates' in path.read_text(encoding='utf8')
-    assert 'to-do' in path.read_text(encoding='utf8')               # v0.0.12: the to-do list is on by default
-    settings.update(todo_enabled=False)
-    assert '<spm-doc>' not in spm_context_file(home / 'work').read_text(encoding='utf8')
-    settings.update(latex_enabled=True, slides_enabled=True)
-    text = spm_context_file(home / 'work').read_text(encoding='utf8')
-    assert '<spm-doc>' in text and 'LaTeX editor' in text and 'latex_templates' in text
-
-
 # ============================================================================= Overleaf
 def test_overleaf_addresses():
     from spm_studio.documents import overleaf
@@ -413,18 +400,17 @@ def _wait(app, condition, ms=15000):
 
 
 def test_no_editor_buttons_and_the_settings_page(window, qt):
-    # 0.0.36: the LaTeX and presentation editors are Mona's pages: no buttons, whatever the settings say
+    # SPM Studio has no LaTeX or presentation editor: no buttons, whatever the settings say
     from spm_studio.documents import settings
     from spm_studio.ui.settings_dialog import SettingsDialog, PAGES
     settings.update(latex_enabled=True, slides_enabled=True)
-    window.refresh_document_buttons()
-    assert not window.latex_button.isVisibleTo(window) and not window.slides_button.isVisibleTo(window)
+    assert not hasattr(window, 'latex_button') and not hasattr(window, 'slides_button')
     assert ('documents', 'Documents', 'latex') in PAGES
     dialog = SettingsDialog(window, 'documents')
     dialog.show()
     qt.processEvents()
-    from PySide6.QtWidgets import QPushButton
-    assert any(b.text() == 'Open Mona' for b in dialog.findChildren(QPushButton))
+    from PySide6.QtWidgets import QListWidget
+    assert dialog.findChild(QListWidget, 'OverleafProjectsV008') is not None      # Overleaf stays
     dialog.show_page('library')
     for kind in ('latex_templates', 'slide_templates'):
         dialog.kind_combo.setCurrentIndex(dialog.kind_combo.findData(kind))

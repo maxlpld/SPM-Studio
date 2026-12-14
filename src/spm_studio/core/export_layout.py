@@ -347,7 +347,8 @@ def export_publication(scan, panels, destination, preset, *, plot_config=None, t
     # Panels of other scans (v0.0.5) are read once, before any painting starts.
     panel_scans=[_panel_scan(main_scan,spec,scan_cache) for spec in panels]
     if panel_letters is None:panel_letters=len(panels)>1
-    dest.parent.mkdir(parents=True,exist_ok=True)
+    from .export import check_writable
+    check_writable(dest)                      # v0.0.38: a locked file or a read-only folder is said before rendering
     dpi=int(preset['dpi'])
     w=max(96,round(preset['width_mm']/25.4*dpi));h=max(96,round(preset['height_mm']/25.4*dpi))
     def draw(painter):

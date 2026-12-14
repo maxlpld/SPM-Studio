@@ -4,32 +4,28 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "spm-studio"
-version = "0.0.37"
+version = "0.0.38"
 description = "SPM Studio — Scientific image & data analysis"
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
 dependencies = ["numpy>=1.24", "PySide6>=6.5", "gwyfile>=0.3.0", "certifi>=2024.2", "tzdata; sys_platform == 'win32'"]
-# v0.0.33: Mona (the AI assistant, with the calendar, the to-do list and e-mail) is a separate module, installed from
-# Settings › Updates or by the "with Mona" download (spm_studio/assistant/mona_module.py); "all" holds what it needs.
-# Optional: keyring (credentials), pypdf (filling PDF forms), psutil (monitoring).
+# Optional: keyring (API keys and tokens in the system keyring; a private file of the account otherwise), psutil.
 
 [project.optional-dependencies]
 gwy = ["gwyfile>=0.3.0"]
 legacy-sxm = ["nanonispy>=1.1"]
 analysis = ["scipy>=1.10", "matplotlib>=3.7"]
-# Offline, local-only push-to-talk speech-to-text for the AI assistant chat box.
+# Offline, local-only push-to-talk speech-to-text for the message box of the AI panel.
 # No audio or network access beyond a one-time, user-confirmed model download
-# (see spm_studio/ai/speech.py); transcription itself never touches the network.
+# (see spm_studio/assistant/voice/speech.py); transcription itself never touches the network.
 voice = ["vosk==0.3.44; sys_platform == 'darwin'", "vosk>=0.3.45; sys_platform != 'darwin'"]
 # v0.0.8: PowerPoint (.pptx) export / import of the presentation editor. Everything else of the LaTeX and
 # presentation editors uses Qt only (TeX itself comes from the computer's TeX Live / MacTeX / MiKTeX).
 documents = ["python-pptx>=1.0"]
-organizer = ["keyring>=25", "pypdf>=4"]
-# v0.0.22: Mona's engine extras — web push to the iPhone and pairing QR codes (without them: codes only).
-assistant = ["cryptography>=41", "segno>=1.5"]
-mona = ["cryptography>=41", "segno>=1.5", "keyring>=25", "pypdf>=4"]
-all = ["pypdf>=4", "psutil>=5.9", "gwyfile>=0.3.0", "scipy>=1.10", "matplotlib>=3.7", "scikit-image>=0.21", "pandas>=2.0", "shapely>=2.0", "rich>=13.7", "tifffile>=2024.1", "keyring>=25", "python-pptx>=1.0", "vosk==0.3.44; sys_platform == 'darwin'", "vosk>=0.3.45; sys_platform != 'darwin'", "cryptography>=41", "segno>=1.5"]
+# The AI panel needs nothing more than SPM Studio itself; with keyring, API keys go to the system keyring.
+assistant = ["keyring>=25"]
+all = ["pypdf>=4", "psutil>=5.9", "gwyfile>=0.3.0", "scipy>=1.10", "matplotlib>=3.7", "scikit-image>=0.21", "pandas>=2.0", "shapely>=2.0", "rich>=13.7", "tifffile>=2024.1", "keyring>=25", "python-pptx>=1.0", "vosk==0.3.44; sys_platform == 'darwin'", "vosk>=0.3.45; sys_platform != 'darwin'"]
 dev = ["pytest>=7", "pytest-qt>=4", "scipy>=1.10", "matplotlib>=3.7", "keyring>=25"]
 
 [project.scripts]

@@ -13,11 +13,13 @@ def source(name):
     return (ROOT / name).read_text(encoding="utf-8")
 
 
-def test_assistant_smoke_reads_generated_context_as_utf8():
+def test_ai_instructions_are_written_and_read_as_utf8():
     smoke = source("src/spm_studio/smoke.py")
-    assert "spm_context_file(paths.scripts_dir()).read_text(encoding='utf-8')" in smoke
-    config = source("src/spm_studio/ai/config.py")
-    assert "target.write_text(text,encoding='utf8')" in config
+    assert "told.encode('utf-8')" in smoke
+    core = source("src/spm_studio/assistant/core.py")
+    assert "context_file.write_text(self._instructions(project, True, info['label']), encoding='utf8')" in core
+    guide = source("src/spm_studio/assistant/projects.py")
+    assert "read_text(encoding='utf8'" in guide
 
 
 def test_windows_smoke_sets_utf8_without_changing_user_environment():

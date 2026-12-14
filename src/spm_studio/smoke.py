@@ -1,7 +1,7 @@
 """Installer self-test (``python -m spm_studio --smoke-test``), offscreen, disposable dirs.
 
 Exercises the parts most likely to break on a new machine: every bundled theme,
-the main menus, the assistant panel (Agent Hub), calendar, to-do and setup dialog, the Results options and the
+the main menus, the AI panel and its Connections window, the Results options and the
 Export-panel renderer used by the lattice / molecule figures (SVG, PDF, PNG).
 Nothing touches the user's data; no network, no hardware, no AI provider.
 """
@@ -27,7 +27,6 @@ def run(win) -> int:
     from PySide6.QtWidgets import QApplication
     failures = []
     app = QApplication.instance()
-    _native_panels(win)
 
     def themes():
         from spm_studio.core import paths
@@ -78,21 +77,7 @@ def run(win) -> int:
         assert 'smoke_hello_tool' in win.modules, 'new tool not detected live'
         import shutil
         shutil.rmtree(folder)
-        from spm_studio.ai.setup_ui import SetupDialog
-        dialog = SetupDialog(win)
-        for i in range(dialog.mode.count()):
-            dialog.mode.setCurrentIndex(i); app.processEvents()
-        # v0.0.7: Quick start cards + Advanced page
-        assert dialog.nav.count() == 2 and len(dialog.cards) == 6
-        for row in (1, 0):
-            dialog.nav.setCurrentRow(row); app.processEvents()
-        from spm_studio.ai.pi_wizard import PiSetupWizard
-        from spm_studio.ai import pi_setup, platform_util, judge_proxy, cli_agents  # noqa: F401
-        wizard = PiSetupWizard(win)
-        for i in range(wizard.pages.count()):
-            wizard.pages.setCurrentIndex(i); app.processEvents()
-        wizard.close(); wizard.deleteLater()
-        proxy = judge_proxy.JudgeProxy(port=0).start(); proxy.stop()
+        from spm_studio.ai import platform_util
         from spm_studio.ui.update_dialog import UpdateDialog
         upd = UpdateDialog(win, {'repository': 'owner/repo', 'current': '0.0.1', 'latest': '9.9.9', 'tag': 'v9.9.9',
                                  'update': True, 'url': '', 'archive': '', 'source': 'releases',
@@ -101,9 +86,6 @@ def run(win) -> int:
         app.processEvents()
         upd.close(); upd.deleteLater()
         assert platform_util.hardware()['os']
-        dialog.close(); dialog.deleteLater()
-        if win.ai_dock is not None:
-            win.ai_dock.hide()
 
     def options():
         from spm_studio.ui.plot_options import PlotOptions, script_formats
@@ -147,19 +129,16 @@ def run(win) -> int:
             assert image.width() == 200
 
     def documents():
-        # v0.0.36: the LaTeX and presentation editors are Mona's pages; SPM Studio keeps the templates (its
-        # personalisation, Mona's templates too) and sends exported figures to Mona and Overleaf
+        # Exported figures can go straight to an Overleaf project; the templates are part of the personalisation
         from spm_studio.core import paths
         from spm_studio.documents import templates
         assert templates.find('latex', 'Article') is not None and templates.find('slides', 'Clean_Light') is not None
         for folder in ('latex_templates', 'presentation_templates'):
             assert (paths.customization_dir() / folder / 'README.md').is_file(), folder
-        for name in ('latex_button', 'slides_button', 'calendar_button', 'todo_button'):
-            assert not getattr(win, name).isVisibleTo(win), name
         assert win.documents.windows() == [] and win.documents.close_all()
         from spm_studio.documents.ui.send_dialog import SendDialog
         dialog = SendDialog(win.documents, win)
-        assert dialog.latex_box is None and dialog.slides_box is None      # Mona is not linked in the smoke test
+        assert dialog.folder_box is not None and dialog.overleaf_box is None     # no Overleaf project in the smoke test
         dialog.close(); dialog.deleteLater()
 
     def spectroscopy_composer():
@@ -201,14 +180,8 @@ def run(win) -> int:
             assert key in dialog._page_keys
         dialog.close(); dialog.deleteLater()
 
-    def todo_and_print3d():
-        # v0.0.12: to-do window (saved list) and the 3D print tool open and close cleanly.
-        if win.mona_available:                # v0.0.33: the to-do list is Mona's
-            todo_win = win.documents.open_todo()
-            app.processEvents()
-            assert todo_win.isVisible() and win.documents.kind_of(todo_win) == 'todo'
-            todo_win.close()
-            app.processEvents()
+    def print3d():
+        # v0.0.12: the 3D print tool opens and closes cleanly.
         win.open_print3d()
         app.processEvents()
         dialog = win._print3d_dialog
@@ -217,49 +190,49 @@ def run(win) -> int:
         dialog.close()
         app.processEvents()
 
-    def without_mona():
-        # v0.0.33: SPM Studio without the Mona module shows nothing of it
-        from spm_studio.ai.config import spm_context_file
+    def ai_panel():
+        # The AI panel is SPM Studio's own: the button shows the stars only, nothing of the panel is loaded before the
+        # first click, and nothing is connected until the user connects an AI (no network here).
+        import os
+        os.environ['SPM_ASSISTANT_NO_AUTO_REFRESH'] = '1'
         from spm_studio.core import paths
-        # The generated prompt is UTF-8. Without an explicit encoding,
-        # Windows users with a cp1252 locale fail this installer smoke test
-        # on perfectly valid Unicode punctuation (e.g. U+201D).
-        assert str(paths.scripts_dir()) in spm_context_file(paths.scripts_dir()).read_text(encoding='utf-8')
-        assert win.ai_dock is None and win.organizer is None
-        assert not win.ai_toolbar_button.isVisibleTo(win) and not win.todo_button.isVisibleTo(win)
-        assert not win.calendar_button.isVisibleTo(win)
+        button = win.ai_toolbar_button
+        assert button.isVisibleTo(win) and button.text() == '' and not button.icon().isNull()
+        assert win.ai_dock is None
+        dock = win.open_ai_assistant()
+        app.processEvents()
+        assert dock.is_open() and button.isChecked()
+        core = win.ai_core
+        assert [p['name'] for p in core.store.projects()] == ['Scripts', 'Personalisation']
+        from spm_studio.assistant import projects
+        scripts = core.store.project_by_name('Scripts')
+        assert projects.folder_of(scripts) == paths.scripts_dir()
+        # The instructions are UTF-8 text. Without an explicit encoding, Windows users with a cp1252 locale would
+        # fail on perfectly valid Unicode punctuation.
+        told = projects.instructions(scripts, True, 'Test')
+        assert str(paths.scripts_dir()) in told and told.encode('utf-8')
+        chat = dock.assistant.new_chat(project='scripts')
+        panel = dock.assistant.panels[chat['id']]
+        panel.input.setPlainText('hello')
+        app.processEvents()
+        from spm_studio.assistant.ui.dialogs import ConnectionsDialog
+        dialog = ConnectionsDialog(core, win)
+        dialog.show(); app.processEvents()
+        dialog.close(); dialog.deleteLater()
+        win.toggle_ai_assistant()
+        app.processEvents()
+        assert not dock.is_open() and not button.isChecked()
 
-    def with_mona():
-        # v0.0.36: Mona is its own app: no panel inside SPM Studio, a link with it, and the Mona button opens it
-        assert win.ai_dock is None and win.organizer is None and win.mona is not None
-        assert win.ai_toolbar_button.isVisibleTo(win) and not win.ai_toolbar_button.isCheckable()
-        assert not win.todo_button.isVisibleTo(win) and not win.calendar_button.isVisibleTo(win)
-        names = [f['key'] for f in win.mona.folders()]
-        assert 'scripts' in names, names
-
-    mona = win.mona_available
-    print('SMOKE Mona: ' + ('installed (its own app)' if mona else 'not installed'), flush=True)
-    for name, fn in ((('with Mona (its own app)', with_mona) if mona else ('without Mona', without_mona)),
+    for name, fn in (('AI panel', ai_panel),
                      ('themes', themes), ('menus', menus), ('settings window', settings),
-                     ('to-do and 3D print', todo_and_print3d), ('tutorial and beta', tutorial_and_beta),
+                     ('3D print', print3d), ('tutorial and beta', tutorial_and_beta),
                      ('spectroscopy composer', spectroscopy_composer),
                      ('results options', options), ('live tool detection', live_tools), ('export-panel figures', script_figures),
-                     ('svg result preview', results_view), ('documents (Mona, Overleaf)', documents)):
+                     ('svg result preview', results_view), ('documents (Overleaf)', documents)):
         _check(name, fn, failures)
     print('SMOKE ' + ('FAILED: ' + ', '.join(failures) if failures else 'PASSED'), flush=True)
     _wait_for_threads(app)
     return 1 if failures else 0
-
-
-def _native_panels(win):
-    """v0.0.32: Mona's web interface is the default (checked here), but it runs on Qt WebEngine, which crashes on
-    a headless test display. The smoke test therefore exercises Mona's native panel and windows, as before."""
-    controller = getattr(win, 'ai_dock', None)
-    organizer = getattr(win, 'organizer', None)
-    if controller is not None and hasattr(controller, '_wants_web'):
-        controller._wants_web = lambda: False
-    if organizer is not None and hasattr(organizer, '_web_wanted'):
-        organizer._web_wanted = lambda: False
 
 
 def _wait_for_threads(app, timeout_ms=20000):
