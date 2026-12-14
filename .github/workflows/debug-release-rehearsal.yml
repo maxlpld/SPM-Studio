@@ -1,0 +1,21 @@
+name: Debug release rehearsal
+# Temporary: what the Release workflow runs (installer checks, smoke tests, the quick suite) on the three systems.
+on:
+  push:
+    branches: ['debug/**']
+permissions:
+  contents: read
+jobs:
+  rehearsal:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, python-version: '3.12' }
+          - { os: windows-latest, python-version: '3.12' }
+          - { os: macos-latest, python-version: '3.12' }
+    uses: ./.github/workflows/test-suite.yml
+    with:
+      os: ${{ matrix.os }}
+      python-version: ${{ matrix.python-version }}
+      profile: quick
