@@ -17,7 +17,7 @@ Set-StrictMode -Version 2
 
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Toml = Join-Path $Root 'pyproject.toml'
-if (-not (Test-Path $Toml) -or -not (Test-Path (Join-Path $Root 'src\spm_studio\assistant\controller.py'))) {
+if (-not (Test-Path $Toml) -or -not (Test-Path (Join-Path $Root 'src\spm_studio\app.py'))) {
     Fail 'Run this script from the extracted SPM_Studio folder.'
 }
 $Version = (Select-String -Path $Toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
@@ -94,10 +94,10 @@ function Invoke-Smoke {
     $saved = @{}
     $vars = @{ QT_QPA_PLATFORM = 'offscreen'; XDG_DATA_HOME = "$tmp\data"; XDG_CONFIG_HOME = "$tmp\config";
                XDG_CACHE_HOME = "$tmp\cache"; PYTHONIOENCODING = 'utf-8'; PYTHONUTF8 = '1';
-               SPM_STUDIO_NO_STANDALONE_HUB = '1' }
+               SPM_ASSISTANT_NO_AUTO_REFRESH = '1' }
     foreach ($k in $vars.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, $vars[$k]) }
     try {
-        & $Py -c "import spm_studio, spm_studio.ai.pi_setup, spm_studio.ai.judge_proxy; from pathlib import Path; print('Standalone SPM Studio source:', Path(spm_studio.__file__).resolve())"
+        & $Py -c "import spm_studio, spm_studio.assistant.accounts, spm_studio.assistant.projects; from pathlib import Path; print('Standalone SPM Studio source:', Path(spm_studio.__file__).resolve())"
         if ($LASTEXITCODE -ne 0) { Fail 'Import check failed' }
         $outFile = Join-Path $tmp 'out.txt'; $errFile = Join-Path $tmp 'err.txt'
         $p = Start-Process -FilePath $Py -ArgumentList '-m', 'spm_studio', '--smoke-test' -NoNewWindow -PassThru `

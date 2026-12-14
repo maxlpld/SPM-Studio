@@ -24,7 +24,7 @@ if [[ "$(uname -s)" != Darwin ]]; then echo 'This installer is for macOS. On Lin
 if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then echo 'Run as your normal user, not with sudo.' >&2; exit 2; fi
 case "$MODE" in --install|--stage|--activate|--dry-run|--prune-old) ;;
   *) echo 'Use --dry-run, --stage, --activate, --install or --prune-old' >&2; exit 2;; esac
-[[ -f "$ROOT/pyproject.toml" && -f "$ROOT/src/spm_studio/assistant/controller.py" ]] || { echo 'Run from the extracted SPM_Studio folder.' >&2; exit 2; }
+[[ -f "$ROOT/pyproject.toml" && -f "$ROOT/src/spm_studio/app.py" ]] || { echo 'Run from the extracted SPM_Studio folder.' >&2; exit 2; }
 
 python_ok() {   # prints a Python >=3.12 interpreter with venv and ensurepip
   "$1" - <<'PY' 2>/dev/null
@@ -74,12 +74,12 @@ run_with_timeout() {   # run_with_timeout SECONDS cmd...  (macOS has no GNU time
 
 smoke() {
   [[ -x "$PY" ]] || { echo 'Staged interpreter missing' >&2; exit 2; }
-  "$PY" -c "import spm_studio, spm_studio.ai.pi_setup, spm_studio.ai.judge_proxy; from pathlib import Path; print('Standalone SPM Studio source:', Path(spm_studio.__file__).resolve())"
+  "$PY" -c "import spm_studio, spm_studio.assistant.accounts, spm_studio.assistant.projects; from pathlib import Path; print('Standalone SPM Studio source:', Path(spm_studio.__file__).resolve())"
   local tmp out rc
   tmp="$(mktemp -d)"
   out="$tmp/smoke.txt"
   set +e
-  ( export QT_QPA_PLATFORM=offscreen XDG_DATA_HOME="$tmp/data" XDG_CONFIG_HOME="$tmp/config" XDG_CACHE_HOME="$tmp/cache" SPM_STUDIO_NO_STANDALONE_HUB=1
+  ( export QT_QPA_PLATFORM=offscreen XDG_DATA_HOME="$tmp/data" XDG_CONFIG_HOME="$tmp/config" XDG_CACHE_HOME="$tmp/cache" SPM_ASSISTANT_NO_AUTO_REFRESH=1
     run_with_timeout 180 "$PY" -m spm_studio --smoke-test >"$out" 2>&1 )
   rc=$?
   set -e
