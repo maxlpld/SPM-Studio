@@ -289,8 +289,11 @@ def test_a_chat_in_the_scripts_project_with_a_browser_account(app, home, claude,
         assert wait_until(lambda: first_panel.run.state == 'running' and second_panel.run.state == 'running', 10)
         assert wait_until(lambda: first_panel.run.state == 'done' and second_panel.run.state == 'done'), \
             (first_panel.run.state, second_panel.run.state)
-        resumed = json.loads((home / 'cli.log').read_text(encoding='utf8').splitlines()[1])['argv']
+        calls = [json.loads(line) for line in (home / 'cli.log').read_text(encoding='utf8').splitlines()]
+        resumed = next(c for c in calls if 'One more thing.' in c['prompt'])['argv']      # (the two wrote in any order)
         assert resumed[resumed.index('--resume') + 1] == 'session-1'              # the same conversation goes on
+        other = next(c for c in calls if 'And here, a question.' in c['prompt'])['argv']
+        assert '--resume' not in other and other[other.index('--model') + 1] == 'fable'
         # the list on the left: the projects with their chats, and the history
         widget.fill_list()
         tree = widget.tree
