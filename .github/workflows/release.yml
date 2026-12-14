@@ -113,12 +113,11 @@ jobs:
           python-version: '3.12'
       - name: Release notes, archive and checksums
         env:
-          GH_TOKEN: ${{ github.token }}     # v0.0.35: reading Mona's releases anonymously hit the shared runner's rate limit
+          GH_TOKEN: ${{ github.token }}
         run: |
           python tools/release_tools.py notes "$TAG" > release_notes.md
-          # v0.0.33: two downloads: SPM Studio, and SPM Studio with Mona (the newest Mona release that fits, as a module)
-          python tools/fetch_mona.py mona-release
-          python tools/release_tools.py archive-with-mona dist mona-release
+          # one download for everyone (the AI panel is part of SPM Studio)
+          python tools/release_tools.py archive dist
           python - <<'PY'
           from pathlib import Path
           import json, zipfile

@@ -1,15 +1,8 @@
-"""Secrets of the literature sources (Zotero key, Consensus sign-in), Qt-free.
+"""Secrets SPM Studio keeps for the user (API keys of the AI connections, the Overleaf Git token), Qt-free.
 
-The operating system's keyring is used when there is one. On systems without a
-keyring (common on minimal Linux desktops) the value is written to a private
-file, readable by the user only (mode 0600), in SPM Studio's settings folder.
-
-Why a file here, when model API keys stay in memory without a keyring: the
-literature tools also run in a separate helper process (the command line and
-the MCP server the agent calls), which cannot see the memory of the app, and a
-sign-in that is lost at every restart is exactly what made Zotero and Consensus
-look "not connected" in 0.0.5 / 0.0.6. Both secrets are read-only and can be
-revoked at any time on zotero.org / consensus.app.
+The operating system's keyring is used when there is one. On systems without a keyring (common on minimal Linux
+desktops) the value is written to a private file, readable by the user only (mode 0600), in SPM Studio's settings
+folder. Nothing is ever written to a settings file that is shared, exported or shown.
 """
 from __future__ import annotations
 
@@ -21,8 +14,8 @@ SERVICE = 'spm-studio-ai'
 
 
 def _file() -> Path:
-    from .config import base_dir
-    return base_dir() / 'literature_secrets.json'
+    base = Path(os.environ.get('XDG_CONFIG_HOME', Path.home() / '.config')) / 'spm-studio-ai' / 'ai'
+    return base / 'literature_secrets.json'       # (the name of the file is kept: existing tokens stay readable)
 
 
 def _keyring():

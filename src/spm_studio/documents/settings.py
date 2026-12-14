@@ -129,4 +129,4 @@ def recent(kind: str) -> list[Path]:
 
 def any_enabled(conf: dict | None = None) -> bool:
     conf = conf or load()
-    return bool(conf.get('latex_enabled') or conf.get('slides_enabled') or conf.get('overleaf_projects'))
+    return bool(conf.get('overleaf_projects'))      # the only destination besides a folder

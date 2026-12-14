@@ -332,31 +332,23 @@ def test_old_untouched_guides_are_refreshed_edited_ones_kept(tmp_path, monkeypat
     assert (scripts / 'README_SCRIPT.md').read_text() == 'my own notes'
 
 
-def test_mona_code_folders_carry_their_guides(tmp_path, monkeypatch):
-    from spm_studio.assistant.host import SPMHost
-    folders = SPMHost(None).code_folders()
-    names = {f['name']: f for f in folders}
-    assert 'My scripts' in names and names['My scripts']['guide'].endswith('README.md')
-    for kind in ('Profiles', 'Themes', 'Colormaps'):
-        assert kind in names and names[kind]['guide'].endswith('README.md')
-
-
 def test_agent_context_points_to_the_one_guide(tmp_path):
-    from spm_studio.ai.config import spm_context_file
-    text = spm_context_file(tmp_path, True).read_text(encoding='utf8')
-    assert 'README.md' in text and 'Script results' in text and 'save_figure' in text
+    from spm_studio.assistant import projects
+    scripts = next(p for p in projects.BUILTIN if p['id'] == 'scripts')
+    text = projects.instructions(scripts, True)
+    assert 'README.md' in text and 'Script results' in text
+    told = projects.instructions(scripts, False)            # an AI without file tools is given the guide itself
+    assert 'save_figure' in told and 'module.json' in told
 
 
 # ------------------------------------------------------------------ AI panel crash (PySide6 6.12) and release
 def test_app_prepares_qt_before_the_web_panel():
     app = (ROOT / 'src/spm_studio/app.py').read_text(encoding='utf8')
     assert 'import PySide6.QtQuick' in app and 'prepare_qt_for_webengine()' in app
-    controller = (ROOT / 'src/spm_studio/assistant/controller.py').read_text(encoding='utf8')
-    assert 'prepare_qt_for_webengine()' in controller
 
 
 def test_web_view_with_an_application_event_filter_does_not_crash(tmp_path):
-    """The exact pattern that closed SPM Studio when Mona's panel opened: a Python application-wide event filter and
+    """The exact pattern that closed SPM Studio when a web panel opened: a Python application-wide event filter and
     a focused Qt WebEngine view. Runs in a child process, since the failure is a native crash."""
     try:
         import PySide6.QtWebEngineWidgets  # noqa: F401
@@ -392,15 +384,6 @@ def test_web_view_with_an_application_event_filter_does_not_crash(tmp_path):
     if done.returncode != 0 and 'alive' not in done.stdout and 'Segmentation' not in done.stderr:
         pytest.skip('Qt WebEngine cannot run here: ' + done.stderr[-300:])
     assert 'alive' in done.stdout, done.stderr[-2000:]
-
-
-def test_release_reads_mona_releases_with_the_token_and_retries():
-    yaml = pytest.importorskip('yaml')
-    release = yaml.safe_load((ROOT / '.github/workflows/release.yml').read_text(encoding='utf8'))
-    step = next(s for s in release['jobs']['publish']['steps'] if 'fetch_mona.py' in s.get('run', ''))
-    assert step['env']['GH_TOKEN'] == '${{ github.token }}'
-    fetch = (ROOT / 'tools/fetch_mona.py').read_text(encoding='utf8')
-    assert 'rate limit' in fetch and 'time.sleep' in fetch
 
 
 def test_tutorial_steps_are_short():

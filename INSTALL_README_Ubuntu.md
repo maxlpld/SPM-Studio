@@ -3,7 +3,7 @@
 Download: **`SPM-Studio-0.0.1.zip`** from the repository's *Releases* page (one archive for every operating system; for a private repository you must be signed in to GitHub)
 
 The zip contains only the application source: no virtual environment, no API keys, no login tokens, no AI
-chat history, no personal scans/results, no `~/.pi` configuration. It was checked for secrets before release.
+chat history, no personal scans/results, no AI sign-in. It was checked for secrets before release.
 
 ## Easiest: one command (installs or updates)
 
@@ -63,8 +63,7 @@ bash install_spm_studio_clean.sh --activate    # switches the launcher/menu entr
 bash install_spm_studio_clean.sh --prune-old   # later, once happy: removes older releases (type REMOVE OLD RELEASES)
 ```
 
-Scans, results, scripts, settings, conversations, your `~/.pi`, Ollama models and keys are shared and kept.
-An assistant already connected to your own Pi stays on **My Pi** — nothing in `~/.pi` is modified.
+Scans, results, scripts, settings, chats and AI connections are shared and kept.
 
 Check the version in use:
 
@@ -72,37 +71,26 @@ Check the version in use:
 readlink -f ~/.local/share/spm-studio-ai-app/current        # must end in releases/0.0.1
 ```
 
-## Connecting the AI assistant
+## Connecting an AI (optional)
 
-The scientific application needs **no** Pi, Ollama, API key or Node.js. To use the assistant, click
-**Assistant** in the header; the first time, a dialog offers:
+The scientific application needs no AI, no API key and nothing else to install. To use the AI panel, click the
+button with the stars in the header, then *Connections…*:
 
-- **Set up Pi** (pre-selected when no Pi is installed) — *Start guided setup…* does everything:
-  private Node.js if needed (checksum-verified), Pi + smart routing + subagents, sign-in with ChatGPT
-  Plus/Pro or GitHub Copilot in your browser (or paste an API key), model choice, then asks
-  **“Would you like a small local AI model to pre-classify your requests…?”** — if yes it checks your
-  RAM/GPU, proposes three models, installs Ollama (official script; it asks for your password in a terminal),
-  downloads the model and tests it. Ends with a real test message. Your own `~/.pi` is never touched.
-- **My Pi** — reuse your existing Pi with its router/Judge/logins exactly as configured.
-- **Claude / Codex** — Claude Code or OpenAI Codex CLI with their own subscription sign-in (Install… / Sign in…).
-- **Cloud API** — direct chat with OpenAI / Anthropic / Gemini / OpenRouter / local Ollama (key in the OS keyring).
-- **Later** — assistant off.
+- **Sign in with your browser** — your Claude or ChatGPT account, through the provider's own command-line
+  program (the window shows the one-line install command and opens the sign-in). The AI can then read and change
+  the files of the project a chat is in.
+- **A cloud AI with an API key** — Anthropic, OpenAI, Gemini, OpenRouter, Mistral, DeepSeek or a compatible
+  server (the key goes to the system keyring).
+- **A local AI** — Ollama, LM Studio, llama.cpp: nothing leaves the computer.
 
-The first time an agent opens, it asks once whether it may work in `~/.local/share/spm-studio-ai/scripts`
-(the Tools folder). Say yes to let it create/edit analysis tools there. Full guide: `docs/AI_ASSISTANT_SETUP.md`.
+You choose the model and the effort by hand in the message box. Start a chat in the built-in **Scripts** project
+and ask for a script: the AI reads the guide of the scripts folder and builds it there.
+Full guide: `docs/AI_ASSISTANT_SETUP.md`.
 
-## LaTeX editor and presentation editor (optional, 0.0.8)
+## Figures to Overleaf (optional)
 
-Switch them on in *Settings › Documents*. The LaTeX editor compiles with the TeX installation of the
-computer:
-
-```bash
-sudo apt install texlive-latex-extra texlive-science latexmk    # + texlive-xetex texlive-luatex if needed
-sudo apt install git                                          # only for Overleaf sync
-```
-
-LaTeX boxes of the presentation editor use the same TeX installation (without it they fall back to
-Matplotlib for simple formulas). Details: [`docs/DOCUMENTS.md`](docs/DOCUMENTS.md).
+*Settings › Documents*: add your Overleaf Git token and your projects; *Export…* can then upload figures. Git
+must be installed (`sudo apt install git`). Details: [`docs/DOCUMENTS.md`](docs/DOCUMENTS.md).
 
 ## Push-to-talk voice input
 
@@ -118,7 +106,7 @@ bash uninstall_new_spm_studio.sh --apply                      # type: REMOVE NEW
 bash uninstall_new_spm_studio.sh --apply --remove-ai-runtime  # also SPM's private Node.js/Pi program files
 ```
 
-Your data, AI sign-ins/keys, `~/.pi` and Ollama are always kept. Old Research Studio leftovers:
+Your data and your AI connections are always kept. Old Research Studio leftovers:
 `bash uninstall_old_research_studio.sh --dry-run` (then `--apply`).
 
 ## Troubleshooting

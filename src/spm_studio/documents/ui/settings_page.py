@@ -1,4 +1,4 @@
-"""Settings › Documents: Overleaf, templates, and where the LaTeX and presentation editors went (Mona, v0.0.36)."""
+"""Settings › Documents: Overleaf (figures sent straight from Export) and the document templates."""
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
@@ -13,35 +13,11 @@ def build_page(dialog):
     """Return the page widget; ``dialog`` is the SettingsDialog (for its helpers and main window)."""
     window = dialog.window_
     conf = doc_settings.load()
-    page, layout = dialog._page('Documents', 'Write papers and talks next to your scans: in Mona (LaTeX and '
-                                             'Presentations pages), which receives figures directly from Export, '
-                                             'and on Overleaf.')
+    page, layout = dialog._page('Documents', 'Send exported figures straight to your Overleaf projects, and keep '
+                                             'your document templates.')
 
     def changed(**values):
         doc_settings.save(values)
-        try:
-            window.refresh_document_buttons()
-        except Exception:
-            pass
-        # v0.0.21: the assistant reads the editors' instructions with every new message (nothing to restart)
-
-    # ---------------------------------------------------------------- v0.0.36: in Mona
-    box = QGroupBox('LaTeX, presentations, to-do list')
-    v = QVBoxLayout(box)
-    moved = QLabel('The LaTeX editor, the presentation editor (with the same options as before), the calendar and '
-                   'the to-do list are pages of Mona, the AI assistant app: they work on every device, also your '
-                   'phone, and Mona can write and correct your documents. Export sends figures straight into them, '
-                   'and your projects of SPM Studio were copied there the first time both were linked (the '
-                   'originals are unchanged). Your LaTeX and presentation templates (Settings › Library) are '
-                   'Mona\'s templates too.')
-    moved.setObjectName('hint')
-    moved.setWordWrap(True)
-    v.addWidget(moved)
-    open_mona = QPushButton('Open Mona')
-    open_mona.setObjectName('DocumentsOpenMonaV0036')
-    open_mona.clicked.connect(lambda: getattr(window, 'open_mona', lambda: None)())
-    dialog._action_row(v, 'Mona', 'Its LaTeX, Presentations, Calendar and To-do pages.', open_mona)
-    layout.addWidget(box)
 
     # ---------------------------------------------------------------- Overleaf
     box = QGroupBox('Overleaf')
@@ -117,10 +93,6 @@ def build_page(dialog):
         from .send_dialog import add_overleaf_project
         if add_overleaf_project(dialog):
             fill()
-            try:
-                window.refresh_document_buttons()
-            except Exception:
-                pass
 
     def remove_project():
         item = projects.currentItem()
@@ -144,7 +116,7 @@ def build_page(dialog):
 
         def done(result, error):
             test.setEnabled(True)
-            state.setText(('✓ ' + result) if not error else ('✗ ' + error))
+            state.setText(result if not error else ('Not connected: ' + error))
         run_in_thread(lambda: overleaf.OverleafClient().test(key), done, dialog)
     add.clicked.connect(add_project)
     rem.clicked.connect(remove_project)

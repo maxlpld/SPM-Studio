@@ -177,12 +177,11 @@ def basics() -> list[Step]:
              'Every folder has a README that says how to build its files. Settings › Library › Guide opens it.',
              target='settings_button', action='Open a guide',
              check=lambda c: 'GuideDialog' in c.visible_window_types()),
-        Step('assistant', 'Mona (optional)',
-             'Opens Mona, the AI assistant app. It works with SPM Studio: it sees your scripts and results, also '
-             'from your phone. Nothing is sent anywhere until you connect a model.',
-             target='ai_toolbar_button', action='Open Mona',
-             check=lambda c: assistant_open(c.window) or counter(c.window, 'mona') > c.memo.get('mona', 0),
-             setup=_memo_counter('mona')),
+        Step('assistant', 'The AI panel (optional)',
+             'The stars button opens the AI panel. Connect your own AI there, choose its model, and ask for a script '
+             'in the Scripts project. Nothing is sent anywhere until you connect an AI.',
+             target='ai_toolbar_button', action='Open the AI panel',
+             check=lambda c: assistant_open(c.window)),
         Step('export', 'Export a figure',
              'Press Export… and save the scan as SVG, PDF or PNG.',
              target='export_tool', action='Export the displayed scan',

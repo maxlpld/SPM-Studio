@@ -4,7 +4,7 @@
     python tools/build_guide.py            # writes scripts/README.md (and customization/README_CUSTOMIZATION.md)
 
 ``scripts/README.md`` = ``docs/guide/scripts.md`` + every personalisation folder's ``README.md``. SPM Studio
-installs it as ``README.md`` in the user's scripts folder; Mona reads it before creating or adapting a script or a
+installs it as ``README.md`` in the user's scripts folder; an AI connected in the AI panel reads it before creating or adapting a script or a
 personalisation file. The folder guides stay the single source for their own format; the tests check the
 assembled file is up to date.
 """

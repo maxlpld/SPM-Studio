@@ -11,6 +11,73 @@ from .painting import qimage_rgb, paint_frame
 from .presets import validate_export, DEFAULT_EXPORT
 
 
+def safe_file_stem(text: str, limit: int = 90) -> str:
+    """A file-name part every operating system accepts: no ``< > : " / \\ | ? *`` and no control character (Windows
+    refuses them), no dot or space at the end, not a reserved device name, at most ``limit`` characters."""
+    import re
+    clean = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', '_', str(text or '')).strip(' .')
+    clean = re.sub(r'_{2,}', '_', clean)
+    if len(clean) > limit:
+        clean = clean[:limit].rstrip(' ._')
+    if re.fullmatch(r'(?i)(con|prn|aux|nul|com[1-9]|lpt[1-9])', clean or ''):
+        clean += '_'
+    return clean or 'figure'
+
+
+def check_writable(dest: Path) -> None:
+    """Raises ``OSError`` with a clear sentence when ``dest`` cannot be written: before anything is rendered.
+
+    On Windows a figure that is open in another program (a PDF in a reader, an SVG in a browser) is locked: the
+    writer then fails without saying why, or leaves the old file in place. A folder that cannot be written
+    (read-only share, the instrument's data folder) and a path longer than Windows accepts are caught the same way.
+    """
+    import os
+    import sys
+    dest = Path(dest)
+    folder = dest.parent
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise OSError(f'The folder {folder} cannot be created: {exc.strerror or exc}') from exc
+    if sys.platform == 'win32' and len(str(dest.resolve())) + len('.provenance.json') > 255:
+        raise OSError(f'The path is too long for Windows ({len(str(dest))} characters): choose a shorter name or a '
+                      'folder closer to the drive.')
+    try:
+        if dest.exists():
+            with open(dest, 'r+b'):               # opens for writing without changing the file
+                pass
+        else:
+            fd = os.open(str(dest), os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+            os.close(fd)
+            os.unlink(str(dest))
+    except PermissionError as exc:
+        if dest.exists():
+            raise OSError(f'{dest.name} is open in another program (or is read-only): close it there, or export '
+                          'under another name.') from exc
+        raise OSError(f'This folder cannot be written: {folder}. Choose another folder.') from exc
+    except OSError as exc:
+        raise OSError(f'{dest.name} cannot be written in {folder}: {exc.strerror or exc}') from exc
+
+
+def explain_export_error(error, destination='') -> str:
+    """One sentence for the user from the text of a failed export (the last line of its traceback)."""
+    lines = [ln.strip() for ln in str(error or '').strip().splitlines() if ln.strip()]
+    last = lines[-1] if lines else 'unknown error'
+    for prefix in ('OSError: ', 'PermissionError: ', 'ValueError: ', 'RuntimeError: ', 'FileNotFoundError: '):
+        if last.startswith(prefix):
+            last = last[len(prefix):]
+            break
+    low = last.lower()
+    if 'permission denied' in low or 'access is denied' in low or 'winerror 5' in low or 'winerror 32' in low:
+        return (f'{Path(str(destination)).name or "The file"} could not be written: it is open in another program, '
+                'or the folder is read-only. Close the file there or choose another folder, then export again.')
+    if 'no space left' in low or 'winerror 112' in low:
+        return 'The disk is full.'
+    if 'unable to write' in low:
+        return last + ' — the file may be open in another program, or the folder read-only.'
+    return last
+
+
 def unique_target(path: Path):
     path = Path(path)
     if not path.exists():
@@ -163,12 +230,21 @@ def render_tight(dest, draw, width_px, height_px, dpi, *, transparent=False,
                                          '',QPageSize.SizeMatchPolicy.ExactMatch),
                                          QPageLayout.Orientation.Portrait,QMarginsF(0,0,0,0),
                                          QPageLayout.Unit.Millimeter))
-        painter=QPainter(writer);_paint(painter);painter.end()
+        painter=QPainter(writer)
+        if not painter.isActive():raise RuntimeError(f'Unable to write {dest}')   # v0.0.38: never a silent no-file
+        _paint(painter);painter.end()
     else:
         from PySide6.QtSvg import QSvgGenerator
         gen=QSvgGenerator();gen.setFileName(str(dest));gen.setSize(QSize(bw,bh))
         gen.setViewBox(QRect(0,0,bw,bh));gen.setResolution(int(dpi))
-        painter=QPainter(gen);_paint(painter);painter.end()
+        painter=QPainter(gen)
+        if not painter.isActive():raise RuntimeError(f'Unable to write {dest}')
+        _paint(painter);painter.end()
+    try:
+        written=dest.is_file() and dest.stat().st_size>0
+    except OSError:
+        written=False
+    if not written:raise RuntimeError(f'Unable to write {dest}')
     check=None
     if suffix=='.png' and transparent:
         saved=QImage(str(dest))

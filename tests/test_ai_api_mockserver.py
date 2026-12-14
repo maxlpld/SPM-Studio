@@ -2,7 +2,7 @@
 from __future__ import annotations
 import json,threading
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
-from spm_studio.ai.providers import request_chat
+from spm_studio.assistant.agents.providers import request_chat
 
 class Handler(BaseHTTPRequestHandler):
     def do_POST(self):

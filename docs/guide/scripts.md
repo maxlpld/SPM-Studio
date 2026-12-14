@@ -8,8 +8,8 @@ It is complete: following it gives a file that SPM Studio loads the first time.
 
 | What | Folder | Opened from |
 |---|---|---|
-| Scripts (one sub-folder each) | `~/.local/share/spm-studio/scripts/` on Linux; the app shows the real path | **Tools › Open Scripts folder**, Mona's Code page › *My scripts* |
-| Personalisation (one sub-folder per kind) | `~/.config/spm-studio-ai/customization/` on Linux | **Settings › Library**, Mona's Code page › *Personalisation* |
+| Scripts (one sub-folder each) | `~/.local/share/spm-studio/scripts/` on Linux; the app shows the real path | **Tools › Open Scripts folder**; the *Scripts* project of the AI panel works here |
+| Personalisation (one sub-folder per kind) | `~/.config/spm-studio-ai/customization/` on Linux | **Settings › Library**; the *Personalisation* project of the AI panel works here |
 | Results of a script run | `<work folder>/Script results/<Script name>/` | **Open results** button next to Run |
 
 Nothing is hard-coded: the Tools list is whatever folders the scripts folder holds, read again a few seconds
@@ -211,7 +211,7 @@ references, assumptions) · **How to use it** (channel, what to draw, order) · 
 
 ## 8. Check before saying it is finished
 
-With the Python that runs SPM Studio (Mona is given its path), in the script folder:
+With the Python that runs SPM Studio (the AI panel gives an AI its path), in the script folder:
 
 ```
 python -m json.tool module.json

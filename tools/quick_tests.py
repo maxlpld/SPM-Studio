@@ -10,8 +10,8 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 # Include every regression for v0.0.26, the original calibration's end-to-end
 # tests, the actual recap export integration, and basic readers/render/export,
-# packaging and Windows encoding regressions. Expensive unrelated editor,
-# theme and assistant workflows remain in the weekly/manual full suite.
+# packaging and Windows encoding regressions. Expensive unrelated editor
+# and theme workflows remain in the weekly/manual full suite.
 TESTS = [
     "tests/test_axis_calibration_patch.py",
     "tests/test_calibration_options_v0026.py",
@@ -32,6 +32,10 @@ TESTS = [
     "tests/test_v002_packaging_regressions.py",
     "tests/test_v005_release_install_compat.py",
     "tests/test_windows_installer_python_handle.py",
+    # v0.0.38: the Export button end to end (the Windows report), the AI panel, the repository rules
+    "tests/test_v0038_export_end_to_end.py",
+    "tests/test_v0038_ai_panel.py",
+    "tests/test_v0038_repository_rules.py",
 ]
 
 if __name__ == "__main__":

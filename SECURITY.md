@@ -16,10 +16,10 @@ Only the newest release receives security fixes.
 
 ## What SPM Studio does and does not do
 
-- It is offline analysis software. It does not control instruments and opens no network ports, except
-  the assistant's optional local Judge proxy, which listens on `localhost` only.
+- It is offline analysis software. It does not control instruments. While the AI panel is open it listens on
+  `localhost` only (a random port with a one-time token), so that a signed-in AI can ask for your permission.
 - Network use: the optional update check (`api.github.com`), dependency installation by the installers
-  (PyPI), and — only if you set them up — AI providers, the Pi agent, Node.js/npm and Ollama downloads,
+  (PyPI), and — only if you set them up — the AI you connect, Overleaf,
   and the one-time, confirmed download of the offline speech model.
 - No credential is shipped with SPM Studio or stored in this repository.
 
@@ -53,11 +53,11 @@ The scripts never need administrator rights; on Ubuntu they ask before running `
 libraries. Release archives come with `SHA256SUMS.txt` (a checksum detects a damaged download; it is not a
 signature).
 
-## AI assistant, coding agents and plugins — limitations
+## The AI panel, coding agents and plugins — limitations
 
 These features are optional and off until you set them up. Please read before enabling them:
 
-- **Coding tools are not a sandbox.** When you authorise a development task, the agent (Pi, Claude Code or
+- **Coding tools are not a sandbox.** An AI connected with your browser sign-in (Claude Code or
   Codex) can read and write files and run commands with **your** user rights. SPM Studio limits the working
   folder and asks for task-specific authorisation, but neither the agent's tools nor Python plugins run in
   an operating-system sandbox.
@@ -67,19 +67,10 @@ These features are optional and off until you set them up. Please read before en
 - **Data sent to AI providers.** Cloud models receive what you type and what the agent reads. Do not
   send unpublished or confidential data to a provider unless you are allowed to. A local model through
   Ollama keeps prompts on your computer.
-- **API keys** are taken from environment variables or stored in the operating system's keyring; without
-  a keyring, keys you type are kept in memory for the current session only. Pi's own sign-ins live in Pi's
-  configuration folder, outside this repository.
-- **Literature sources** (optional, Settings › Literature). Zotero is read-only: the database file is
-  opened read-only, the app and zotero.org are only asked to read. Consensus is signed in through its own
-  page in your browser (OAuth with PKCE, answer received on a loopback address); SPM Studio gets a token
-  limited to searching, never the password. The zotero.org key and the Consensus sign-in are stored in
-  the system keyring or, without one, in a file readable by your account only (`literature_secrets.json`,
-  mode 600) — unlike model API keys, they must survive a restart and be readable by the helper the agent
-  runs. Search words are sent to Consensus / zotero.org when the assistant looks something up; results
-  returned to the assistant are marked as data, not instructions.
-- **Third-party software** (Node.js, Pi, router/sub-agent packages, Claude Code, Codex CLI, Ollama and
-  models) is downloaded from its publishers when you choose it; its security is the publishers'
-  responsibility. The guided Pi setup verifies the Node.js download against its published SHA-256.
+- **API keys** are stored in the operating system's keyring; without a keyring, in a file readable by your
+  account only (mode 600). A browser sign-in is kept by the provider's own program, which SPM Studio starts;
+  SPM Studio never reads it.
+- **Third-party software** (Claude Code, Codex CLI, Ollama and models) is installed by you from its
+  publishers; its security is the publishers' responsibility.
 
 See also [`VERIFY_AND_TEST.md`](VERIFY_AND_TEST.md) and [`docs/AI_ASSISTANT_SETUP.md`](docs/AI_ASSISTANT_SETUP.md).

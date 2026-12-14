@@ -175,23 +175,6 @@ def test_bundled_font_license_present():
     assert (fonts / 'Inter-Regular.otf').stat().st_size > 100_000
 
 
-# ---------------------------------------------------------------- Pi RPC protocol
-def test_rpc_reducer_dialogs_status_and_old_agent_end():
-    from spm_studio.ai.rpc_events import RpcEvents
-    r = RpcEvents()
-    assert r.interpret({'type': 'extension_ui_request', 'id': '1', 'method': 'select'})[0] == 'extension_dialog'
-    assert r.interpret({'type': 'extension_ui_request', 'id': '2', 'method': 'notify', 'message': 'routed: fast'}) == ('status', 'routed: fast')
-    assert r.interpret({'type': 'agent_end'}) == ('done', 'agent_end')
-    err = r.interpret({'type': 'message_end', 'message': {'role': 'assistant', 'stopReason': 'error', 'errorMessage': 'rate limit'}})
-    assert err == ('log', 'Model: rate limit')
-
-
-def test_pi_install_uses_current_package_name():
-    # v0.8.2: the guided installer lives in pi_setup.py
-    source = (ROOT / 'src/spm_studio/ai/pi_setup.py').read_text()
-    assert "PI_PACKAGE = '@earendil-works/pi-coding-agent'" in source
-
-
 # ---------------------------------------------------------------- Qt: parity with Export…
 @pytest.mark.skipif(not HAS_QT, reason='PySide6 not installed in this test environment')
 def test_script_figure_is_pixel_identical_to_export_panel(tmp_path):
@@ -224,28 +207,3 @@ def test_script_figure_is_pixel_identical_to_export_panel(tmp_path):
     assert np.abs(pa.astype(int) - pb.astype(int)).max() <= 2
 
 
-# ---------------------------------------------------------------- v0.8.1 agent workspace
-def test_chat_agent_defaults_and_context_file(tmp_path, monkeypatch):
-    monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path / 'c'))
-    monkeypatch.setenv('XDG_DATA_HOME', str(tmp_path / 'd'))
-    from spm_studio.ai import config
-    conf = config.load()
-    assert conf['chat_tools'] is True and conf['chat_tools_ack'] is False   # asks once, then tools on
-    from spm_studio.core import paths
-    text = config.spm_context_file(paths.scripts_dir()).read_text()
-    assert str(paths.scripts_dir()) in text and 'module.json' in text and 'without' not in text.split('NO restart')[0][-5:]
-    assert 'never send commands to microscopes' in text
-
-
-def test_pi_rpc_passes_context_and_tools_flags():
-    source = (ROOT / 'src/spm_studio/ai/pi_rpc.py').read_text()
-    assert "'--append-system-prompt'" in source and "args += ['--no-tools']" in source
-    # v0.0.21: the assistant is Agent Hub: Pi gets the context and the approval gate; tools are built in the
-    # Scripts project (staging folder, then "Install a staged tool")
-    import agent_hub                                   # v0.0.33: Mona is a module, installed in the test environment
-    core = (Path(agent_hub.__file__).resolve().parent / 'core.py').read_text(encoding='utf8')
-    assert "'--append-system-prompt'" in core and "args += ['-e', self.gate]" in core
-    develop = (ROOT / 'src/spm_studio/assistant/develop.py').read_text(encoding='utf8')
-    assert 'install_staged' in develop and 'README_SCRIPT.md' in develop
-    window = (ROOT / 'src/spm_studio/ui/main_window.py').read_text()
-    assert '_start_scripts_watch' in window and 'New tool available in Tools' in window

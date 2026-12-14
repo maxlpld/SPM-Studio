@@ -89,21 +89,6 @@ def test_every_bundled_tool_has_a_readme():
     assert paths.module_readme(ROOT / 'scripts' / 'cpd_histogram' / 'module.json').name == 'README.md'
 
 
-def test_assistant_context_points_at_the_guides_and_requires_a_readme(home):
-    from spm_studio.ai.config import spm_context_file
-    from spm_studio.core import paths
-    text = spm_context_file(paths.scripts_dir()).read_text(encoding='utf8')
-    assert 'Read the guide of a folder BEFORE you create or change anything in it' in text
-    for folder in ('profiles', 'export_presets', 'themes', 'colormaps', 'plot_styles', 'shortcuts'):
-        assert str(paths.customization_dir() / folder / 'README.md') in text
-    assert str(paths.scripts_dir() / 'README.md') in text
-    assert 'Every tool folder must contain a `README.md`' in text
-    # v0.0.12: Consensus and Zotero are on by default; with both off there is no literature section
-    from spm_studio.ai import config
-    config.save({**config.load(), 'consensus_enabled': False, 'zotero_mode': 'off'})
-    assert 'Literature sources' not in spm_context_file(paths.scripts_dir()).read_text(encoding='utf8')
-
-
 # ----------------------------------------------------------------------- profiles
 def test_only_one_kpfm_profile_remains(home):
     from spm_studio.core import paths
@@ -293,191 +278,6 @@ def test_export_profile_keeps_its_figure_layout(home):
     assert next(i for i in library.list_items('exports') if i.name == 'six.json').valid
 
 
-# --------------------------------------------------------------------- literature
-class _Zotero(BaseHTTPRequestHandler):
-    """Minimal stand-in for Zotero's local API."""
-    items = [{'key': 'AAAA1111', 'data': {'key': 'AAAA1111', 'itemType': 'journalArticle',
-                                          'title': 'Kelvin probe force microscopy of graphene',
-                                          'creators': [{'lastName': 'Meyer'}, {'lastName': 'Glatzel'}],
-                                          'date': '2019-03-01', 'publicationTitle': 'Phys. Rev. B',
-                                          'DOI': '10.1000/kpfm', 'abstractNote': 'We measure the CPD.',
-                                          'tags': [{'tag': 'KPFM'}]}}]
-    requests = []
-
-    def log_message(self, *args):
-        pass
-
-    def do_GET(self):
-        type(self).requests.append((self.path, dict(self.headers)))
-        path = self.path.split('?')[0]
-        if 'forbidden' in self.path:
-            self.send_response(403); self.end_headers(); return
-        if path.endswith('/items/top'):
-            body = self.items
-        elif path.endswith('/AAAA1111/children'):
-            body = [{'data': {'key': 'PDF00001', 'itemType': 'attachment', 'title': 'paper.pdf',
-                              'contentType': 'application/pdf'}},
-                    {'data': {'key': 'NOTE0001', 'itemType': 'note', 'note': '<p>Check <b>figure 3</b></p>'}}]
-        elif path.endswith('/PDF00001/fulltext'):
-            body = {'content': 'Full text of the paper. ' * 10}
-        elif path.endswith('/items/AAAA1111'):
-            body = self.items[0]
-        elif path.endswith('/collections'):
-            body = [{'key': 'COLL0001', 'data': {'name': 'KPFM papers', 'parentCollection': False}}]
-        else:
-            self.send_response(404); self.end_headers(); return
-        raw = json.dumps(body).encode()
-        self.send_response(200)
-        self.send_header('Content-Type', 'application/json')
-        self.send_header('Content-Length', str(len(raw)))
-        self.end_headers()
-        self.wfile.write(raw)
-
-
-@pytest.fixture
-def zotero(monkeypatch):
-    server = HTTPServer(('127.0.0.1', 0), _Zotero)
-    _Zotero.requests = []
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    from spm_studio.ai import literature
-    monkeypatch.setattr(literature, 'ZOTERO_LOCAL', f'http://127.0.0.1:{server.server_port}/api')
-    yield literature
-    server.shutdown()
-    server.server_close()
-
-
-def test_zotero_local_library_is_read(zotero):
-    conf = {'zotero_mode': 'local'}
-    found = zotero.zotero_search('graphene', limit=5, conf=conf)
-    assert found == [{'key': 'AAAA1111', 'type': 'journalArticle', 'title': 'Kelvin probe force microscopy of graphene',
-                      'creators': 'Meyer, Glatzel', 'year': '2019', 'publication': 'Phys. Rev. B',
-                      'doi': '10.1000/kpfm', 'tags': ['KPFM']}]
-    path, headers = _Zotero.requests[-1]
-    assert '/users/0/items/top' in path and 'q=graphene' in path and 'limit=5' in path
-    assert 'Zotero-Api-Key' not in headers and 'Zotero-API-Key' not in headers      # no key for the local app
-    item = zotero.zotero_item('AAAA1111', conf=conf)
-    assert item['abstract'] == 'We measure the CPD.' and item['notes'] == ['Check  figure 3'] \
-        and item['attachments'][0]['key'] == 'PDF00001'
-    assert zotero.zotero_collections(conf=conf) == [{'key': 'COLL0001', 'name': 'KPFM papers', 'parent': ''}]
-    text = zotero.zotero_fulltext('AAAA1111', max_chars=1000, conf=conf)        # via the item's PDF
-    assert text['key'] == 'PDF00001' and text['text'].startswith('Full text') and text['truncated'] is False
-    assert zotero.zotero_status(conf)['connected'] is True
-    assert zotero.zotero_status({'zotero_mode': 'off'})['connected'] is False
-
-
-def test_zotero_errors_are_explained(zotero, monkeypatch):
-    with pytest.raises(zotero.LiteratureError, match='not connected'):
-        zotero.zotero_search('x', conf={'zotero_mode': 'off'})
-    with pytest.raises(zotero.LiteratureError, match='library ID'):
-        zotero.zotero_search('x', conf={'zotero_mode': 'web', 'zotero_library_id': ''})
-    monkeypatch.setattr(zotero, 'zotero_api_key', lambda: '')
-    with pytest.raises(zotero.LiteratureError, match='API key'):
-        zotero.zotero_search('x', conf={'zotero_mode': 'web', 'zotero_library_id': '123'})
-    with pytest.raises(zotero.LiteratureError, match='Allow other applications'):
-        zotero.zotero_search('x', conf={'zotero_mode': 'local'}, collection='forbidden')
-    monkeypatch.setattr(zotero, 'ZOTERO_LOCAL', 'http://127.0.0.1:9/api')      # nothing listens there
-    status = zotero.zotero_status({'zotero_mode': 'local'})
-    assert status['connected'] is False and 'Start the Zotero app' in status['message']
-
-
-def test_zotero_web_api_sends_the_key_only_to_zotero(monkeypatch):
-    from spm_studio.ai import literature
-    seen = {}
-
-    def fake_get(url, headers, timeout=20, raw=False):
-        seen.update(url=url, headers=headers)
-        return []
-    monkeypatch.setattr(literature, '_get', fake_get)
-    monkeypatch.setattr(literature, 'zotero_api_key', lambda: 'SECRETKEY')
-    literature.zotero_search('afm', conf={'zotero_mode': 'web', 'zotero_library_id': '4242',
-                                          'zotero_library_type': 'group'})
-    assert seen['url'].startswith('https://api.zotero.org/groups/4242/items/top?')
-    assert seen['headers'] == {'Zotero-API-Key': 'SECRETKEY'}
-    assert 'SECRETKEY' not in seen['url']
-
-
-def test_zotero_mcp_server_and_command_line(zotero, home, capsys):
-    from spm_studio.ai.config import load, save
-    conf = load()
-    conf['zotero_mode'] = 'local'
-    save(conf)
-    stdin = io.StringIO('\n'.join(json.dumps(m) for m in (
-        {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2025-06-18'}},
-        {'jsonrpc': '2.0', 'method': 'notifications/initialized'},
-        {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'},
-        {'jsonrpc': '2.0', 'id': 3, 'method': 'tools/call', 'params': {'name': 'zotero_search',
-                                                                      'arguments': {'query': 'graphene'}}},
-        {'jsonrpc': '2.0', 'id': 4, 'method': 'tools/call', 'params': {'name': 'nope', 'arguments': {}}},
-        {'jsonrpc': '2.0', 'id': 5, 'method': 'unknown/method'})) + '\nnot json\n')
-    stdout = io.StringIO()
-    assert zotero.serve_mcp(stdin, stdout) == 0
-    answers = [json.loads(line) for line in stdout.getvalue().splitlines()]
-    by_id = {a['id']: a for a in answers}
-    assert by_id[1]['result']['protocolVersion'] == '2025-06-18' and by_id[1]['result']['serverInfo']['name'] == 'spm-zotero'
-    assert [t['name'] for t in by_id[2]['result']['tools']] == ['zotero_search', 'zotero_item', 'zotero_collections',
-                                                               'zotero_fulltext']
-    assert 'Kelvin probe' in by_id[3]['result']['content'][0]['text'] and by_id[3]['result']['isError'] is False
-    assert by_id[4]['result']['isError'] is True
-    assert by_id[5]['error']['code'] == -32601 and by_id[None]['error']['code'] == -32700
-    assert len(answers) == 6                                   # the notification got no answer
-    # every tool is read-only by construction
-    assert not any(word in json.dumps(zotero.TOOLS).lower() for word in ('delete', 'create', 'update', 'write'))
-    # the same search from the shell, as the agent runs it
-    assert zotero.main(['search', 'graphene', '--limit', '3']) == 0
-    assert json.loads(capsys.readouterr().out)[0]['key'] == 'AAAA1111'
-    assert zotero.main(['status']) == 0 and json.loads(capsys.readouterr().out)['connected'] is True
-
-
-def test_literature_sources_reach_each_agent(home):
-    from spm_studio.ai import literature
-    from spm_studio.ai.cli_events import build_args
-    from spm_studio.ai.config import load, save, spm_context_file, DEFAULT
-    from spm_studio.core import paths
-    assert DEFAULT['consensus_enabled'] is True and DEFAULT['zotero_mode'] == 'auto'      # on by default (v0.0.12)
-    assert literature.agent_context({**DEFAULT, 'consensus_enabled': False, 'zotero_mode': 'off'}) == '' and literature.allowed_tools({**DEFAULT, 'consensus_enabled': False, 'zotero_mode': 'off'}) == []
-    conf = load()
-    conf.update(consensus_enabled=True, zotero_mode='local')
-    save(conf)
-    assert load()['consensus_enabled'] is True
-    text = spm_context_file(paths.scripts_dir()).read_text(encoding='utf8')
-    assert 'Literature sources the user connected' in text and 'https://mcp.consensus.app/mcp' in text
-    assert '-m spm_studio.ai.literature search' in text and 'never\ninvent' not in text
-    assert 'never invent a reference' in text
-    # Claude Code: registered once for the user, and callable without a prompt in non-interactive turns
-    add = literature.mcp_registration('claude-code', 'claude', literature.CONSENSUS_SERVER)
-    assert add == ['claude', 'mcp', 'add', '--scope', 'user', '--transport', 'http', 'consensus',
-                   'https://mcp.consensus.app/mcp']
-    zot = literature.mcp_registration('claude-code', 'claude', literature.ZOTERO_SERVER)
-    assert zot[:7] == ['claude', 'mcp', 'add', '--scope', 'user', 'spm-zotero', '--'] and zot[-3:] == \
-        ['-m', 'spm_studio.ai.literature', '--mcp'] and zot[7] == sys.executable
-    assert literature.mcp_registration('codex', 'codex', 'consensus') == \
-        ['codex', 'mcp', 'add', 'consensus', '--url', 'https://mcp.consensus.app/mcp']
-    assert literature.mcp_registration('codex', 'codex', 'consensus', remove=True) == ['codex', 'mcp', 'remove', 'consensus']
-    with pytest.raises(ValueError):
-        literature.mcp_registration('claude-code', 'claude', 'something-else')
-    assert literature.allowed_tools(conf) == ['mcp__consensus', 'mcp__spm-zotero']
-    args = build_args('claude-code', '', True, 'ctx', allowed_tools=literature.allowed_tools(conf))
-    assert args[args.index('--allowedTools') + 1] == 'mcp__consensus,mcp__spm-zotero'
-    assert '--allowedTools' not in build_args('claude-code', '', True, 'ctx')            # default unchanged
-    # Pi: merged into its mcp.json, other servers untouched, removed again when switched off
-    agent_dir = home / 'pi-agent'
-    agent_dir.mkdir()
-    (agent_dir / 'mcp.json').write_text(json.dumps({'mcpServers': {'mine': {'url': 'https://example.org/mcp'}},
-                                                    'other': 1}), encoding='utf8')
-    data = json.loads(literature.write_pi_mcp(agent_dir, conf).read_text(encoding='utf8'))
-    assert set(data['mcpServers']) == {'mine', 'consensus', 'spm-zotero'} and data['other'] == 1
-    assert data['mcpServers']['consensus'] == {'url': 'https://mcp.consensus.app/mcp'}
-    conf.update(consensus_enabled=False, zotero_mode='off')
-    assert set(json.loads(literature.write_pi_mcp(agent_dir, conf).read_text(encoding='utf8'))['mcpServers']) == {'mine'}
-    # invalid settings are refused, and no key is ever written to the settings file
-    conf['zotero_mode'] = 'cloud'
-    with pytest.raises(ValueError):
-        save(conf)
-    from spm_studio.ai.config import base_dir
-    assert 'key' not in (base_dir() / 'settings.json').read_text(encoding='utf8').lower().replace('api_base', '')
-
-
 # ------------------------------------------------------------------------- release
 def test_version_and_changelog_match_current_package():
     # This regression should remain valid for subsequent patch releases.
@@ -541,7 +341,7 @@ def test_dock_close_buttons_are_large_enough_to_see(window):
     from PySide6.QtWidgets import QApplication
     from spm_studio.shared.appearance import DOCK_CLOSE_BUTTON, DOCK_CLOSE_ICON
     assert DOCK_CLOSE_ICON >= 18 and DOCK_CLOSE_BUTTON >= 26
-    window.log_dock.show()                          # 0.0.36: Mona is an app of its own, not a panel
+    window.log_dock.show()
     QApplication.processEvents()
     for dock in (window.log_dock,):
         close = dock.spm_close_button
@@ -616,17 +416,6 @@ def test_settings_window_pages_and_library_actions(window, tmp_path, monkeypatch
     assert window.profile_combo.findData('Multipass') >= 0          # back without restarting
     assert window.profile_combo.findData('KPFM_v7') < 0
     dialog.close()
-    # literature page (v0.0.21: in the assistant's settings) reflects the saved settings and saves them
-    from spm_studio.assistant.literature_page import LiteraturePage
-    page = LiteraturePage(window)
-    page.consensus_enabled.setChecked(True)
-    page.zotero_mode.setCurrentIndex(page.zotero_mode.findData('local'))
-    page._literature_apply()
-    from spm_studio.ai.config import load
-    assert load()['consensus_enabled'] is True and load()['zotero_mode'] == 'local'
-    assert 'Saved.' in page.literature_result.text()
-    page.stop()
-    page.close()
 
 
 def test_export_dialog_custom_grid_and_saved_profile(window, home):

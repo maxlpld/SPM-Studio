@@ -159,32 +159,6 @@ def test_todo_protocol_and_actions(data_home):
     assert protocol.agent_context(False, False, False) == ''
 
 
-# ------------------------------------------------------------------ assistant permissions
-def test_assistant_defaults_and_full_access(data_home):
-    from spm_studio.ai import config
-    conf = config.load()
-    assert conf['consensus_enabled'] is True and conf['zotero_mode'] == 'auto'
-    granted = config.grant_full_access({**conf, 'zotero_mode': 'off', 'chat_tools': False})
-    assert granted['chat_tools'] and granted['chat_tools_ack'] and granted['zotero_mode'] == 'auto'
-    folders = [str(f) for f in config.app_folders()]
-    from spm_studio.core import paths
-    assert str(paths.scripts_dir()) in folders and str(paths.bundled_studio_root()) in folders
-    text = config.spm_context_file(data_home / 'ws', True).read_text()
-    assert 'You HAVE file and shell tools' in text and 'patch it whenever the user asks' in text
-    assert 'WITHOUT file or shell tools' in config.spm_context_file(data_home / 'ws', False).read_text()
-
-
-def test_agent_command_lines_reach_the_app_folders():
-    from spm_studio.ai.cli_events import build_args
-    args = build_args('claude-code', '', True, 'ctx', extra_dirs=['/a', '/b'])
-    assert args.count('--add-dir') == 2 and '/b' in args
-    assert '--add-dir' not in build_args('claude-code', '', False, 'ctx', extra_dirs=['/a'])
-    codex = build_args('codex', '', True, extra_dirs=['/a'])
-    assert any(a.startswith('sandbox_workspace_write.writable_roots=["/a"]') for a in codex) and codex[-1] == '-'
-    source = (ROOT / 'src/spm_studio/ai/cli_agents.py').read_text()
-    assert "'Bash'" in source and 'extra_dirs=folders' in source
-
-
 # ------------------------------------------------------------------ Qt
 @pytest.fixture
 def app():
@@ -192,57 +166,6 @@ def app():
     pytest.importorskip('PySide6')
     from PySide6.QtWidgets import QApplication
     return QApplication.instance() or QApplication([])
-
-
-def test_todo_window_check_style_erase_and_persist(app, data_home, monkeypatch):
-    # v0.0.21: the upgraded to-do window keeps every feature of the first one
-    from PySide6.QtWidgets import QMessageBox
-    from agent_hub import host as ah_host
-    from agent_hub.organizer import shared
-    from agent_hub.ui.organizer.todo_view import TodoWindow
-    sent = []
-
-    class Host(ah_host.Host):
-        def ask_assistant(self, text, send=True):
-            sent.append((text, send))
-            return True
-    ah_host.set_host(Host())
-    org = shared()
-    win = TodoWindow(org)
-    win.select_view('all')
-    win.quick.setText('Analysis: lattice of scan 0024')
-    win.quick_add()
-    win.quick.setText('Write the KBr report')
-    win.quick_add()
-    tasks = org.todo.tasks()
-    assert win.tasks.count() == 2
-    analysis = next(t for t in tasks if t['title'] == 'lattice of scan 0024')
-    assert org.todo.list_(analysis['list'])['name'] == 'Analysis'           # "Category: text" kept
-    win.toggle(analysis['id'])
-    assert org.todo.get(analysis['id'])['done']
-    win._done_style('hide')
-    assert win.tasks.count() == 1
-    win._done_style('strike')
-    assert win.tasks.count() == 2
-    win.select_view('notes')
-    win.notes.setPlainText('Terrace width 40 nm')
-    win._notes_timer.timeout.emit()
-    win.close()
-    again = TodoWindow(org)                         # reopening: nothing lost
-    again.select_view('all')
-    assert again.tasks.count() == 2 and org.todo.notes() == 'Terrace width 40 nm'
-    row = next(i for i in range(again.tasks.count()) if again.tasks.item(i).data(0x0100)['title'] ==
-               'Write the KBr report')
-    again.tasks.setCurrentRow(row)
-    again.tasks.item(row).setSelected(True)
-    again.ask_tasks('selected')
-    assert sent and 'Write the KBr report' in sent[-1][0] and sent[-1][1]
-    monkeypatch.setattr(QMessageBox, 'question', lambda *a, **k: QMessageBox.StandardButton.Yes)
-    monkeypatch.setattr(QMessageBox, 'information', lambda *a, **k: None)
-    again.erase_all()
-    assert again.tasks.count() == 0 and org.todo.notes() == ''
-    assert list(org.root.glob('erased_*.json'))
-    again.close()
 
 
 def test_print3d_dialog_previews_and_exports(app, tmp_path, monkeypatch):

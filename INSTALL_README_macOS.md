@@ -1,10 +1,10 @@
 # SPM Studio 0.0.1 — install on macOS 12+ (Apple Silicon and Intel)
 
 Download: **`SPM-Studio-0.0.1.zip`** from the repository's *Releases* page (one archive for every operating system; for a private repository you must be signed in to GitHub)
-(same application and AI assistant as the Ubuntu and Windows versions).
+(the same application as the Ubuntu and Windows versions).
 
 The zip contains only the application source: no virtual environment, no API keys, no login tokens, no AI
-chat history, no personal scans/results, no Pi configuration. It was checked for secrets before release.
+chat history, no personal scans/results, no AI sign-in. It was checked for secrets before release.
 
 ## Easiest: one command (installs or updates)
 
@@ -57,32 +57,26 @@ before retrying.
 
 Options: `--dry-run`, `--stage` / `--activate` (two steps), `--prune-old` (remove older releases after an upgrade).
 
-## Connecting the AI assistant
+## Connecting an AI (optional)
 
-The scientific application needs **no** Pi, Ollama, API key or Node.js. To use the assistant, click
-**Assistant** in the header; the first time, a dialog offers:
+The scientific application needs no AI, no API key and nothing else to install. To use the AI panel, click the
+button with the stars in the header, then *Connections…*:
 
-- **Set up Pi** (pre-selected when no Pi is installed) — *Start guided setup…* does everything: private
-  Node.js if needed (from nodejs.org, checksum-verified), Pi + smart routing + subagents, sign-in with ChatGPT
-  Plus/Pro or GitHub Copilot in your browser (a Terminal window opens with the exact command to type) or
-  paste an API key, model choice, then it asks **“Would you like a small local AI model to pre-classify
-  your requests…?”** — if yes it checks your Mac (Apple-Silicon unified memory is used by the GPU),
-  proposes three models, installs Ollama (Ollama.app copied to Applications), downloads the model and tests
-  it. Ends with a real test message. A personal `~/.pi` is never touched.
-- **My Pi** — reuse an existing Pi with its own configuration, unchanged.
-- **Claude / Codex** — Claude Code (official installer) or OpenAI Codex CLI with their own sign-in.
-- **Cloud API** — direct chat with OpenAI / Anthropic / Gemini / OpenRouter / local Ollama (key in the macOS Keychain).
-- **Later** — assistant off.
+- **Sign in with your browser** — your Claude or ChatGPT account, through the provider's own command-line
+  program (the window shows the one-line install command and opens the sign-in). The AI can then read and change
+  the files of the project a chat is in.
+- **A cloud AI with an API key** — Anthropic, OpenAI, Gemini, OpenRouter, Mistral, DeepSeek or a compatible
+  server (the key goes to the system keyring).
+- **A local AI** — Ollama, LM Studio, llama.cpp: nothing leaves the computer.
 
-The first time an agent opens it asks once whether it may work in `~/.local/share/spm-studio-ai/scripts`
-(the Tools folder). Say yes to let it create/edit analysis tools there. Full guide: `docs/AI_ASSISTANT_SETUP.md`.
+You choose the model and the effort by hand in the message box. Start a chat in the built-in **Scripts** project
+and ask for a script: the AI reads the guide of the scripts folder and builds it there.
+Full guide: `docs/AI_ASSISTANT_SETUP.md`.
 
-## LaTeX editor and presentation editor (optional, 0.0.8)
+## Figures to Overleaf (optional)
 
-Switch them on in *Settings › Documents*. The LaTeX editor compiles with **MacTeX**
-(https://tug.org/mactex/, or `brew install --cask mactex-no-gui`); SPM Studio also looks in
-`/Library/TeX/texbin`. Overleaf sync needs Git (`xcode-select --install`). LaTeX boxes of the presentation
-editor use the same TeX installation. Details: [`docs/DOCUMENTS.md`](docs/DOCUMENTS.md).
+*Settings › Documents*: add your Overleaf Git token and your projects; *Export…* can then upload figures. Git
+must be installed (`xcode-select --install`). Details: [`docs/DOCUMENTS.md`](docs/DOCUMENTS.md).
 
 ## Push-to-talk voice input
 
@@ -95,7 +89,7 @@ speech model is fetched once after you confirm; afterwards transcription is full
 | What | Folder |
 |---|---|
 | Application (replaceable) | `~/Library/Application Support/SPMStudio`, `~/Applications/SPM Studio.app` |
-| Tools, results, AI conversations, private Node.js/Pi | `~/.local/share/spm-studio-ai` |
+| Tools, results, chats of the AI panel | `~/.local/share/spm-studio-ai` |
 | Settings, themes, profiles | `~/.config/spm-studio-ai` |
 | Crash log | `~/.cache/spm-studio-ai/crash.log` |
 
@@ -108,7 +102,7 @@ bash uninstall_spm_studio_macos.sh --apply                          # type: REMO
 bash uninstall_spm_studio_macos.sh --apply --remove-ai-runtime      # also SPM's private Node.js/Pi program files
 ```
 
-Your data, AI sign-ins/keys, `~/.pi`, Ollama and its models are always kept.
+Your data and your AI connections are always kept.
 
 ## Troubleshooting
 

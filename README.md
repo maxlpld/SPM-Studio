@@ -6,11 +6,11 @@
 
 <p align="center">
   <b>Quick processing and analysis of scanning probe microscopy images — STM · AFM · KPFM —<br>
-  with an optional AI assistant that can connect to AI agents.</b>
+  with an optional AI panel for your own AI account.</b>
 </p>
 
 <p align="center">
-  <img alt="Version 0.0.37" src="https://img.shields.io/badge/version-0.0.37-57758B">
+  <img alt="Version 0.0.38" src="https://img.shields.io/badge/version-0.0.38-57758B">
   <img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-3776AB">
   <img alt="Linux, Windows, macOS" src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS-555555">
   <img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-2E7D32">
@@ -21,75 +21,54 @@ SPM Studio is a desktop application for opening, processing and analysing SPM da
 tool (lattice, molecules, heights, CPD histograms, KPFM edges, drift-corrected stacks) and export
 publication-ready figures — in one window, on your own computer, with no cloud service required.
 
-If you want, an **AI assistant** docks next to your data. It can chat about your analysis and, when you
-allow it, write new analysis tools for you. It works with the Pi coding agent, Claude Code, OpenAI Codex
-CLI, a direct cloud API, or a local model through Ollama — or not at all: every scientific tool works
-without AI.
+If you want, an **AI panel** docks next to your data: connect **your own AI** (your Claude or ChatGPT account, an
+API key, or a local model), choose the model by hand, and ask it for a new analysis script — it knows how SPM
+Studio's scripts are built and where they go. Or leave it closed: every scientific tool works without AI.
 
 ---
 
 ## Contents
 
 [Installation](#installation) · [Launch](#launch) · [Guided tutorial](#guided-tutorial) · [Updating](#updating) · [Uninstall](#uninstall) ·
-[Features](#features) · [LaTeX & slides](#writing-papers-and-talks-latex-presentations-overleaf) · [AI assistant](#ai-assistant-optional-mona-a-module) · [Scientific scope](#scientific-scope-and-limitations) ·
+[Features](#features) · [Overleaf](#figures-to-overleaf) · [AI panel](#the-ai-panel-optional) · [Scientific scope](#scientific-scope-and-limitations) ·
 [Developers](#developers) · [Help and contributing](#help-bugs-and-contributing)
 
 ## Installation
 
-SPM Studio comes **with or without Mona**, the optional AI assistant app (AI agents, LaTeX and presentations,
-calendar, to-do list, e-mail). Mona is a program of its own: *with Mona* installs the full Mona app next to SPM
-Studio; you can also add it later in **Settings › Updates › Mona, the AI assistant**. Each works alone and updates
-on its own; together they work as one (see [AI assistant](#ai-assistant-optional-mona-a-module)).
-
 Copy **one** command for your system into a terminal and press Enter. It downloads the newest released
 version, installs it **for your user only** (no administrator rights, its own private Python environment),
 runs a self-test and creates the app launcher. Run it as your normal user — never with `sudo` or
-*Run as administrator*. Running the same command again later updates SPM Studio (and keeps Mona if it is there; Mona updates itself).
+*Run as administrator*. Running the same command again later updates SPM Studio.
 
 **Ubuntu / Linux** (Terminal):
 
 ```bash
-# SPM Studio alone
-curl -fsSL https://raw.githubusercontent.com/maxlpld/SPM-Studio/main/get-spm-studio.sh | SPM_WITH_MONA=0 bash
-# SPM Studio with Mona, the AI assistant
-curl -fsSL https://raw.githubusercontent.com/maxlpld/SPM-Studio/main/get-spm-studio.sh | SPM_WITH_MONA=1 bash
+curl -fsSL https://raw.githubusercontent.com/maxlpld/SPM-Studio/main/get-spm-studio.sh | bash
 ```
 
 **macOS** (Terminal; Python **3.12 recommended**, install via `brew install python@3.12` or [python.org](https://www.python.org/downloads/macos/). Supported: 3.12+ (subject to available wheels)):
 
 ```bash
-# SPM Studio alone
-curl -fsSL https://raw.githubusercontent.com/maxlpld/SPM-Studio/main/get-spm-studio.sh | SPM_WITH_MONA=0 bash
-# SPM Studio with Mona, the AI assistant
-curl -fsSL https://raw.githubusercontent.com/maxlpld/SPM-Studio/main/get-spm-studio.sh | SPM_WITH_MONA=1 bash
+curl -fsSL https://raw.githubusercontent.com/maxlpld/SPM-Studio/main/get-spm-studio.sh | bash
 ```
 
 **Windows 10 / 11** (PowerShell — Start menu › type *PowerShell*; Python 3.12 is offered via winget if missing):
 
 ```powershell
-# SPM Studio alone
-$env:SPM_WITH_MONA='0'; irm https://raw.githubusercontent.com/maxlpld/SPM-Studio/main/get-spm-studio.ps1 | iex
-# SPM Studio with Mona, the AI assistant
-$env:SPM_WITH_MONA='1'; irm https://raw.githubusercontent.com/maxlpld/SPM-Studio/main/get-spm-studio.ps1 | iex
+irm https://raw.githubusercontent.com/maxlpld/SPM-Studio/main/get-spm-studio.ps1 | iex
 ```
-
-Not sure yet? The plain command (`curl -fsSL https://raw.githubusercontent.com/maxlpld/SPM-Studio/main/get-spm-studio.sh | bash`,
-on Windows `irm https://raw.githubusercontent.com/maxlpld/SPM-Studio/main/get-spm-studio.ps1 | iex`) asks you
-during the first install.
 
 Then open **SPM Studio** from the application menu, the Start menu or `~/Applications`.
 
 On Ubuntu/Debian the script offers to install the few Qt system libraries SPM Studio needs with `sudo apt`
 (it asks first; this is the only step that may ask for your password).
 
-A specific version: `curl … | SPM_VERSION=0.0.1 bash` (Windows: `$env:SPM_VERSION='0.0.1'; irm … | iex`); it
-combines with `SPM_WITH_MONA`.
+A specific version: `curl … | SPM_VERSION=0.0.1 bash` (Windows: `$env:SPM_VERSION='0.0.1'; irm … | iex`).
 
 ### Download the source archive instead
 
-Prefer a ZIP? Each release on [GitHub Releases](https://github.com/maxlpld/SPM-Studio/releases) has two downloads:
-**SPM-Studio-<version>.zip** (SPM Studio alone) and **SPM-Studio-<version>-with-Mona.zip** (with the Mona app,
-the AI assistant with LaTeX, presentations, the calendar, the to-do list and e-mail). Extract one and run the installer for your system (`install_spm_studio_clean.sh`, `install_spm_studio_macos.command`, or `install_spm_studio_windows.bat`). Detailed instructions: [Ubuntu](INSTALL_README_Ubuntu.md) · [macOS](INSTALL_README_macOS.md) · [Windows](INSTALL_README_Windows.md).
+Prefer a ZIP? Each release on [GitHub Releases](https://github.com/maxlpld/SPM-Studio/releases) has one download,
+**SPM-Studio-<version>.zip**. Extract it and run the installer for your system (`install_spm_studio_clean.sh`, `install_spm_studio_macos.command`, or `install_spm_studio_windows.bat`). Detailed instructions: [Ubuntu](INSTALL_README_Ubuntu.md) · [macOS](INSTALL_README_macOS.md) · [Windows](INSTALL_README_Windows.md).
 
 ### About the one-line commands
 
@@ -116,7 +95,7 @@ Several projects can be open at once (tabs above the scan list). Everything else
 At the first start SPM Studio offers a short guided tour (or skip it with *La science n’attend pas !*). It uses
 three real KBr(001) nc-AFM scans bundled with the app (`src/spm_studio/resources/tutorial_scan`, unmodified Nanonis
 files with their SHA-256 checksums) and the real controls: you open, inspect, apply a profile, duplicate a profile,
-compare scans, inspect an incomplete scan, use a tool, read the guides, meet the assistant and export. A lesson
+compare scans, inspect an incomplete scan, use a tool, read the guides, open the AI panel and export. A lesson
 is finished by doing it (or *Skip step*); **Esc** ends the tour at any time. It works offline, needs no AI and
 never changes your data. Replay it from *Settings › Tutorials* or *Help › Guided tutorial*.
 
@@ -153,7 +132,7 @@ Only published releases are offered as updates — ordinary commits to the repos
 ## Uninstall
 
 The uninstallers default to a **dry run** (they list what they would remove) and always keep your scans,
-results, scripts, settings, conversations, AI sign-ins, `~/.pi` and Ollama models. They are inside every
+results, scripts, settings, chats and AI connections. They are inside every
 installed version:
 
 ```bash
@@ -221,7 +200,7 @@ layout (basic options, then *Advanced*) and one figure look.
 keyboard shortcuts are plain JSON/CSV files. **Settings › Library** imports a file or a folder, edits,
 duplicates and removes them, and **exports** any selection (scripts included) as one `.zip` that a colleague
 installs with *Import file…*; nothing needs a restart. Every folder contains a `README.md` guide that says
-exactly how its files are built — the assistant reads it before it creates a script or a profile for you.
+exactly how its files are built — an AI connected in the AI panel reads it before it creates a script or a profile for you.
 **[`scripts/README.md`](scripts/README.md) is the complete guide** (scripts and every personalisation file): give
 it to any AI agent to build or adapt something for SPM Studio.
 
@@ -229,107 +208,40 @@ it to any AI agent to build or adapt something for SPM Studio.
 results and plots) in a row, a triangle or a grid; **Save as export profile…** keeps the whole figure under a
 name for later scans.
 
-## Writing papers and talks: LaTeX, presentations, Overleaf
+## Figures to Overleaf
 
-Since 0.0.36 the **LaTeX editor** and the **presentation editor** are pages of **Mona** (after *Code*), with the
-same options as before — so you can write your paper or your slides from anywhere, also from your phone, and ask
-Mona to write or correct them. SPM Studio no longer has *LaTeX* and *Slides* buttons. Your projects of earlier
-versions are copied into Mona once (the originals stay where they were).
+*Export…* (and right-click › *Send to Overleaf…* on results and graphs) can upload a figure into any folder of an
+Overleaf project, through Overleaf's Git integration: add your token and your projects in **Settings ›
+Documents**. LaTeX and presentation templates are kept in **Settings › Library** with the rest of your
+personalisation. Guide: [`docs/DOCUMENTS.md`](docs/DOCUMENTS.md).
 
-What stays in SPM Studio, and works together with Mona:
+## The AI panel (optional)
 
-- **Export… › into a document** — when Mona is running, *Export…* (and right-click › *Send to…* on results and
-  graphs) can put the figure into a Mona LaTeX project (copied to `figures/`, inserted with `\includegraphics`
-  and a caption) or a Mona presentation (new or current slide), on this computer or on your Mona server. In
-  Mona, the LaTeX and Presentations pages have a *From SPM Studio* button that asks SPM Studio for the open scan.
-- **Overleaf** — upload figures into any folder of an Overleaf project, through Overleaf's Git integration
-  (Settings › Documents). Mona's LaTeX page links, imports, pushes and pulls whole projects.
-- **Templates** — LaTeX and presentation templates of *Settings › Library* are offered by Mona's pages too.
+The button with the stars in the header (or Ctrl+Alt+A) opens the AI panel. It is part of SPM Studio and stays
+empty until you connect **your own AI**:
 
-Guide: [`docs/DOCUMENTS.md`](docs/DOCUMENTS.md).
-
-## AI assistant (optional): Mona, a module
-
-**Mona** is a separate app — the AI assistant with chats and agents, Code, LaTeX, Presentations, Calendar,
-To-do, Notes and E-mail — on the computer, on your own server, and on the phone. SPM Studio and Mona are two
-programs: each works perfectly alone; when you have both, they work together.
-
-* **Install** — take the *with Mona* download, answer *yes* when the one-command installer asks, or use
-  **Settings › Updates › Mona, the AI assistant** › *Install Mona*. It installs the real Mona app (with its own
-  launcher), not a part of SPM Studio. Without Mona, SPM Studio shows nothing of it.
-* **The Mona button** (or Ctrl+Alt+A) opens the Mona app. Calendar and To-do are in Mona: SPM Studio has no
-  buttons for them any more.
-* **Your scripts in Mona's Code page.** SPM Studio registers its folders with the Mona you use, by category:
-  *Scripts* (yours, and the built-in ones to read), *Personalisation* (themes, export profiles, colour maps,
-  templates …) and *Results* of the folder you work in — each with its guide (`README.md`) for the agents.
-* **From anywhere.** When Mona runs on a server, Mona keeps a copy of these folders that SPM Studio keeps in step
-  both ways: ask Mona from your phone to patch a script, and SPM Studio has the change when you open it again (or
-  at once when it is open). Changed on both sides at once: nothing is lost — the other version is saved next to
-  it as `<name>.from-mona.<ext>`.
-* **They work together while SPM Studio is open.** Mona's agents know what is open (scan, channels, script,
-  newest results) and can read it, reload or run a script with options and look at the figures it made, open a
-  scan, or export the open scan into a LaTeX project or a presentation.
-* **Updates** — each updates on its own; SPM Studio's updates never change Mona.
-
-Mona's own settings (gear button in Mona) hold every AI option:
-
-| Choice | For whom | What it does |
+| Connect | For whom | What the AI can do |
 |---|---|---|
-| **Set up Pi** | New to AI agents | Guided setup: private Node.js (if needed), the Pi agent, optional router and sub-agents, browser sign-in (e.g. ChatGPT Plus/Pro, GitHub Copilot) or an API key, model choice, and an optional **local Judge** model through Ollama. Never changes an existing `~/.pi`. |
-| **My Pi** | You already use Pi | Uses your Pi exactly as configured. |
-| **Claude Code / Codex** | Claude or ChatGPT subscribers | Uses those command-line agents with their own sign-in. |
-| **API keys, local servers** | Chat | OpenAI, Anthropic, Gemini, OpenRouter, Mistral, DeepSeek, Ollama, LM Studio, llama.cpp — several at once. |
+| **Sign in with your browser** — Claude, ChatGPT | You have a subscription | Reads and changes the files of the chat's project (asks for anything else) |
+| **A cloud AI with an API key** — Anthropic, OpenAI, Gemini, OpenRouter, Mistral, DeepSeek, any compatible server | You have a key | Answers in the chat; a file it writes is saved after your click |
+| **A local AI** — Ollama, LM Studio, llama.cpp | You run a model on this computer | The same; nothing leaves the computer |
 
-- **Nothing leaves your computer without your click.** The assistant can never send an e-mail, a message, a form
-  or an upload on its own: e-mails wait in an outbox card (full message, *Edit / Send / Discard*), and any other
-  command that would send something away asks every time — also with full access (the octopus button), and it
-  cannot be "always allowed".
-- **Usage rings** show, per connected account, the share of the current limit window and the time to reset as
-  reported by the provider (Claude Code, Codex, API headers) — never guessed; otherwise "limit n/a".
-- API keys, passwords and tokens live only in the operating system's keyring (in memory for the session when
-  there is none).
-- **Limits:** coding agents are not an operating-system sandbox, and a generated tool is not scientifically
-  validated by passing a syntax check. Read [`SECURITY.md`](SECURITY.md) before giving an agent full access.
+* **Several AIs at once, chosen by hand.** The message box lists every connected AI with the models your account
+  offers *now* (read from the provider, so new models appear without an update) and, in its own menu, the effort
+  levels of that model. SPM Studio never picks a model or an effort for you.
+* **Chats.** New chat, several chats open at once (tabs, side by side, grid), the history on the left with search;
+  attach files and pictures, add the open scan, or dictate with the microphone (offline).
+* **Projects that know SPM Studio.** Two are built in: **Scripts** and **Personalisation**. A chat there works in
+  that folder and the AI reads its guide first — so *"write a script that measures step heights along a line"*
+  gives a tool that appears in the Tools list, built the way SPM Studio expects. Add your own projects too.
+* **Usage rings.** For an AI connected with a subscription: the share used of the 5-hour window and of the week,
+  as the provider reports them.
+* **You stay in control.** An AI may change files only in the folder of the chat's project; anything else asks,
+  and anything that would leave the computer asks every time. API keys live in the system keyring.
+* **Limits:** coding agents are not an operating-system sandbox, and a generated tool is not scientifically
+  validated by running without an error. Read [`SECURITY.md`](SECURITY.md).
 
-## Calendar, to-do and e-mail (in Mona)
-
-These are pages of the Mona app and work **without any AI connected**:
-
-- **Calendar** — day, week, month and schedule views like a web calendar, several calendars with colours,
-  create by click or drag, move and resize by drag, repeating events with exceptions, time zones, several
-  notifications per event, keyboard shortcuts (d w m a t j k c). Import / export `.ics`, read-only iCal / webcal
-  subscriptions, optional two-way sync with Google Calendar, Microsoft 365 / Outlook and iCloud / CalDAV.
-  Reminders while SPM Studio runs, and a "missed / upcoming" summary at start.
-- **To-do** — lists with colour and icon, tags, priority, deadline (date and time), start date, repeat, subtasks,
-  notes and links; Today, Upcoming, Overdue, Completed; quick add in plain language (*call Bob friday 10am
-  #admin !high*). A task with a deadline appears in the calendar, linked both ways. Your previous list was
-  copied into it once (the original file is kept).
-- **E-mail** (in the assistant) — connect any mailbox (IMAP / SMTP with an app password, or sign in with Google /
-  Microsoft using your own client id: [`docs/EMAIL_CALENDAR_OAUTH.md`](docs/EMAIL_CALENDAR_OAUTH.md)). The
-  assistant reads, searches, summarises and drafts; administrative e-mails (forms, home-office days, timesheets)
-  become a to-do with the deadline and a form card that asks only for what is missing, fills the PDF and drafts
-  the reply — and nothing is sent before you press Send.
-
-### Literature: Consensus and Zotero
-
-The assistant's settings › *Literature (Consensus & Zotero)* let it answer with references instead of from memory. Both sources are
-connected in that page, by SPM Studio itself — no terminal, no agent configuration — and then work with every
-assistant (Pi, Claude Code, Codex or a direct API chat), in ordinary chat too. Both are read-only and off
-until you connect them.
-
-- **Zotero** — click **Connect Zotero**. SPM Studio finds your library on this computer and reads it directly
-  (search, abstracts, notes, text of indexed PDFs). Nothing has to be enabled in Zotero, any Zotero version
-  works, and nothing leaves the computer. *Advanced* offers the Zotero app's own interface (version 7 or
-  later), a data folder in an unusual place, or a library on zotero.org with a read-only key.
-- **Consensus** ([consensus.app](https://consensus.app/)) — click **Sign in to Consensus**. The Consensus
-  sign-in page opens in your browser; sign in with **your** account (a university e-mail uses your
-  institution's licence) and come back: the page says *Connected*. A Zotero library linked inside Consensus
-  is used by Consensus. SPM Studio never sees the password; it receives a token limited to searching.
-
-Then simply ask: *“What does my Zotero library say about KPFM on graphene?”* or *“Find papers on tip
-functionalisation with CO.”*
-
-Setup details: [`docs/AI_ASSISTANT_SETUP.md`](docs/AI_ASSISTANT_SETUP.md).
+Guide: [`docs/AI_ASSISTANT_SETUP.md`](docs/AI_ASSISTANT_SETUP.md).
 
 ## Scientific scope and limitations
 
@@ -347,8 +259,8 @@ Check results on your own data before publishing them.
 | Systems | Ubuntu 24.04+ (other Linux distributions with Qt 6 libraries should work), Windows 10 21H2+ / 11 (64-bit), macOS 12+ (Apple Silicon and Intel) |
 | Python | 3.12 or newer with venv and ensurepip (installers validate the environment; package availability depends on the Python release and platform) |
 | Disk / network | about 1.5 GiB; internet for the one-time download of the Python packages (PySide6, NumPy, SciPy, …) |
-| AI assistant | optional; Node.js, Pi, Ollama etc. are installed only if you choose them |
-| LaTeX editor | optional; a TeX distribution (TeX Live, MacTeX or MiKTeX) or Tectonic. Overleaf sync needs Git |
+| AI panel | optional; you connect your own AI (an account, an API key, or a local model) |
+| Overleaf | optional; uploading figures needs Git and an Overleaf plan with Git integration |
 
 The releases are **source archives**, not compiled programs: the same archive serves every operating system,
 and the installer builds a private Python environment on your computer.
@@ -368,14 +280,11 @@ python -m spm_studio                                             # run from sour
 Project layout:
 
 ```text
-src/spm_studio/        the application (core = readers, processing, export, updates; ui = Qt; ai, assistant = AI)
-                       Mona (the assistant, calendar, to-do, e-mail) is not in this repository: it is a module
-                       (src/spm_studio/assistant/mona_module.py); for development: pip install -e ../Mona
+src/spm_studio/        the application (core = readers, processing, export, updates; ui = Qt; assistant = the AI panel)
 scripts/               the analysis tools shipped to users (copied to their scripts folder on first start)
 customization/         themes, colour maps, profiles, presets, shortcuts
 tests/                 pytest suite (headless; Qt tests run when PySide6 is installed)
-tools/release_tools.py version bump, repository setting, release notes and the two release archives
-tools/fetch_mona.py    the newest Mona release that fits (the "with Mona" archive, the test suite)
+tools/release_tools.py version bump, repository setting, release notes and the release archive
 install_*/uninstall_*  per-OS installers and uninstallers; get-spm-studio.* = one-line bootstrap
 docs/                  specifications, module API, validation reports, releasing guide
 ```

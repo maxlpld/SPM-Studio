@@ -2,7 +2,7 @@
 
 > Windows: see `INSTALL_README_Windows.md` (installer `install_spm_studio_windows.bat`).
 > macOS: see `INSTALL_README_macOS.md` (installer `install_spm_studio_macos.sh`).
-> The application and the AI assistant are identical on the three systems.
+> The application is identical on the three systems.
 >
 > **One-command install / update from GitHub** (any Linux): 
 > `curl -fsSL https://raw.githubusercontent.com/maxlpld/SPM-Studio/main/get-spm-studio.sh | bash` —
@@ -19,12 +19,12 @@ sudo apt update
 sudo apt install -y python3 python3-venv python3-pip unzip libxcb-cursor0 libgl1 libegl1 libxkbcommon-x11-0
 ```
 
-The scientific application needs **no** Pi, Ollama, API key or Node.js.
+The scientific application needs **no** AI, API key or anything else to install.
 
 ## Upgrade from 0.7.x / 0.8.x (your current install)
 
 0.0.1 is installed **next to** your current release, self-tested, and only then made active. Your scans, results,
-scripts, settings, AI conversations, `~/.pi`, Ollama models and API keys are shared and never deleted.
+scripts, settings, chats and AI connections are shared and never deleted.
 
 ```bash
 cd ~/Downloads
@@ -51,28 +51,12 @@ bash install_spm_studio_clean.sh --prune-old
 `--stage` prints `SMOKE ok …` lines and `SMOKE PASSED`. If it prints `SMOKE FAILED`, **stop**: 0.7.0 is untouched and
 still active; send the printed error.
 
-### Setting up the AI assistant
+### Connecting an AI (optional)
 
-Open **Assistant** (header) → the first time, a dialog offers five paths:
-
-| Choice | For whom | What SPM Studio does |
-|---|---|---|
-| **Set up Pi** (pre-selected when no Pi is installed) | New to AI agents | Installs a private Node.js (if needed) + Pi + router/subagents, opens the browser sign-in for ChatGPT Plus/Pro or GitHub Copilot or stores an API key, lists your models, asks whether you want a **free local Judge** (hardware check → 3 model profiles → installs Ollama → downloads → real Fast/Smart test), writes the configuration and sends a test message. Never touches `~/.pi`. |
-| **My Pi** (pre-selected when Pi is installed) | You already use Pi | Uses your Pi exactly as configured (router, Judge, logins). Nothing is changed. |
-| **Claude / Codex** | Claude Pro/Max or ChatGPT subscribers | Uses Claude Code or OpenAI Codex CLI with their own sign-in; Install… and Sign in… buttons. |
-| **Cloud API** | Just want chat | Direct OpenAI / Anthropic / Gemini / OpenRouter / Ollama chat, no agent. |
-| **Later** | | Assistant off; all scientific tools work. |
-
+Click the button with the stars in the header, then *Connections…*: sign in with your Claude or ChatGPT account,
+paste an API key, or point to a local model. You choose the model and the effort by hand. Start a chat in the
+built-in **Scripts** project to have a script written or adapted.
 Details: `docs/AI_ASSISTANT_SETUP.md`.
-
-### Assistant that creates tools (0.8.1+)
-
-With Pi, the first time you open the Assistant it asks once whether it may work in your SPM Studio
-scripts folder (`~/.local/share/spm-studio-ai/scripts`). Answer **Yes**: Pi then starts with its file/shell
-tools in that folder and receives an SPM Studio briefing (where tools live, the module contract, a working
-example, safety rules). Any new or edited tool appears in **Tools** within ~4 s, without restart. The tools
-button in the Assistant header switches this off/on; a progress bar shows *Working… N s · using <tool>*.
-
 
 ### Check that 0.0.1 is the version in use
 
@@ -118,7 +102,7 @@ bash uninstall_old_research_studio.sh --apply      # type: REMOVE OLD APPS
   `…_lattice_plus_molecules.svg`) is saved by default — no `lattice_preview.png`.
 - More formats: **Settings › Results & figures… › Save results as** (SVG / PDF / PNG).
   Gwyddion `.gwy` copies: tick *Also save Gwyddion .gwy* in the tool settings.
-- **Assistant**: header button or **View › Assistant**; settings in **Settings › AI assistant…**.
+- **AI panel**: the button with the stars in the header (Ctrl+Alt+A); *Connections…* connects your AI.
 - **Themes**: **View › Theme**, or **File › Import › Theme…** (applied immediately). See
   `customization/README_CUSTOMIZATION.md` for the theme keys (5 colours + optional font, size, radius).
 
@@ -129,7 +113,7 @@ bash uninstall_new_spm_studio.sh --dry-run
 bash uninstall_new_spm_studio.sh --apply           # type: REMOVE NEW SPM
 ```
 
-Scans, results, scripts, settings, conversations, `~/.pi`, Ollama and credentials are kept.
+Scans, results, scripts, settings, chats and AI connections are kept.
 
 ## Troubleshooting
 
@@ -140,6 +124,4 @@ Scans, results, scripts, settings, conversations, `~/.pi`, Ollama and credential
 - **Qt xcb error:** install `libxcb-cursor0` (see Requirements).
 - **Figures still gray / old layout:** your lattice script was customised and therefore kept — use
   **Analysis › Restore built-in tools…**, then run the tool again.
-- **Pi does not connect:** **Settings › AI assistant…** → *Existing Pi*, pick the `pi` executable; check
-  `pi --version` in a terminal. The status line shows *Pi stopped* with a reconnect button if Pi exits.
 - **Crash log:** `~/.cache/spm-studio-ai/crash.log`.

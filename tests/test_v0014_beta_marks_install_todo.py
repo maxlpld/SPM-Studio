@@ -192,9 +192,9 @@ def test_beta_activation_checks_and_installs_like_an_update(window, service, mon
     dialog.close()
 
 
-def test_the_to_do_list_is_in_mona(window):
-    # 0.0.36: SPM Studio has no to-do window of its own any more: the to-do list is Mona's page
-    assert not window.todo_button.isVisibleTo(window)
+def test_spm_studio_has_no_to_do_list(window):
+    # SPM Studio is about image processing: no to-do window, no to-do button
+    assert not hasattr(window, 'todo_button')
     assert window.documents.windows() == []
 
 

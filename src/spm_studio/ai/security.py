@@ -83,3 +83,15 @@ class CredentialStore:
         if self.keyring is not None:
             try:self.keyring.delete_password('spm-studio-ai',provider)
             except Exception:pass
+
+
+
+def ssl_context():
+    """Use certifi's CA bundle when present: python.org builds on macOS ship without system certificates until
+    'Install Certificates.command' is run."""
+    import ssl
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        return ssl.create_default_context()

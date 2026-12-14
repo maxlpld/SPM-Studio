@@ -91,13 +91,6 @@
         if (-not (Test-Path $installer)) { Write-Host 'Installer missing in the download' -ForegroundColor Red; return }
         $extra = @()
         if ($env:SPM_INSTALL_ARGS) { $extra = $env:SPM_INSTALL_ARGS -split '\s+' | Where-Object { $_ } }
-        # v0.0.33: Mona (AI agents, calendar, to-do, e-mail) is a module: chosen at the first install, or later in
-        # Settings > Updates; an update keeps Mona when it is there
-        $fresh = -not (Test-Path (Join-Path $env:LOCALAPPDATA 'SPMStudio'))
-        if (-not $env:SPM_WITH_MONA -and $fresh) {
-            $answer = Read-Host 'Also install Mona, the AI assistant app (agents, calendar, to-do list, LaTeX, presentations)? It is its own app and works together with SPM Studio; you can add it later in Settings > Updates. [Y/n]'
-            if ($answer -eq '' -or $answer -match '^[Yy]') { $env:SPM_WITH_MONA = '1' } else { $env:SPM_WITH_MONA = '0' }
-        }
         & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $installer @extra
         if ($LASTEXITCODE -ne 0) { Write-Host "The installer stopped (code $LASTEXITCODE). Read the messages above." -ForegroundColor Red }
     } finally {

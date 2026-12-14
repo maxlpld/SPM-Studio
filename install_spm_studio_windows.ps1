@@ -17,7 +17,7 @@ Set-StrictMode -Version 2
 
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Toml = Join-Path $Root 'pyproject.toml'
-if (-not (Test-Path $Toml) -or -not (Test-Path (Join-Path $Root 'src\spm_studio\assistant\controller.py'))) {
+if (-not (Test-Path $Toml) -or -not (Test-Path (Join-Path $Root 'src\spm_studio\app.py'))) {
     Fail 'Run this script from the extracted SPM_Studio folder.'
 }
 $Version = (Select-String -Path $Toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
@@ -94,10 +94,10 @@ function Invoke-Smoke {
     $saved = @{}
     $vars = @{ QT_QPA_PLATFORM = 'offscreen'; XDG_DATA_HOME = "$tmp\data"; XDG_CONFIG_HOME = "$tmp\config";
                XDG_CACHE_HOME = "$tmp\cache"; PYTHONIOENCODING = 'utf-8'; PYTHONUTF8 = '1';
-               SPM_STUDIO_NO_STANDALONE_HUB = '1' }
+               SPM_ASSISTANT_NO_AUTO_REFRESH = '1' }
     foreach ($k in $vars.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, $vars[$k]) }
     try {
-        & $Py -c "import spm_studio, spm_studio.ai.pi_setup, spm_studio.ai.judge_proxy; from pathlib import Path; print('Standalone SPM Studio source:', Path(spm_studio.__file__).resolve())"
+        & $Py -c "import spm_studio, spm_studio.assistant.accounts, spm_studio.assistant.projects; from pathlib import Path; print('Standalone SPM Studio source:', Path(spm_studio.__file__).resolve())"
         if ($LASTEXITCODE -ne 0) { Fail 'Import check failed' }
         $outFile = Join-Path $tmp 'out.txt'; $errFile = Join-Path $tmp 'err.txt'
         $p = Start-Process -FilePath $Py -ArgumentList '-m', 'spm_studio', '--smoke-test' -NoNewWindow -PassThru `
@@ -185,7 +185,7 @@ function Invoke-Activate {
     Write-Host $where
     Write-Host "From a terminal: `"$Launcher`""
     Write-Host "Installed release: $Release"
-    Write-Host 'Mona, the AI assistant: Settings > Updates > Install Mona (or download "SPM Studio with Mona").'
+    Write-Host 'AI panel: the button with the stars. Connect your own AI there (Claude or ChatGPT account, API key, or a local model).'
     Write-Host 'Older releases are kept until you run:  install_spm_studio_windows.bat -Mode PruneOld'
 }
 
@@ -220,27 +220,10 @@ function Invoke-PruneOld {
     $targets | ForEach-Object { Remove-Item -Recurse -Force -LiteralPath $_.FullName; Write-Host "Removed $($_.FullName)" }
 }
 
-# v0.0.36: Mona (the AI assistant, calendar, to-do, LaTeX, presentations) is its own app, linked with SPM Studio.
-# The "with Mona" download carries a
-# release in mona\ and installs the Mona app from it; otherwise someone who used Mona gets the app (from GitHub).
-function Invoke-Mona {
-    $monaDir = Join-Path $Root 'mona'
-    $later = 'Mona could not be installed now: install it later in SPM Studio > Settings > Updates.'
-    if (Get-ChildItem -Path $monaDir -Filter 'agent_hub-*.whl' -ErrorAction SilentlyContinue) {
-        & $Py -X utf8 -m spm_studio.assistant.mona_app install --from $monaDir
-        if ($LASTEXITCODE -ne 0) { Write-Host $later -ForegroundColor Yellow }
-    } elseif ($env:SPM_WITH_MONA -eq '1') {
-        & $Py -X utf8 -m spm_studio.assistant.mona_app install
-        if ($LASTEXITCODE -ne 0) { Write-Host $later -ForegroundColor Yellow }
-    } else {
-        & $Py -X utf8 -m spm_studio.assistant.mona_app ensure
-    }
-}
-
 switch ($Mode) {
     'DryRun'   { Invoke-DryRun }
     'Stage'    { Invoke-Stage }
-    'Activate' { Invoke-Activate; Invoke-Mona }
-    'Install'  { Invoke-Stage; Invoke-Activate; Invoke-Mona }
+    'Activate' { Invoke-Activate }
+    'Install'  { Invoke-Stage; Invoke-Activate }
     'PruneOld' { Invoke-PruneOld }
 }

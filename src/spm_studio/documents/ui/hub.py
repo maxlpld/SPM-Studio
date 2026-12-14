@@ -1,8 +1,6 @@
-"""Where exported figures go besides a folder: Mona's LaTeX documents and presentations, and Overleaf.
+"""Where exported figures go besides a folder: Overleaf.
 
-v0.0.36: the LaTeX editor and the presentation editor moved to Mona (its LaTeX and Presentations pages, with the same
-options, on every device). One :class:`DocumentHub` per application (:func:`hub`) still delivers what SPM Studio
-exports: to Mona through the link with it (``main_window.mona``), and to Overleaf directly.
+One :class:`DocumentHub` per application (:func:`hub`) delivers what SPM Studio exports to an Overleaf project.
 """
 from __future__ import annotations
 
@@ -42,7 +40,6 @@ class DocumentHub(QObject):
         except Exception:
             pass
 
-    # ---------------------------------------------------------------- the editors are Mona's now
     def windows(self, kind=None):
         return []
 
@@ -53,21 +50,9 @@ class DocumentHub(QObject):
         if self.main_window is not None:
             self.main_window.open_settings('documents')
 
-    def _mona(self):
-        return getattr(self.main_window, 'mona', None) if self.main_window is not None else None
-
-    def launch(self, kind, parent=None):
-        """v0.0.36: LaTeX and presentations are Mona's pages: open Mona."""
-        if self.main_window is not None:
-            return self.main_window.open_mona()
-        return None
-
-    def open_todo(self):
-        return self.launch('todo')
-
     def ask_assistant(self, text, send=False, source=None):
         if self.main_window is not None:
-            return self.main_window.ask_mona(text)
+            return self.main_window.ask_ai(text)
         return None
 
     def ai_context_line(self) -> str:
@@ -87,13 +72,6 @@ class DocumentHub(QObject):
         notes = []
         if not files:
             return notes
-        caption = targets.get('latex_caption') or caption
-        for kind in ('latex', 'slides'):             # v0.0.36: Mona's LaTeX and Presentations pages
-            target = targets.get(kind)
-            if isinstance(target, tuple) and len(target) == 2 and target[0] == 'mona':
-                notes.append(self._to_mona(files, kind, target[1], targets.get('slides_mode', 'new'), caption))
-            elif kind in targets and target is None and self._mona() is not None:
-                self._mona().export_failed(kind, 'No document was chosen')
         if targets.get('overleaf'):
             spec = targets['overleaf']
             upload = self._overleaf_files(files)
@@ -113,32 +91,6 @@ class DocumentHub(QObject):
         for note in notes:
             self.message.emit(note)
         return notes
-
-    def _to_mona(self, files, kind, target, mode, caption) -> str:
-        """Send the figure to a document of Mona in the background; Mona's page shows it at once."""
-        bridge = self._mona()
-        label = 'LaTeX' if kind == 'latex' else 'Presentation'
-        if bridge is None or not target:
-            if bridge is not None:
-                bridge.export_failed(kind, 'No document was chosen')
-            return f'{label}: Mona is not connected'
-        asked = getattr(bridge, '_pending_export', None)
-        insert = not (asked and asked[1] == kind)          # Mona's page asked: it inserts at its cursor itself
-        slide = getattr(bridge, '_pending_slide', None) if not insert else None
-
-        def work():
-            return bridge.deliver(files, kind, target, mode, caption, insert=insert, slide=slide)
-
-        def done(result, error):
-            if error:
-                self.message.emit(f'{label} (Mona): {error}')
-                bridge.export_failed(kind, str(error))
-                return
-            note, figure = result
-            self.message.emit(note + ' (Mona)')
-            bridge.export_delivered(kind, note, figure if kind == 'latex' else '')
-        run_in_thread(work, done, self.main_window)
-        return f'{label}: sending the figure to Mona…'
 
     def _overleaf_files(self, files):
         """What Overleaf gets: the exported formats, plus a vector PDF when only an SVG exists."""
