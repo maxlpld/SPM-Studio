@@ -77,6 +77,7 @@ the copy, so both stay usable.
 | `requires` | Every import outside the Python standard library (`numpy`, `scipy`, `matplotlib`, `skimage`, `PIL`). |
 | `selection` | `tools`: any of `line`, `rectangle`, `point`; `multiple`: keep several; `preview`: `none`, `profiles` (needs `line`), `histogram`. |
 | `multi_scan` | Optional `true` when one run reads several scans (`ctx.source_paths`): results are then named after the work folder. |
+| `author` | Optional. Who conceived and wrote the analysis; shown under the description (*Idea and method: …*). Say it in the docstring of `module.py` and in the README too. |
 | `panels` | Optional app panels: `layer_overlay` (live channel overlay + GIF), `molecule_artwork` (artwork picker + live preview), `scan_picker`. |
 
 Unknown keys are refused, and the reason is written in the Logs panel.
@@ -202,7 +203,7 @@ fonts and sizes from **Results & figures**. Keep to these rules:
 | Titles | Short, on the left (`ax.set_title("Step heights")`); no figure-wide title unless the user sets one. |
 | Legends | `ax.legend(loc="best", fontsize="x-small")`; one entry per series; put long results in the table, not in the legend. |
 | Scan images | Draw scans as the Export panel does: `spm_studio.core.script_figures.export_scan_figure(...)` (colourbar, scale bar, colormap and contrast set on the scan). |
-| Layout | Let `save_figure` lay the figure out; do not call `tight_layout` or `subplots_adjust` yourself. A figure that needs a hand-made layout sets `fig._spm_manual_layout = True`. |
+| Layout | Let `save_figure` lay the figure out; do not call `tight_layout` or `subplots_adjust` yourself. A figure that needs a hand-made layout sets `fig._spm_manual_layout = True`; one that needs its own page colour (a dark map) sets `fig._spm_background = "#1e1e1e"`. |
 | Size | Start from `ctx.plot_config["figure_width_in"]` × `figure_height_in`; for *n* stacked panels multiply the height by about `0.5 · n + 1`. |
 
 ### Editable figures, presets and the Auto switch

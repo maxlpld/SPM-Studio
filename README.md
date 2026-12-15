@@ -84,7 +84,7 @@ its archive.
 - **macOS:** `~/Applications/SPM Studio.app` (Launchpad / Spotlight), or `~/.local/bin/spm-studio`.
 - **Windows:** Start menu or desktop › *SPM Studio*.
 
-Then click **Open project** and choose a folder of `.sxm` / `.gwy` scans (or **New project**, then **Add scans**).
+Then click **Open project** and choose a folder of `.sxm` / `.gwy` scans (or **New project**, then **Import**).
 Your work on a project — display, processing, crops, selections, tool settings — is saved automatically in
 `spm-studio-project.json` inside its folder and comes back the next time you open SPM Studio, even after a crash.
 Several projects can be open at once (tabs above the scan list). Everything else is one click away: the
@@ -163,6 +163,17 @@ You can also run the same uninstaller from an extracted release archive. Details
 - Native readers for Nanonis **`.sxm`** and Gwyddion **`.gwy`** files: all channels, forward/backward traces,
   physical units and the full header metadata (searchable metadata panel).
 - Scan browser for folders of measurements; per-scan display settings are remembered.
+- **Import** — one command for everything a project works with: scans, and data files (`.csv`, `.tsv`, `.txt`,
+  `.dat`, `.npy`, `.npz`, `.xlsx` …, single files or a whole folder) that become **data tables** of the same
+  project.
+- **Data tables** — look at the values (a million rows scroll like ten), type and paste, add calculated columns
+  with formulas, statistics, smoothing, derivative, integral, fits (line, polynomial, exponential, power law,
+  Gaussian, Lorentzian), and plots (line, points, bars, error bars, histogram) that open in the Figure editor and
+  share a page with scans and other plots. The imported file is never changed.
+- **Saved while you edit, and Resume** — figures, plots, tables and the state of every scan are saved as you
+  change them, with earlier states kept. **Resume** lists what you made or changed and opens it where you left it,
+  also after a crash; **History** goes back to an earlier state. A project can be exported as one file for another
+  computer. Guide: [`docs/DATA_AND_WORKSPACE.md`](docs/DATA_AND_WORKSPACE.md).
 - Measurement **profiles** for STM, AFM molecular resolution, AFM dissipation/excitation, KPFM and multipass.
 
 **Processing** (non-destructive, reorderable steps)
@@ -183,6 +194,7 @@ You can also run the same uninstaller from an extracted release archive. Details
 | KPFM edge analysis | Topography/CPD edge metrics and 2-D gradient correlation (experimental, simplified). |
 | Lattice measurements | Primitive lattice vectors measured on the scan. |
 | Molecule placement | Molecules drawn at true scale on a lattice result. |
+| Molecule orientation | Axis and tilt of every molecule of a two-sublattice layer: red/blue lines on the scan, tilt-strength map, tables. **Idea, method and original scripts: Antoine Hinaut.** |
 | MultiFrame physical stack | Drift, primitive reciprocal lattice, overlap and stacking engines (SPM MultiFrame 0.1.2). |
 
 **Script results** — every script saves into `Script results/<script>/` of the folder you work in (the project
