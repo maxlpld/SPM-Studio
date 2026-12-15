@@ -9,11 +9,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, QSize, Qt, Signal
+from PySide6.QtCore import QSettings, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence
 from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
                                QFileDialog, QFormLayout, QFrame, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
-                               QMainWindow, QMenu, QPushButton, QRadioButton, QSpinBox, QSplitter, QStackedWidget,
+                               QListWidget, QListWidgetItem, QMainWindow, QMenu, QPushButton, QRadioButton, QSpinBox, QSplitter, QStackedWidget,
                                QTabWidget, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from . import layout, model, paint, pipeline, presets
@@ -68,6 +68,8 @@ class FigureTab(QWidget):
         self.path = Path(path) if path else None
         self.targets = [Path(t) for t in targets]
         self.stamp = _stamp(self.path)             # to notice that a new run wrote the file again
+        self.item_id = None                        # its id in the workspace of the project, when it is kept there
+        self.unsaved = False                       # changed since the last automatic save
         self.scene = FigureScene(doc, self)
         self.view = FigureView(self.scene, self)
         box = QVBoxLayout(self)
@@ -327,6 +329,51 @@ class ExportDialog(QDialog):
                 'text_as_text': bool(self.text.currentData()), 'replace': self.replace.isChecked() and bool(self.tab.targets)}
 
 
+class HistoryDialog(QDialog):
+    """Earlier states of one thing (a figure, a table, a scan), newest first. ``versions`` come from the
+    workspace: dictionaries with ``time`` (datetime), ``label`` and ``path``; ``describe(version)`` may add a
+    line of detail."""
+
+    def __init__(self, versions, parent=None, *, title='History', what='figure', describe=None):
+        super().__init__(parent)
+        self.setWindowTitle(title)
+        self.resize(460, 420)
+        self._versions = list(versions)
+        box = QVBoxLayout(self)
+        hint = QLabel(f'Earlier states of this {what}, newest first. Going back keeps the present state too: '
+                      'it is added to this list.')
+        hint.setWordWrap(True)
+        hint.setObjectName('hint')
+        box.addWidget(hint)
+        self.list = QListWidget()
+        self.list.setObjectName('HistoryList')
+        for version in self._versions:
+            when = version['time']
+            text = f"{when.strftime('%d %b %Y  %H:%M:%S')}   —   {version.get('label', 'Saved')}"
+            if describe is not None:
+                try:
+                    extra = describe(version)
+                except Exception:
+                    extra = ''
+                if extra:
+                    text += f'\n      {extra}'
+            self.list.addItem(QListWidgetItem(text))
+        if self._versions:
+            self.list.setCurrentRow(0)
+        self.list.itemDoubleClicked.connect(lambda _i: self.accept())
+        box.addWidget(self.list, 1)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
+        self.restore = buttons.addButton('Go back to this state', QDialogButtonBox.ButtonRole.AcceptRole)
+        self.restore.setEnabled(bool(self._versions))
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        box.addWidget(buttons)
+
+    def chosen(self):
+        row = self.list.currentRow()
+        return self._versions[row] if 0 <= row < len(self._versions) else None
+
+
 class GridDialog(QDialog):
     """Columns, sizes and letters of a grid of panels."""
 
@@ -394,6 +441,14 @@ class FigureStudio(QMainWindow):
         self.resize(1380, 860)
         self.scan_sources = None           # callable -> [(label, callable -> dict of layout.add_scan arguments)]
         self.default_folder = None         # callable -> folder proposed by the file dialogs
+        # v0.0.39: with a workspace (set by the main window: callable -> core.workspace.Store) every figure is
+        # saved while it is edited, and earlier states are kept. Without one, figures are saved by hand as before.
+        self.store = None
+        self.table_sources = None          # callable -> [(label, callable -> figure document)]: the data tables
+        self._autosave = QTimer(self)
+        self._autosave.setSingleShot(True)
+        self._autosave.setInterval(1200)
+        self._autosave.timeout.connect(self.autosave_now)
         self._untitled = 0
         central = QWidget()
         self.setCentralWidget(central)
@@ -455,6 +510,8 @@ class FigureStudio(QMainWindow):
         self.act_new = a('New figure', self.new_figure, 'Ctrl+N')
         self.act_open = a('Open a figure…', self.open_dialog, 'Ctrl+O')
         self.act_save = a('Save', self.save, 'Ctrl+S', 'Save the editable figure (.spmfig)')
+        self.act_history = a('History…', self.show_history, 'Ctrl+H', 'Earlier states of this figure: look at one '
+                             'and go back to it')
         self.act_save_as = a('Save as…', self.save_as, 'Ctrl+Shift+S')
         self.act_export = a('Export…', self.export, 'Ctrl+E', 'Write the figure as SVG, PDF, PNG or JPG')
         self.act_undo = a('Undo', lambda: self._figure_call('undo'), 'Ctrl+Z')
@@ -506,6 +563,7 @@ class FigureStudio(QMainWindow):
         button(self.act_new, 'file-plus')
         button(self.act_open, 'open')
         self.btn_save = button(self.act_save, 'save')
+        self.btn_history = button(self.act_history, 'history')
         row.addWidget(_separator())
         self.btn_undo = button(self.act_undo, 'undo')
         self.btn_redo = button(self.act_redo, 'redo')
@@ -645,6 +703,16 @@ class FigureStudio(QMainWindow):
                 sub.addAction(label, lambda _l=loader: self.add_scan(_l))
         menu.addAction('Scan from a file…', self.add_scan_file)
         menu.addAction('Picture or figure from a file…', self.add_files_dialog)
+        tables = []
+        if callable(self.table_sources):
+            try:
+                tables = list(self.table_sources() or [])
+            except Exception:
+                tables = []
+        if tables:
+            sub = menu.addMenu('Plot of a data table')
+            for label, loader in tables:
+                sub.addAction(label, lambda _l=loader: self.add_document(_l))
         others = [(n, self.tabs.widget(n)) for n in range(self.tabs.count()) if self.tabs.widget(n) is not self.tab()]
         if others:
             sub = menu.addMenu('Content of another open figure')
@@ -682,6 +750,13 @@ class FigureStudio(QMainWindow):
     def add_tab(self, doc: dict, path=None, targets=()) -> FigureTab:
         tab = FigureTab(doc, path, targets, self)
         tab.scene.changed_doc.connect(self._changed)
+        tab.scene.changed_doc.connect(lambda _t=tab: self._edited(_t))
+        store = self._store()
+        if store is not None and path:
+            item = store.by_file(path)
+            tab.item_id = item['id'] if item else None
+        if doc.get('pending_export') and tab.targets:
+            tab.scene.modified = True              # changed earlier; its pictures still show the old state
         tab.scene.selection_changed.connect(self._update_actions)
         tab.scene.message.connect(self.position.setText)
         tab.scene.tool_changed.connect(self._tool_changed)
@@ -767,6 +842,7 @@ class FigureStudio(QMainWindow):
         tab = self.tabs.widget(index)
         if tab is None:
             return True
+        self.autosave_now(tab)
         if tab.scene.modified and not self._confirm_close(tab):
             return False
         self.tabs.removeTab(index)
@@ -782,13 +858,18 @@ class FigureStudio(QMainWindow):
         box.setWindowTitle('Figure editor')
         box.setIcon(box.Icon.Question)
         name = tab.title().rstrip(' •')
+        saved = self._store() is not None and not tab.unsaved       # the changes are already in the figure file
         if tab.targets:
             box.setText(f'“{name}” was changed. Its result files still show the figure as it was.')
+            if saved:
+                box.setInformativeText('The changes are saved in the editable figure. Export now to update the '
+                                       'pictures, or do it later: Resume lists this figure.')
             keep = box.addButton('Export and close', box.ButtonRole.AcceptRole)
         else:
             box.setText(f'“{name}” was changed and is not saved.')
             keep = box.addButton('Save and close', box.ButtonRole.AcceptRole)
-        drop = box.addButton('Discard the changes', box.ButtonRole.DestructiveRole)
+        drop = box.addButton('Close, export later' if saved else 'Discard the changes',
+                             box.ButtonRole.ActionRole if saved else box.ButtonRole.DestructiveRole)
         cancel = box.addButton(box.StandardButton.Cancel)
         box.setDefaultButton(keep)
         box.setEscapeButton(cancel)
@@ -804,6 +885,7 @@ class FigureStudio(QMainWindow):
         return False
 
     def closeEvent(self, event):
+        self.autosave_now()
         for index in reversed(range(self.tabs.count())):
             if not self.close_tab(index):
                 event.ignore()
@@ -834,6 +916,9 @@ class FigureStudio(QMainWindow):
         chosen = len(figure.selected) if has else 0
         for action in (self.act_save, self.act_save_as, self.act_export, self.act_all, self.act_fit, self.act_100):
             action.setEnabled(has)
+        self.act_history.setEnabled(has and self._store() is not None)
+        self.btn_history.setEnabled(self.act_history.isEnabled())
+        self.btn_history.setVisible(self._store() is not None)
         self.act_undo.setEnabled(has and figure.can_undo())
         self.act_redo.setEnabled(has and figure.can_redo())
         self.btn_undo.setEnabled(self.act_undo.isEnabled())
@@ -887,6 +972,12 @@ class FigureStudio(QMainWindow):
         tab = self.tab()
         if tab is None:
             return False
+        if self._store() is not None:              # kept in the project: there is nothing to choose
+            tab.unsaved = True
+            self.autosave_now(tab)
+            if tab.path is not None:
+                self.statusBar().showMessage(f'Saved in the project: {tab.path.name}', 4000)
+                return True
         if tab.path is None:
             return self.save_as()
         return self._write(tab, tab.path)
@@ -904,9 +995,13 @@ class FigureStudio(QMainWindow):
             path = path.with_name(path.name + model.SUFFIX)
         if tab.path is not None and path.resolve() != tab.path.resolve():
             tab.targets = []                                  # a copy no longer replaces the result files
+            tab.doc.pop('pending_export', None)
         if not self._write(tab, path):
             return False
         tab.path = path
+        store = self._store()
+        item = store.by_file(path) if store is not None else None
+        tab.item_id = item['id'] if item else None
         self.tabs.setTabToolTip(self.tabs.indexOf(tab), str(path))
         return True
 
@@ -917,10 +1012,117 @@ class FigureStudio(QMainWindow):
             _message().warning(self, 'Figure editor', f'The figure could not be saved.\n\n{error}')
             return False
         tab.scene.modified = False
+        tab.unsaved = False
         tab.stamp = _stamp(path)
         self._changed()
         self.statusBar().showMessage(f'Saved {path.name}', 4000)
         return True
+
+    # ------------------------------------------------------------------ saved while editing, earlier states
+    def _store(self):
+        if callable(self.store):
+            try:
+                return self.store()
+            except Exception:
+                return None
+        return None
+
+    def _edited(self, tab: FigureTab):
+        tab.unsaved = True
+        if self._store() is not None and not self._autosave.isActive():
+            self._autosave.start()                 # at most this long after the first change, even while editing
+
+    def autosave_now(self, tab: FigureTab | None = None):
+        """Save every changed figure (or one) where it lives. Does nothing without a workspace."""
+        store = self._store()
+        if store is None:
+            return
+        tabs = [tab] if tab is not None else [self.tabs.widget(n) for n in range(self.tabs.count())]
+        for one in tabs:
+            if not isinstance(one, FigureTab) or not one.unsaved:
+                continue
+            try:
+                self._autosave_tab(one, store)
+            except Exception as error:
+                self.statusBar().showMessage(f'“{one.title().rstrip(" •")}” could not be saved: {error}', 15000)
+        for n in range(self.tabs.count()):
+            self.tabs.setTabText(n, self.tabs.widget(n).title())
+
+    def _autosave_tab(self, tab: FigureTab, store):
+        doc = tab.doc
+        if tab.path is None:
+            if not doc.get('items'):
+                tab.unsaved = False                # an empty new page: nothing to keep yet
+                return
+            item = store.add('figure', str(doc.get('name') or 'Figure'), model.dumps(doc))
+            tab.item_id, tab.path = item['id'], store.path(item['id'])
+            self.tabs.setTabToolTip(self.tabs.indexOf(tab), str(tab.path))
+            tab.scene.modified = False
+        elif tab.item_id and store.get(tab.item_id) is not None:
+            store.write(tab.item_id, model.dumps(doc), name=str(doc.get('name') or '') or None)
+            tab.scene.modified = False
+        else:
+            # a figure file elsewhere: the editable figure of a script result, or a file saved by hand. The state
+            # it has on disk is kept first, then it is written; its pictures change only when it is exported.
+            store.snapshot_file(tab.path)
+            if tab.targets:
+                doc['pending_export'] = True
+            model.save(doc, tab.path)
+            tab.stamp = _stamp(tab.path)
+            tab.scene.modified = bool(tab.targets)
+        tab.unsaved = False
+
+    def show_history(self):
+        """Earlier states of the visible figure; going back to one is a single step that Undo takes back."""
+        tab, store = self.tab(), self._store()
+        if tab is None or store is None:
+            return
+        self.autosave_now(tab)
+        versions = store.versions(tab.item_id) if tab.item_id else \
+            (store.versions_of_file(tab.path) if tab.path is not None else [])
+        if not versions:
+            _message().information(self, 'History', 'There is no earlier state of this figure yet.\n\nOne is kept '
+                                   'when a figure is opened and changed, then every few minutes while you work on it.')
+            return
+        dialog = HistoryDialog(versions, self)
+        try:
+            if dialog.exec() != QDialog.DialogCode.Accepted or dialog.chosen() is None:
+                return
+            text = store.read_version(dialog.chosen())
+        finally:
+            dialog.deleteLater()
+        try:
+            other = model.loads(text or '')
+        except Exception as error:
+            _message().warning(self, 'History', f'This earlier state could not be read.\n\n{error}')
+            return
+        state = model.state_of(tab.doc, other)
+        tab.scene.edit(lambda: model.restore(tab.doc, state))
+        tab.scene.select([])
+        self.statusBar().showMessage('The figure is back in the chosen state. Undo (Ctrl+Z) returns to where you were.',
+                                     10000)
+
+    def add_document(self, loader):
+        """Add the plots of a figure document made on the spot (a plot of a data table)."""
+        tab = self._target_tab()
+        try:
+            other = loader()
+        except Exception as error:
+            _message().warning(self, 'Figure editor', f'The plot could not be made.\n\n{error}')
+            return []
+        made = []
+        tab.scene.edit(lambda: made.extend(layout.add_figure(tab.doc, other, cache=tab.scene.cache)))
+        tab.scene.select(made)
+        return made
+
+    def open_document(self, doc: dict, *, name: str = '') -> FigureTab:
+        """A new figure from a document made on the spot; kept in the project at once when there is a workspace."""
+        if name:
+            doc['name'] = name
+        tab = self.add_tab(doc)
+        tab.unsaved = True
+        self.autosave_now(tab)
+        return tab
 
     def export(self) -> bool:
         tab = self.tab()
@@ -945,8 +1147,14 @@ class FigureStudio(QMainWindow):
             _message().warning(self, 'Export the figure', f'The figure could not be exported.\n\n{error}')
             return False
         if replace and tab.path is not None:
+            tab.doc.pop('pending_export', None)
+            store = self._store()
+            if store is not None and not tab.item_id:
+                store.snapshot_file(tab.path)             # the state before this export, if not kept yet
             self._write(tab, tab.path)
             tab.targets = pipeline.pictures_of(tab.path)
+            if store is not None and not tab.item_id:
+                store.snapshot_file(tab.path, 'export', force=True)
         elif tab.path is None:
             # an exported figure keeps its editable source beside it, so that it can be opened again
             source = Path(str(base) + model.SUFFIX)
