@@ -7,6 +7,15 @@ so write it for users. Add new versions **at the top**.
 The internal builds that preceded the GitHub project (0.7.0 – 0.8.3) are documented in
 [`docs/DEVELOPMENT_HISTORY.md`](docs/DEVELOPMENT_HISTORY.md).
 
+## 0.0.40 — 2026-12-15
+
+- **Fixed: Molecule orientation (idea and method by Antoine Hinaut) was missing from the Tools list** of every
+  installation that already had a scripts folder. 0.0.39 shipped the tool, but only new installations received it.
+  At the next start it is now copied into your scripts folder (Tools tab, category *Molecules*); the log says
+  "molecule_orientation: new tool installed". Your own scripts and edited copies are not touched, and if you delete
+  the tool afterwards it does not come back.
+- A test now fails whenever a new built-in tool would not reach existing installations.
+
 ## 0.0.39 — 2026-12-15
 
 ### Nothing is lost: everything you make or change is saved as you edit, and Resume brings it back
