@@ -276,7 +276,10 @@ def upgrade_factory_modules_v050():
     return messages
 
 
-NEW_FACTORY_MODULES = ('microscope_calibration',)
+# Built-in tools added after a user's first installation: each is copied once into an existing scripts folder
+# (a tool the user deletes afterwards is not brought back). Every built-in tool added from now on goes here;
+# tests/test_v0040_new_tools_reach_existing_installs.py fails when one is missing.
+NEW_FACTORY_MODULES = ('microscope_calibration', 'molecule_orientation')
 
 
 def install_new_factory_modules(names=NEW_FACTORY_MODULES):

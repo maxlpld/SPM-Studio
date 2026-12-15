@@ -50,12 +50,12 @@ def test_new_tool_is_offered_once_to_existing_installs(tmp_path, monkeypatch):
     scripts = tmp_path / 'scripts'
     scripts.mkdir()
     monkeypatch.setattr(paths, 'scripts_dir', lambda: scripts)
-    assert paths.install_new_factory_modules() == ['microscope_calibration: new tool installed']
+    assert paths.install_new_factory_modules(('microscope_calibration',)) == ['microscope_calibration: new tool installed']
     assert (scripts / 'microscope_calibration' / 'module.json').is_file()
     # a user who deletes it does not get it back
     import shutil
     shutil.rmtree(scripts / 'microscope_calibration')
-    assert paths.install_new_factory_modules() == []
+    assert paths.install_new_factory_modules(('microscope_calibration',)) == []
     assert not (scripts / 'microscope_calibration').exists()
     assert json.loads((scripts / '.factory_new_modules.json').read_text()) == ['microscope_calibration']
 
@@ -66,7 +66,7 @@ def test_existing_custom_copy_is_never_overwritten(tmp_path, monkeypatch):
     (scripts / 'microscope_calibration').mkdir(parents=True)
     (scripts / 'microscope_calibration' / 'module.py').write_text('# my version\n')
     monkeypatch.setattr(paths, 'scripts_dir', lambda: scripts)
-    assert paths.install_new_factory_modules() == []
+    assert paths.install_new_factory_modules(('microscope_calibration',)) == []
     assert (scripts / 'microscope_calibration' / 'module.py').read_text() == '# my version\n'
 
 
