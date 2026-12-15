@@ -71,7 +71,7 @@ def plot_defaults():
 SERIES_DEFAULTS = {
     'line': {'x': None, 'y': None, 'coords': 'data', 'color': '#1f4e79', 'width': 1.5, 'style': '-', 'dashes': None,
              'draw': 'default', 'marker': 'none', 'msize': 4.0, 'mface': '', 'medge': '', 'mewidth': 1.0,
-             'alpha': 1.0},
+             'alpha': 1.0, 'cap': 'projecting'},
     'scatter': {'x': None, 'y': None, 'size': 20.0, 'color': '#1f4e79', 'values': None, 'cmap': None, 'vmin': None,
                 'vmax': None, 'marker': 'o', 'edge': 'none', 'ewidth': 1.0, 'alpha': 1.0},
     'bar': {'x': None, 'height': None, 'width': 0.8, 'bottom': 0.0, 'orient': 'v', 'color': '#1f4e79',
@@ -117,7 +117,8 @@ COLORBAR_DEFAULTS = {'type': 'colorbar', 'name': 'Colour bar', 'x': 20.0, 'y': 8
                      'ticks': {'size': 9.0, 'color': '#000000', 'count': 0, 'direction': 'out', 'length': 3.5, 'room': 1.0,
                                'pad': 3.5, 'minor': False, 'minor_length': None, 'minor_width': None,
                                'width': 0.8, 'format': '', 'sci_math': True},
-                     'outline': 0.8,
+                     'outline': 0.8, 'outline_color': '#000000',
+                     'title': {'text': '', 'size': 9.0, 'color': '#000000', 'bold': False, 'italic': False, 'pad': 6.0},
                      # filled when the bar stands alone (its plot was removed or it was captured without one)
                      'lut': None, 'cmap': 'gray', 'vmin': 0.0, 'vmax': 1.0, 'norm': 'linear'}
 PICTURE_DEFAULTS = {'type': 'picture', 'name': 'Picture', 'x': 20.0, 'y': 20.0, 'w': 50.0, 'h': 40.0, 'rot': 0.0,
@@ -339,6 +340,39 @@ def restore(doc: dict, snap: dict):
     doc['items'] = copy.deepcopy(snap['items'])
     doc['name'] = snap['name']
     doc['preset'] = snap.get('preset', '')
+
+
+def state_of(doc: dict, other: dict) -> dict:
+    """The page and objects of ``other`` (another state of the same figure, read from a file) as something
+    :func:`restore` can put into ``doc``.  The arrays ``other`` uses are brought into ``doc``; a reference whose
+    name is already used for different data gets a new name."""
+    data = doc.setdefault('data', {})
+    mapping = {}
+    for key, entry in (other.get('data') or {}).items():
+        if data.get(key) == entry:
+            mapping[key] = key
+            continue
+        same = next((k for k, v in data.items() if v == entry), None)
+        if same is None:
+            same = new_id(doc, 'd')
+            data[same] = entry
+        mapping[key] = same
+    items = copy.deepcopy(other.get('items') or [])
+
+    def rename(value):
+        if isinstance(value, dict):
+            if set(value) == {'ref'}:
+                value['ref'] = mapping.get(value['ref'], value['ref'])
+            else:
+                for v in value.values():
+                    rename(v)
+        elif isinstance(value, list):
+            for v in value:
+                rename(v)
+    rename(items)
+    doc.pop('_ids', None)                       # ids are counted again, with the objects that came back
+    return {'page': copy.deepcopy(other['page']), 'items': items, 'name': other.get('name') or doc.get('name'),
+            'preset': other.get('preset', '')}
 
 
 # ---------------------------------------------------------------------------------------------- paths in objects

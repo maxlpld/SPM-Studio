@@ -193,6 +193,18 @@ class _Capture:
         ticks['minor'] = not isinstance(axis.get_minor_locator(), ticker.NullLocator)
         if ticks['minor']:
             ticks.update(_minor_size(axis))
+            # a log axis shorter than a decade writes numbers at its small ticks (2×10⁰ …): kept as they are
+            try:
+                low, high = out['min'], out['max']
+                written = [(float(tick.get_loc()), tick.label1.get_text() or tick.label2.get_text())
+                           for tick in axis.get_minor_ticks()
+                           if (tick.label1.get_visible() or tick.label2.get_visible())]
+                written = [[v, text] for v, text in written if text.strip() and low <= v <= high]
+                if written:
+                    ticks['minor_labels'] = written[:60]
+                    ticks['minor_pad'] = float(axis.get_minor_ticks()[0].get_pad())
+            except Exception:
+                pass
         ticks['room'] = _tick_room(axis, ticks['size'])
         locator, formatter = axis.get_major_locator(), axis.get_major_formatter()
         if isinstance(locator, ticker.MaxNLocator):
@@ -652,6 +664,13 @@ class _Capture:
         outline = getattr(cb, 'outline', None)
         if outline is not None:
             item['outline'] = float(outline.get_linewidth()) if outline.get_visible() else 0.0
+            item['outline_color'] = _color(outline.get_edgecolor())
+        title = cax.title
+        if str(title.get_text() or '').strip():
+            item['title'] = {'text': str(title.get_text()), 'size': float(title.get_fontsize()),
+                             'color': _color(title.get_color()), 'bold': _bold(title),
+                             'italic': title.get_fontstyle() in ('italic', 'oblique'),
+                             'pad': float(getattr(cax, '_spm_title_pad', None) or _axes_title_pad(cax))}
         item['ticks']['room'] = _tick_room(axis, item['ticks']['size'])
         formatter = getattr(cb, 'formatter', None)
         if formatter is not None and hasattr(formatter, '_useMathText'):
@@ -700,6 +719,14 @@ def _minor_size(axis) -> dict:
                 'minor_width': float(tick.tick1line.get_markeredgewidth())}
     except Exception:
         return {}
+
+
+def _axes_title_pad(ax) -> float:
+    """The distance (points) between the top of the axes and its title, as drawn."""
+    try:
+        return float(ax.titleOffsetTrans.get_matrix()[1, 2]) * 72.0 / ax.figure.dpi
+    except Exception:
+        return 6.0
 
 
 def _tick_room(axis, size: float) -> float:
@@ -838,7 +865,17 @@ def _line_style(line) -> dict:
                                                                                 else 'default'),
             'marker': marker, 'msize': float(line.get_markersize()), 'mface': '' if face == color else face,
             'medge': '' if edge == color else edge, 'mewidth': float(line.get_markeredgewidth()),
-            'alpha': float(line.get_alpha()) if line.get_alpha() is not None else 1.0}
+            'alpha': float(line.get_alpha()) if line.get_alpha() is not None else 1.0,
+            'cap': _cap(line)}
+
+
+def _cap(line) -> str:
+    try:
+        cap = line.get_solid_capstyle()
+        cap = getattr(cap, 'value', cap)
+        return cap if cap in ('butt', 'round', 'projecting') else 'projecting'
+    except Exception:
+        return 'projecting'
 
 
 def _handle_color(handle):

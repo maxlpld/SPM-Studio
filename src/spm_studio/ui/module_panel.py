@@ -482,7 +482,9 @@ class ModulePanel(QWidget):
             self.run_button.setEnabled(False)
             return
         self.heading.setText(f'{mod.name}  ·  v{mod.version}')
-        self.description.setText(mod.description)
+        # v0.0.39: the author of the analysis, when the script names one, is credited with its description
+        author=getattr(mod,'author','')
+        self.description.setText(mod.description+(f'\nIdea and method: {author}.' if author else ''))
         row_rules=[]
         advanced_toggle=None
         last_group=None

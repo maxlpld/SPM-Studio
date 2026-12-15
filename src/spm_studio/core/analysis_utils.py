@@ -143,7 +143,7 @@ def save_plot(ctx, fig, stem):
             raise ValueError('Unsupported figure output: '+str(ext))
         dest=ctx.output_dir/f'{stem}.{ext}'
         savefig_maybe_transparent(fig,dest,transparent=bool((style or {}).get('transparent_background',False)),
-                    background=(style or {}).get('background','white'),
+                    background=getattr(fig,'_spm_background',None) or (style or {}).get('background','white'),
                     dpi=publication_dpi((style or {}).get('dpi',600)),bbox_inches='tight',pad_inches=.01)
         ctx.result_file(dest,stem)
     if document is not None:

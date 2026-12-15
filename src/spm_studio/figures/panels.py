@@ -438,6 +438,17 @@ def _axis(ax, which, spec, family, right=False):
             pass
     if scale == 'linear' and not done:
         axis.set_major_formatter(_scalar_formatter(bool(t.get('sci_math', True))))
+    written = t.get('minor_labels') if scale == 'log' and labels and show else None
+    if written:
+        try:
+            axis.set_minor_locator(ticker.FixedLocator([float(v) for v, _ in written]))
+            axis.set_minor_formatter(ticker.FixedFormatter([str(text) for _, text in written]))
+            ax.tick_params(axis=which, which='minor', length=float(t.get('minor_length') or 2.2), width=0.0,
+                           direction=common['direction'], pad=float(t.get('minor_pad', 3.4)),
+                           labelsize=float(t.get('size', 9.0)), labelcolor=_mpl_color(t.get('color', '#000000')),
+                           **{k: v for k, v in sides.items() if k.startswith('label')})
+        except Exception:
+            pass
     if minor:
         try:
             small = dict(common)
@@ -533,7 +544,8 @@ def _line_kwargs(series) -> dict:
             'marker': _marker(series), 'markersize': float(series.get('msize', 4.0)),
             'markerfacecolor': _mpl_color(series.get('mface')) if series.get('mface') else color,
             'markeredgecolor': _mpl_color(series.get('medge')) if series.get('medge') else color,
-            'markeredgewidth': float(series.get('mewidth', 1.0)), 'alpha': float(series.get('alpha', 1.0))}
+            'markeredgewidth': float(series.get('mewidth', 1.0)), 'alpha': float(series.get('alpha', 1.0)),
+            'solid_capstyle': series.get('cap') if series.get('cap') in ('butt', 'round', 'projecting') else 'projecting'}
 
 
 def _series(doc, ax, s):
@@ -837,6 +849,11 @@ def build_colorbar(doc: dict, item: dict, width: float, height: float):
     outline = float(item.get('outline', 0.8))
     bar.outline.set_visible(outline > 0)
     bar.outline.set_linewidth(outline)
+    bar.outline.set_edgecolor(_mpl_color(item.get('outline_color', '#000000')))
+    title = item.get('title') or {}
+    if str(title.get('text', '')).strip():
+        cax.set_title(title['text'], pad=float(title.get('pad', 6.0)), **_text_props(title, family))
+        cax.title.set_gid('title')
     return fig, {'ax': cax, 'ax2': None, 'artists': {}, 'legends': {}, 'texts': {}, 'title': None, 'bar': bar}
 
 
