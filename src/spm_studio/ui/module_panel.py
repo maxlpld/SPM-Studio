@@ -36,6 +36,7 @@ class ModulePanel(QWidget):
     viewerDisplayToggled=Signal(bool)
     formatsChanged=Signal(list)            # v0.0.35: figure formats chosen next to Run
     openResultsRequested=Signal()
+    figureEditorRequested=Signal()         # v0.0.39: the Figures row asks for the Figure editor
 
     def __init__(self,parent=None):
         super().__init__(parent)
@@ -47,6 +48,12 @@ class ModulePanel(QWidget):
         layout=QVBoxLayout(self)
         layout.setContentsMargins(8,8,8,8)
         layout.setSpacing(10)
+        # v0.0.39: at the very top, how the figures of a run are finished: exported directly (Auto on, with the
+        # chosen preset) or opened in the Figure editor first (Auto off).
+        from spm_studio.figures.panel import FiguresRow
+        self.figures=FiguresRow(self)
+        self.figures.editorRequested.connect(self.figureEditorRequested)
+        layout.addWidget(self.figures)
         self.heading=QLabel('Choose a tool in Tools')
         self.heading.setObjectName('heading')
         self.heading.setWordWrap(True)

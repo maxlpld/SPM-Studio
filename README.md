@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version 0.0.38" src="https://img.shields.io/badge/version-0.0.38-57758B">
+  <img alt="Version 0.0.39" src="https://img.shields.io/badge/version-0.0.39-57758B">
   <img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-3776AB">
   <img alt="Linux, Windows, macOS" src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS-555555">
   <img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-2E7D32">
@@ -193,6 +193,14 @@ layout (basic options, then *Advanced*) and one figure look.
 **Figures and export**
 - Publication exports in **SVG**, PDF and PNG with page presets (single/double column), scale bars,
   colour bars and consistent fonts; analysis figures use the same renderer as *Export…*.
+- **Figure editor** — every figure a script saves stays editable. Click a curve, an axis, the legend or a title
+  and change it; move and resize plots; add text, arrows, shapes, callouts and markers; put several plots, scan
+  channels and pictures on one page, with insets and panel letters; export as SVG, PDF, PNG or JPG. What you see
+  is what is exported.
+- **Auto and figure presets** — at the top of the script panel, **Auto** on exports the figures of a run directly
+  with the selected preset (fonts, frame, ticks, lines, colours, legend); **Auto** off opens them in the Figure
+  editor first. Presets are files you can save from the editor, import and share.
+  Guide: [`docs/FIGURES.md`](docs/FIGURES.md).
 - Optional Gwyddion `.gwy` copies of results.
 - Gwyddion colour gradients (also those of your own Gwyddion installation) and Matplotlib colour maps.
 

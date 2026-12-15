@@ -7,6 +7,51 @@ so write it for users. Add new versions **at the top**.
 The internal builds that preceded the GitHub project (0.7.0 – 0.8.3) are documented in
 [`docs/DEVELOPMENT_HISTORY.md`](docs/DEVELOPMENT_HISTORY.md).
 
+## 0.0.39 — 2026-12-15
+
+### Figures: adjust them in SPM Studio, by hand or with a saved look
+
+Every figure a script saves can now be finished inside SPM Studio: restyled with one click, edited element by
+element, combined with other plots and scan images on one page, annotated and exported. No other program is
+needed.
+
+- **Auto**, at the top of the script panel. **On** (the default): the figures of a run are exported directly, with
+  the selected preset. **Off**: after the run they open in the new **Figure editor**, starting from the preset;
+  you export from there when they are right. With Auto on and *As the script draws it*, nothing changes from
+  before.
+- **Figure presets**: a named look — fonts, frame, ticks, line widths, colours, legend, colour bars, panel letters.
+  Five are built in (*Paper*, *Paper, open frame*, *Colour-blind safe*, *Presentation*, *Dark slide*). Save your own
+  from the editor; they are files of the personalisation folder `figure_presets`, listed in **Settings › Library**
+  and described in a guide an AI can follow. A preset keeps the layout: with larger text, each plot keeps its
+  room and its axes give way.
+- **Figure editor** (the **Figures** button, **Edit figure…** under a result, or right-click a result › **Edit figure…**):
+  - Click what you want to change — a curve, a legend row, the title, an axis, a note — and its settings open.
+    Double-click any text to type in place. Every change is shown at once.
+  - Titles, axes and ticks: text, font, size, bold, italic, colours, range, scale, ticks inside, outside, both or
+    none, small ticks, tick numbers, their format and positions.
+  - Curves and markers: colour, width, line style, marker shape, size, fill and edge, line with markers or markers
+    only. The legend always follows its curves: rename a row and the curve is renamed, and the reverse.
+  - Legends: no box, boxed or custom; anywhere on the plot or docked; rows reordered, grouped under titles, split
+    into several legends; labels in the colour of their curve.
+  - Several plots on one page, moved and resized freely or arranged in a grid with aligned axes; a plot, a scan or
+    a picture as an **inset** of another, placed by dragging or by exact position and size.
+  - Scan images: the open scan as displayed, any recorded channel, or a scan file, with colour bar and scale bar
+    as in *Export…*.
+  - Drawing tools: text, lines, arrows, curved lines, rectangles, ellipses, callouts, and numbered **markers**
+    (for example where a spectrum was taken; on a scan their position is given in nanometres). Panel letters
+    a, b, c. Select, move, resize, rotate, order, align, group, copy and paste; undo for everything.
+  - Export as SVG, PDF, PNG or JPG — over the result files of the script, or anywhere. The page on screen is what
+    is written.
+- **Scripts need no change.** Beside each figure, `ctx.save_figure` now also saves `name.spmfig`, the figure in
+  editable form (one file with its data). Guide for script authors: section 6 of the scripts guide.
+- **Nothing is changed behind your back.** The editable form of each figure is compared with the figure the script
+  drew, when it is saved. If it is not the same (a polar or 3-D plot, an unusual drawing), the figure is kept as a
+  picture: you can still place and annotate it, a preset leaves it alone, and the log says so.
+
+Also fixed: a plot with a second y axis got two panel letters; it now gets one.
+
+Guide: [`docs/FIGURES.md`](docs/FIGURES.md).
+
 ## 0.0.38 — 2026-12-14
 
 ### SPM Studio has its own AI panel: connect your AI and work

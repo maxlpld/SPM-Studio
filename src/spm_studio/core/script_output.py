@@ -24,8 +24,9 @@ from pathlib import Path
 
 RESULTS_FOLDER = 'Script results'
 FIGURES = ('.svg', '.pdf', '.png')
+EDITABLE = '.spmfig'                        # v0.0.39: the editable document of a figure (see spm_studio.figures)
 PUBLISHABLE = FIGURES + ('.csv', '.json', '.npy', '.gwy', '.txt', '.md', '.tif', '.tiff', '.gif', '.mp4', '.xyz',
-                         '.jpg', '.jpeg')
+                         '.jpg', '.jpeg', EDITABLE)
 INTERNAL_NAMES = {'context.json', 'arrays.npz', 'run.log', 'published.json', 'stdout.log', 'stderr.log'}
 INTERNAL_SUFFIXES = ('.provenance.json', '.table.json')
 MANIFEST = 'published.json'

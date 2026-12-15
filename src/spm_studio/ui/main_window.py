@@ -339,6 +339,7 @@ class MainWindow(QMainWindow):
         self.module_panel.formatsChanged.connect(
             lambda formats:self.settings.setValue('script_formats_v08',','.join(formats)))
         self.module_panel.openResultsRequested.connect(self.open_script_results)
+        self.module_panel.figureEditorRequested.connect(self.open_figure_editor)
         self.module_panel.runSelectionChanged.connect(self._select_saved_run)
         self.module_panel.saveCommentRequested.connect(self._save_research_note)
         self.module_panel.preferRequested.connect(self._prefer_run)
@@ -476,6 +477,12 @@ class MainWindow(QMainWindow):
                                       'on different scans, side by side, as a table and a chart')
         self.compare_tool.setObjectName('CompareResultsV0020')
         self.compare_tool.clicked.connect(self.compare_button.click)
+        # v0.0.39: the Figure editor: restyle the figures of scripts, combine plots, scans and pictures on one page,
+        # annotate, export.
+        self.figures_tool=tool_button('Figures','figure','Figure editor: adjust the figures of scripts, combine plots '
+                                      'and scans on one page, annotate, export')
+        self.figures_tool.setObjectName('FigureEditorV0039')
+        self.figures_tool.clicked.connect(lambda:self.open_figure_editor())
         # v0.0.38: the AI panel is SPM Studio's own: connect your AI (browser sign-in, API key or a local AI) and chat
         # next to the scans. The button shows the stars only.
         self.ai_toolbar_button=tool_button('','ai','AI: connect your own AI and chat with it next to your scans '
@@ -505,6 +512,7 @@ class MainWindow(QMainWindow):
         self.topbar.addWidget(self.export_preset_combo)
         self.topbar.addWidget(self.export_tool)
         self.topbar.addWidget(separator())
+        self.topbar.addWidget(self.figures_tool)
         self.topbar.addWidget(self.compare_tool)
         self.topbar.addWidget(self.logs_toolbar_button)
         self.topbar.addWidget(self.ai_toolbar_button)
@@ -701,6 +709,12 @@ class MainWindow(QMainWindow):
         if not path or not Path(path).is_file():return
         menu=QMenu(self)
         menu.addAction('Open',lambda:self._show_result(path))
+        # v0.0.39: a figure saved by a script can be adjusted in the Figure editor; any picture can join a page.
+        from ..figures import pipeline as figure_pipeline
+        if figure_pipeline.figure_of(path) is not None:
+            menu.addAction('Edit figure…',lambda:self.edit_figure(path))
+        if Path(path).suffix.lower() in figure_pipeline.PICTURES:
+            menu.addAction('Add to the open figure',lambda:self.add_to_figure([path]))
         from spm_studio.documents import settings as doc_settings
         if doc_settings.any_enabled():
             menu.addAction('Send to Overleaf…',lambda:self.send_result(path))
@@ -3223,6 +3237,7 @@ class MainWindow(QMainWindow):
     def _ensure_result_preview(self):
         if self._result_view is None:
             self._result_view=ResultPreview(self.channel_content)
+            self._result_view.editFigureRequested.connect(self.edit_figure)
             self.channel_layout.addWidget(self._result_view,1)
         elif self.channel_layout.indexOf(self._result_view)>=0:
             self.channel_layout.removeWidget(self._result_view)
@@ -4993,6 +5008,7 @@ class MainWindow(QMainWindow):
                              formats=getattr(self,'_run_formats',None) or ['svg'],short_name=mod.short_name,
                              multi_scan=getattr(self,'_run_multi_scan',False))
                 self._run_files=done['files']
+                self._finish_figures()
                 for path in self._run_files:
                     self._add_result(path,Path(path).suffix.lstrip('.').upper())
                 if self._run_files:
@@ -5029,6 +5045,8 @@ class MainWindow(QMainWindow):
 
     def _add_result(self,path,title):
         if not path:return
+        from ..figures.model import SUFFIX as _FIGURE
+        if Path(path).suffix.lower()==_FIGURE:return      # the editable source of the pictures listed beside it
         item=QListWidgetItem(f'{title}  ·  {Path(path).name}')
         item.setData(Qt.ItemDataRole.UserRole,path)
         self.logs.outputs.addItem(item)
@@ -5061,8 +5079,100 @@ class MainWindow(QMainWindow):
         elif file.suffix.lower() in ('.pdf','.svg'):
             self._active_result_module_id=self._active_module_id()
             self._ensure_result_preview().set_reports([str(file)],'Selected result')
+        elif file.suffix.lower()=='.spmfig':
+            self.edit_figure(file)
         else:
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(file)))
+
+    # ------------------------------------------------------------------ v0.0.39: figures
+    def _figure_studio(self,show=True):
+        """The Figure editor window, connected to this window the first time."""
+        from ..figures import studio as figure_studio
+        window=figure_studio.studio()
+        if getattr(window,'_spm_host',None) is not self:
+            window._spm_host=self
+            window.scan_sources=self._figure_scan_sources
+            window.default_folder=self._results_root
+            window.exported.connect(self._figure_exported)
+        if show:
+            window.show();window.raise_();window.activateWindow()
+        return window
+
+    def open_figure_editor(self,paths=None,preset=None):
+        """Open the Figure editor, on the given figures if any."""
+        window=self._figure_studio()
+        if paths:
+            window.open_files(paths,preset=preset)
+        return window
+
+    def edit_figure(self,path):
+        return self.open_figure_editor([path])
+
+    def add_to_figure(self,paths):
+        window=self._figure_studio()
+        window.add_files(paths)
+        return window
+
+    def _figure_scan_sources(self):
+        """What *Add › Image of the open scan* offers: the image as displayed, then every recorded channel."""
+        if self.scan is None:
+            return []
+        scan=self.scan
+        sources=[]
+        channel=self.inspector.channel.currentText()
+        if channel not in scan.channels:channel=self._current_channel
+        if self.viewer.data is not None and channel in scan.channels:
+            data=np.array(self.viewer.data,dtype=float,copy=True)
+            geometry=getattr(self.viewer,'geometry',None) or scan.channels[channel].geometry
+            size=getattr(geometry,'size_m',None)
+            size_nm=[size[0]*1e9,size[1]*1e9] if size else [0.,0.]
+            arguments=dict(data=data,size_nm=size_nm,channel=channel,unit=scan.channels[channel].unit,
+                           style=self.viewer.style,title=self.channel_title(channel),source=str(scan.path))
+            sources.append((f'{channel} · as displayed (processing, colours and contrast of the viewer)',
+                            lambda a=arguments:a))
+        from ..figures import layout as figure_layout
+        for label,name,trace in figure_layout.scan_channels(scan):
+            def load(name=name,trace=trace):
+                ch=scan.channels[name]
+                size=ch.geometry.size_m
+                return dict(data=ch.traces[trace],size_nm=[size[0]*1e9,size[1]*1e9] if size else [0.,0.],
+                            channel=name,unit=ch.unit,title=self.channel_title(name),source=str(scan.path))
+            sources.append((f'{label} · as recorded',load))
+        return sources
+
+    def _figure_exported(self,files):
+        """The Figure editor wrote pictures: the result shown here is read again."""
+        if files:
+            self._log('Figure exported: '+', '.join(Path(f).name for f in files),important=True)
+        try:
+            view=self._result_view
+            if view is not None and view.isVisible():
+                shown=[str(f) for f in getattr(view,'files',[])]
+                if any(str(f) in shown for f in files):
+                    view.set_reports(shown,'Selected result')
+        except Exception:
+            pass
+
+    def _finish_figures(self):
+        """After a run. Auto on with a preset: the figures are restyled and written again, directly. Auto off:
+        they open in the Figure editor (the files of the run stay as the script drew them until exported there)."""
+        from ..figures import pipeline as figure_pipeline
+        try:
+            documents=figure_pipeline.run_documents(self._run_files)
+            row=self.module_panel.figures
+            preset=row.preset_name()
+            if row.auto():
+                if preset and documents:
+                    written=figure_pipeline.restyle_run(documents,preset,log=lambda m:self._log(m,important=True))
+                    self._log(f'Figure preset “{preset}” applied to {len(documents)} figure'
+                              f"{'s' if len(documents)!=1 else ''} ({len(written)} file{'s' if len(written)!=1 else ''} written)")
+                return
+            if not documents:
+                self._log('Auto is off, but this run saved no editable figure: nothing to open in the Figure editor')
+                return
+            QTimer.singleShot(0,lambda d=list(documents),p=preset:self.open_figure_editor(d,preset=p or None))
+        except Exception as exc:
+            self._log('Figures left as the script drew them: '+str(exc),important=True)
 
     def dragEnterEvent(self,event):
         if event.mimeData().hasUrls():event.acceptProposedAction()
@@ -5085,6 +5195,14 @@ class MainWindow(QMainWindow):
         # v0.0.8: editors save their files first; a refused close keeps SPM Studio open.
         try:
             if hasattr(self,'documents') and not self.documents.close_all():
+                event.ignore();return
+        except RuntimeError:
+            pass
+        # v0.0.39: the Figure editor asks about its unsaved figures first; a refused close keeps SPM Studio open.
+        try:
+            from ..figures import studio as figure_studio
+            window=figure_studio._INSTANCE.get('window')
+            if window is not None and getattr(window,'_spm_host',None) is self and not window.close():
                 event.ignore();return
         except RuntimeError:
             pass

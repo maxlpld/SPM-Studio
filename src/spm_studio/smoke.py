@@ -1,8 +1,9 @@
 """Installer self-test (``python -m spm_studio --smoke-test``), offscreen, disposable dirs.
 
 Exercises the parts most likely to break on a new machine: every bundled theme,
-the main menus, the AI panel and its Connections window, the Results options and the
-Export-panel renderer used by the lattice / molecule figures (SVG, PDF, PNG).
+the main menus, the AI panel and its Connections window, the Results options, the
+Export-panel renderer used by the lattice / molecule figures (SVG, PDF, PNG) and the
+figure system (capture, preset, export, Figure editor).
 Nothing touches the user's data; no network, no hardware, no AI provider.
 """
 from __future__ import annotations
@@ -56,7 +57,8 @@ def run(win) -> int:
             dialog.kind_combo.setCurrentIndex(index); app.processEvents()
             assert dialog.items.count() > 0, dialog.kind_combo.itemData(index)
         dialog.close(); dialog.deleteLater()
-        for folder in ('profiles', 'export_presets', 'themes', 'colormaps', 'plot_styles', 'shortcuts'):
+        for folder in ('profiles', 'export_presets', 'themes', 'colormaps', 'plot_styles', 'shortcuts',
+                       'figure_presets'):
             assert (paths.customization_dir() / folder / 'README.md').is_file(), folder
         assert (paths.scripts_dir() / 'README.md').is_file()
         assert not (paths.customization_dir() / 'profiles' / 'KPFM_v7.json').exists()
@@ -223,7 +225,44 @@ def run(win) -> int:
         app.processEvents()
         assert not dock.is_open() and not button.isChecked()
 
-    for name, fn in (('AI panel', ai_panel),
+    def figures():
+        # v0.0.39: a plot is captured, checked against itself, restyled with a preset, written and opened in the
+        # Figure editor; the Figures row is at the top of the script panel.
+        assert win.module_panel.layout().itemAt(0).widget() is win.module_panel.figures
+        try:
+            import matplotlib
+        except ImportError:                      # installed without the analysis extra: scripts draw no plots then
+            return
+        matplotlib.use('Agg')
+        from matplotlib.figure import Figure
+        from matplotlib.backends.backend_agg import FigureCanvasAgg
+        from spm_studio.figures import capture, layout, model, paint, pipeline, presets, studio, verify
+        fig = Figure(figsize=(4, 3))
+        FigureCanvasAgg(fig)
+        ax = fig.add_subplot()
+        ax.plot([0, 1, 2], [0, 1, 4], label='curve')
+        ax.set_xlabel('x (nm)')
+        ax.legend()
+        document = capture.from_figure(fig, 'smoke')
+        assert verify.check(fig, document) == '', verify.check(fig, document)
+        assert 'Paper' in presets.names() and (presets.folder() / 'thesis.json').is_file()
+        layout.apply_preset(document, presets.load('Presentation'))
+        with tempfile.TemporaryDirectory() as folder:
+            written = paint.export_formats(document, Path(folder) / 'smoke', ['svg', 'pdf', 'png'], dpi=150)
+            assert all(f.stat().st_size > 500 for f in written), written
+            path = model.save(document, Path(folder) / 'smoke.spmfig')
+            assert pipeline.is_editable(model.load(path))
+            window = studio.FigureStudio()
+            tab = window.open_file(path)
+            app.processEvents()
+            assert tab is not None and len(tab.scene.gfx) == len(document['items'])
+            tab.scene.select([document['items'][0]['id']])
+            app.processEvents()
+            assert window.inspector.forms
+            window.close(); window.deleteLater()
+        app.processEvents()
+
+    for name, fn in (('AI panel', ai_panel), ('figures', figures),
                      ('themes', themes), ('menus', menus), ('settings window', settings),
                      ('3D print', print3d), ('tutorial and beta', tutorial_and_beta),
                      ('spectroscopy composer', spectroscopy_composer),

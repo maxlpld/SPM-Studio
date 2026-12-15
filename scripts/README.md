@@ -144,7 +144,7 @@ def run(ctx):
 | `metadata`, `processing`, `scan_path`, `source_paths` | Scan header, processing steps, the scan file, the scans of the list. |
 | `plot_config`, `plot_formats` | Figure style and the formats chosen next to Run. |
 | `log(text, level)`, `progress(percent, text)` | Logs panel; progress bar under Run. |
-| `save_figure(fig, result)` | Saves a figure in the chosen formats with the shared style, no overlapping panels. |
+| `save_figure(fig, result)` | Saves a figure in the chosen formats with the shared style, no overlapping panels, and its editable copy (`.spmfig`, see section 6). |
 | `save_table(result, columns, rows)` | CSV result (one header line). |
 | `save_data(result, array)` | `.npy` result. |
 | `result_file(path, title)` | Registers any other file written in `ctx.output_dir` (GWY, JSON, Markdown …). |
@@ -175,6 +175,8 @@ SPM Studio publishes each run into **one folder per script**, flat, in the work 
   stays in the run's private folder with the run's inputs, where **Saved runs** finds it.
 * Figures are written only in the formats ticked next to **Run** (SVG, PDF, PNG; one, two or all three).
 * The same content is never published twice.
+* Beside each figure saved with `save_figure` there is one `<same name>.spmfig`: the figure in editable form.
+  It is not a result to describe in the README and the script never writes or reads it itself.
 
 Rules for a clean result folder:
 
@@ -203,6 +205,31 @@ fonts and sizes from **Results & figures**. Keep to these rules:
 | Scan images | Draw scans as the Export panel does: `spm_studio.core.script_figures.export_scan_figure(...)` (colourbar, scale bar, colormap and contrast set on the scan). |
 | Layout | Let `save_figure` lay the figure out; do not call `tight_layout` or `subplots_adjust` yourself. A figure that needs a hand-made layout sets `fig._spm_manual_layout = True`. |
 | Size | Start from `ctx.plot_config["figure_width_in"]` × `figure_height_in`; for *n* stacked panels multiply the height by about `0.5 · n + 1`. |
+
+### Editable figures, presets and the Auto switch
+
+`ctx.save_figure` also saves the figure as `<name>.spmfig` beside its pictures: every curve, axis, legend, note
+and image of the Matplotlib figure, with its data, in a form the **Figure editor** opens. A script has nothing to
+do for this. What the user then does with it is chosen in the **Figures** row at the top of the script panel:
+
+* **Auto on** (the default): the pictures are final as soon as the run ends. With a **figure preset** selected,
+  they are written again with the look of that preset (fonts, frame, ticks, line widths, colours, legend).
+* **Auto off**: after the run the figures open in the Figure editor, starting from the preset. There the user
+  moves and resizes plots, edits every text, axis, curve and legend, adds notes, arrows and markers, combines
+  several plots and scan images on one page, and exports over the result files.
+
+So that a figure stays fully editable:
+
+* Draw with ordinary Matplotlib artists on ordinary axes: `plot`, `scatter`, `errorbar`, `bar`, `fill_between`,
+  `stairs`, `imshow`, `axhline`/`axvline`/`axvspan`, `text`, `annotate`, `legend`, `colorbar`, `twinx`, inset axes.
+* **Give every curve a `label`.** It is its name in the legend, in the editor and for the colour cycle of a
+  preset. A curve without a label is treated as a guide line and keeps its colour.
+* One `ax.legend()` per axes at most; do not draw a legend by hand with `text` and `Line2D`.
+* Anything else (3-D axes, polar axes, custom artists) is still saved, as a picture: the editable copy is
+  compared with the figure when it is written, and a figure it cannot reproduce exactly is kept in it as one
+  picture that can be placed and annotated but not restyled. The log of the run says which figures those are.
+
+Figure presets are files of the personalisation folder `figure_presets/` (their format is in section 10).
 
 ## 7. `README.md` of a script
 
@@ -525,6 +552,106 @@ figures…** and run a tool that draws a plot.
 #### Share
 
 **Settings › Library › Plot styles › Export…** → one `.zip`; a colleague uses **Import…**.
+
+
+### Figure presets (look applied to finished figures) — folder `figure_presets/`
+
+**Read this before creating or changing a file in this folder** (person or AI assistant).
+
+A figure preset is one `.json` file here. It is a named look for the figures that analysis scripts save:
+fonts, frame and ticks, line widths and colours, legend, colour bars, panel letters, page and export options.
+It holds style only, never data.
+
+It is chosen in the **Figures** row at the top of the script panel:
+
+- **Auto on** — every figure of a run is given the preset and its files are written directly.
+- **Auto off** — the Figure editor opens after the run; the preset is the starting look.
+
+In the Figure editor the same presets are in the **Preset** list (**Apply** restyles the figure or the selected
+plots; **⋯ › Save the look of the selected plot as a preset…** writes a file here).
+
+A preset is not a plot style: a plot style (`plot_styles/`) is what a script draws with; a figure preset restyles
+the finished figure afterwards, whichever script made it.
+
+#### Complete example (every section and key)
+
+```json
+{
+  "format": "spm-studio-figure-preset",
+  "version": 1,
+  "name": "My group",
+  "description": "Closed frame, 8 pt text, our colours.",
+  "font": {"family": "DejaVu Sans", "title": 9, "label": 8, "ticks": 7, "legend": 7, "text": 7},
+  "text_color": "#000000",
+  "axes": {
+    "frame": ["left", "bottom", "right", "top"],
+    "line_width": 0.8, "color": "#000000", "background": "#ffffff",
+    "tick_direction": "in", "tick_length": 3.5, "tick_width": 0.8,
+    "minor_ticks": true, "mirror_ticks": true,
+    "grid": false, "grid_color": "#d9dde3", "grid_width": 0.6, "grid_style": "-",
+    "title_loc": "left", "title_bold": false
+  },
+  "lines": {
+    "width": 1.2, "marker_size": 3.5,
+    "colors": ["#1f4e79", "#c8102e", "#2a7f62", "#d08c00"],
+    "styles": ["-", "--", "-.", ":"],
+    "markers": ["o", "s", "^", "D"]
+  },
+  "legend": {"frame": "none", "face": "#ffffff", "edge": "#000000", "edge_width": 0.8, "alpha": 1.0,
+             "loc": "best", "text_color": "match", "columns": 1},
+  "colorbar": {"outline": 0.8, "tick_direction": "out"},
+  "page": {"background": "#ffffff"},
+  "panel_letters": {"style": "a", "bold": true, "size": 10},
+  "scan": {"font_size": 7, "colorbar": "below"},
+  "export": {"dpi": 600, "transparent": false}
+}
+```
+
+Only `name` is required. **Every section and every key is optional: what a preset does not say is left as the
+script drew it.** A preset with only `"lines": {"colors": [...]}` changes the colours and nothing else. Unknown
+keys are ignored.
+
+| Key | Meaning and allowed values |
+|---|---|
+| `font.family` | A font installed on the computer (`DejaVu Sans` is always there). |
+| `font.title`, `label`, `ticks`, `legend`, `text` | Text sizes in points: plot titles, axis labels, tick numbers, legends, notes inside plots. |
+| `text_color` | Colour of titles, labels, numbers and notes. |
+| `axes.frame` | Which sides of the frame are drawn: any of `left`, `bottom`, `right`, `top`. |
+| `axes.line_width`, `axes.color`, `axes.background` | Frame line width (points), frame colour, colour inside the axes (`"none"` = transparent). |
+| `axes.tick_direction` | `in`, `out`, `inout` or `none`. |
+| `axes.tick_length`, `axes.tick_width` | Points. |
+| `axes.minor_ticks`, `axes.mirror_ticks` | Small ticks between the numbered ones; ticks also on the opposite side. |
+| `axes.grid`, `grid_color`, `grid_width`, `grid_style` | Grid lines; style is `-`, `--`, `-.` or `:`. |
+| `axes.title_loc`, `axes.title_bold` | `left`, `center` or `right`; bold titles. |
+| `lines.width`, `lines.marker_size` | Points; applied to data curves (not to reference lines or fits drawn dashed by the script when `styles` is absent). |
+| `lines.colors`, `styles`, `markers` | Cycles applied in order to the named curves of each plot. Styles: `-`, `--`, `-.`, `:`. Markers: `o`, `s`, `^`, `v`, `D`, `+`, `x`, `*`, `.`, `none`. |
+| `legend.frame` | `none` (no box), `box` (white with a black border) or `custom` (uses `face`, `edge`, `edge_width`, `alpha`). |
+| `legend.loc` | `best`, `upper right`, `upper left`, `lower right`, `lower left`, `upper center`, `lower center`, `center left`, `center right`, `center`, `outside right`, `outside top`. |
+| `legend.text_color` | `auto` (the text colour), `match` (each label in the colour of its curve) or a colour. |
+| `legend.columns` | 1 to 8. |
+| `colorbar.outline`, `colorbar.tick_direction` | Outline width (points); `in`, `out`, `inout`, `none`. |
+| `page.background` | Page colour; `"none"` = transparent. |
+| `panel_letters.style`, `bold`, `size` | `a`, `A`, `(a)` or `a)`; applied to the letters a figure already has. |
+| `scan.font_size`, `scan.colorbar` | For scan images placed in the Figure editor: text size; `below`, `right`, `left`, `none`. |
+| `export.dpi`, `export.transparent` | Used by **Auto on**: resolution 72–2400; transparent page. The file formats are not part of a preset: they are the ones ticked next to **Run**. |
+
+Colours are `#rrggbb`, `#rrggbbaa` (with opacity) or `"none"`.
+
+Applying a preset keeps the layout: when the text becomes larger or smaller, each plot keeps the room it had on
+the page and its axes are resized to fit.
+
+#### Built-in presets
+
+`Paper`, `Paper, open frame`, `Colour-blind safe`, `Presentation` and `Dark slide` are part of SPM Studio and are
+always listed. A file here whose `name` is one of these replaces it.
+
+#### Check
+
+```
+python -m json.tool my_preset.json
+```
+
+The file is listed at once (no restart) in the Figures row, in the Figure editor and in **Settings › Library**.
 
 
 ### Colormaps — folder `colormaps/`

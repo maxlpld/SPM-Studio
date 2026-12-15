@@ -13,6 +13,7 @@ themes      ``…/themes``                        ``*.json``
 colormaps   ``…/colormaps``                     ``*.csv`` / ``*.txt``
 plots       ``…/plot_styles``                   ``*.json``
 shortcuts   ``…/shortcuts``                     ``*.json``
+fig_presets ``…/figure_presets``                ``*.json``
 latex_tpl   ``…/latex_templates``               template folders, ``*.tex``
 slide_tpl   ``…/presentation_templates``        ``*.json``, template folders
 ========== =================================== ============================
@@ -67,6 +68,9 @@ KINDS = {
                   'Fonts, line widths and colours of analysis plots.'),
     'shortcuts': Kind('shortcuts', 'Keyboard shortcuts', 'shortcut file', 'shortcuts', ('.json',),
                       'Keyboard shortcut sets.'),
+    # v0.0.39: looks applied to the figures of scripts (Figures row of the script panel, Figure editor).
+    'figure_presets': Kind('figure_presets', 'Figure presets', 'figure preset', 'figure_presets', ('.json',),
+                           'Named looks for script figures: fonts, frame, ticks, lines, colours, legend, export.'),
     # v0.0.8: templates of the LaTeX and presentation editors.
     'latex_templates': Kind('latex_templates', 'LaTeX templates', 'LaTeX template', 'latex_templates', ('.tex',),
                             'Starting points for new LaTeX projects: a folder with template.json and its files, '
@@ -106,6 +110,9 @@ def kind_dir(kind: str) -> Path:
     info = KINDS[kind]
     folder = paths.scripts_dir() if kind == 'scripts' else paths.customization_dir() / info.folder
     folder.mkdir(parents=True, exist_ok=True)
+    if kind == 'figure_presets':
+        from spm_studio.figures import presets
+        presets.folder()                                # copies the example presets the first time
     return folder
 
 
@@ -213,6 +220,12 @@ def validate_file(kind: str, path) -> None:
     elif kind == 'shortcuts':
         from .shortcuts import validate_profile as validate_shortcuts
         validate_shortcuts(json.loads(path.read_text(encoding='utf-8')))
+    elif kind == 'figure_presets':
+        from spm_studio.figures.presets import validate as validate_figure_preset
+        data = json.loads(path.read_text(encoding='utf-8'))
+        if not isinstance(data, dict) or not str(data.get('name') or '').strip():
+            raise LibraryError('A figure preset needs a "name"')
+        validate_figure_preset(data)
 
 
 def _validate_template(kind: str, path) -> dict:
