@@ -25,7 +25,7 @@ ACTIONS = (
     ShortcutAction('nav.scan_next','Navigation','Next scan','Down','Select the next visible scan'),
     ShortcutAction('nav.channel_left','Navigation','Channels left','Left','Move left in the channel preview strip'),
     ShortcutAction('nav.channel_right','Navigation','Channels right','Right','Move right in the channel preview strip'),
-    ShortcutAction('file.open','Files','Add scans to the project','Ctrl+O'),
+    ShortcutAction('file.open','Files','Import scans and data files into the project','Ctrl+O'),
     ShortcutAction('file.dataset','Files','Open project (folder)','Ctrl+Shift+O'),
     ShortcutAction('file.remove','Files','Remove selected scans from the list','Ctrl+Delete','Never deletes the original scan files'),
     ShortcutAction('file.export','Files','Export current view','Ctrl+E'),

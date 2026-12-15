@@ -18,6 +18,7 @@ KINDS = (
     ('profiles', 'Profiles (display and processing per channel)'),
     ('export_presets', 'Export profiles (figure pages and layouts)'),
     ('plot_styles', 'Plot styles (look of script plots)'),
+    ('figure_presets', 'Figure presets (look applied to finished figures)'),
     ('colormaps', 'Colormaps'),
     ('themes', 'Themes (interface colours)'),
     ('shortcuts', 'Keyboard shortcuts'),

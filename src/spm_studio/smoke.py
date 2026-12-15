@@ -1,8 +1,9 @@
 """Installer self-test (``python -m spm_studio --smoke-test``), offscreen, disposable dirs.
 
 Exercises the parts most likely to break on a new machine: every bundled theme,
-the main menus, the AI panel and its Connections window, the Results options and the
-Export-panel renderer used by the lattice / molecule figures (SVG, PDF, PNG).
+the main menus, the AI panel and its Connections window, the Results options, the
+Export-panel renderer used by the lattice / molecule figures (SVG, PDF, PNG) and the
+figure system (capture, preset, export, Figure editor).
 Nothing touches the user's data; no network, no hardware, no AI provider.
 """
 from __future__ import annotations
@@ -56,7 +57,8 @@ def run(win) -> int:
             dialog.kind_combo.setCurrentIndex(index); app.processEvents()
             assert dialog.items.count() > 0, dialog.kind_combo.itemData(index)
         dialog.close(); dialog.deleteLater()
-        for folder in ('profiles', 'export_presets', 'themes', 'colormaps', 'plot_styles', 'shortcuts'):
+        for folder in ('profiles', 'export_presets', 'themes', 'colormaps', 'plot_styles', 'shortcuts',
+                       'figure_presets'):
             assert (paths.customization_dir() / folder / 'README.md').is_file(), folder
         assert (paths.scripts_dir() / 'README.md').is_file()
         assert not (paths.customization_dir() / 'profiles' / 'KPFM_v7.json').exists()
@@ -223,7 +225,85 @@ def run(win) -> int:
         app.processEvents()
         assert not dock.is_open() and not button.isChecked()
 
-    for name, fn in (('AI panel', ai_panel),
+    def figures():
+        # v0.0.39: a plot is captured, checked against itself, restyled with a preset, written and opened in the
+        # Figure editor; the Figures row is at the top of the script panel.
+        assert win.module_panel.layout().itemAt(0).widget() is win.module_panel.figures
+        try:
+            import matplotlib
+        except ImportError:                      # installed without the analysis extra: scripts draw no plots then
+            return
+        matplotlib.use('Agg')
+        from matplotlib.figure import Figure
+        from matplotlib.backends.backend_agg import FigureCanvasAgg
+        from spm_studio.figures import capture, layout, model, paint, pipeline, presets, studio, verify
+        fig = Figure(figsize=(4, 3))
+        FigureCanvasAgg(fig)
+        ax = fig.add_subplot()
+        ax.plot([0, 1, 2], [0, 1, 4], label='curve')
+        ax.set_xlabel('x (nm)')
+        ax.legend()
+        document = capture.from_figure(fig, 'smoke')
+        assert verify.check(fig, document) == '', verify.check(fig, document)
+        assert 'Paper' in presets.names() and (presets.folder() / 'thesis.json').is_file()
+        layout.apply_preset(document, presets.load('Presentation'))
+        with tempfile.TemporaryDirectory() as folder:
+            written = paint.export_formats(document, Path(folder) / 'smoke', ['svg', 'pdf', 'png'], dpi=150)
+            assert all(f.stat().st_size > 500 for f in written), written
+            path = model.save(document, Path(folder) / 'smoke.spmfig')
+            assert pipeline.is_editable(model.load(path))
+            window = studio.FigureStudio()
+            tab = window.open_file(path)
+            app.processEvents()
+            assert tab is not None and len(tab.scene.gfx) == len(document['items'])
+            tab.scene.select([document['items'][0]['id']])
+            app.processEvents()
+            assert window.inspector.forms
+            window.close(); window.deleteLater()
+        app.processEvents()
+
+    def data_and_workspace():
+        # v0.0.39: Import reads a data file into a table; a formula, a fit and a plot work; a changed table and a
+        # figure are kept in the workspace with their earlier state; Import and Resume are in the top bar.
+        import json
+        from spm_studio.core import datatable, workspace
+        assert win.open_button.text() == 'Import' and win.resume_tool.text() == 'Resume'
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / 'spectrum.csv'
+            source.write_text('Bias (V),Current (nA)\n' + '\n'.join(f'{i / 10},{2 * i / 10 + 1}' for i in range(30)))
+            table = datatable.read_table(source)
+            assert table.names() == ['Bias', 'Current'] and table.column('Current').unit == 'nA' and table.rows == 30
+            table.add_column('G')
+            table.set_formula('G', 'Current / max(Current)')
+            assert abs(float(table.column('G').values[-1]) - 1.0) < 1e-12
+            result = datatable.fit(table.column('Bias').values, table.column('Current').values, 'linear')
+            assert abs(result['values'][0] - 2.0) < 1e-9 and abs(result['values'][1] - 1.0) < 1e-9
+            store = workspace.Store(Path(folder) / 'Workspace')
+            item = store.add('table', 'spectrum', datatable.dumps(datatable.read_table(source)))
+            store.write(item['id'], datatable.dumps(table))
+            workspace.writer().flush()
+            again = datatable.from_document(json.loads(store.read(item['id'])))
+            assert again.names() == ['Bias', 'Current', 'G'] and len(store.versions(item['id'])) == 1
+            assert source.read_text().startswith('Bias (V)'), 'the imported file is never changed'
+            try:
+                import matplotlib  # noqa: F401
+            except ImportError:
+                return
+            from spm_studio.figures import dataplot, verify
+            fig, _notes = dataplot.figure(table, {'kind': 'line', 'x': 'Bias', 'y': ['Current'], 'fit': 'linear'})
+            document, _notes = dataplot.build(table, {'kind': 'line', 'x': 'Bias', 'y': ['Current'], 'fit': 'linear'})
+            assert verify.check(fig, document) == '', verify.check(fig, document)
+            before = len(win.workbench.items)
+            win.import_paths([str(source)])
+            app.processEvents()
+            assert len(win.workbench.items) == before + 1 and win.workbench.showing_data
+            win.workbench.show_scans()
+            win.workbench.items = win.workbench.items[:before]
+            win.workbench.current_id = None
+            win.workbench.refresh_list()
+        app.processEvents()
+
+    for name, fn in (('AI panel', ai_panel), ('figures', figures), ('data tables and workspace', data_and_workspace),
                      ('themes', themes), ('menus', menus), ('settings window', settings),
                      ('3D print', print3d), ('tutorial and beta', tutorial_and_beta),
                      ('spectroscopy composer', spectroscopy_composer),

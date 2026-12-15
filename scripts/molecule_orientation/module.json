@@ -1,0 +1,111 @@
+{
+  "api_version": "1.0",
+  "id": "molecule_orientation",
+  "name": "Molecule orientation",
+  "short_name": "orientation",
+  "version": "1.0.0",
+  "author": "Antoine Hinaut",
+  "description": "Long axis and tilt of every molecule of a two-sublattice molecular layer: the axes drawn on the scan (red / blue sublattice), the tilt map, the mean axis of each sublattice and the test of their difference. Draw rectangles, or three or more points around the island; nothing = the whole image.",
+  "category": "Molecules",
+  "mode": "analysis",
+  "status": "experimental",
+  "entrypoint": "module:run",
+  "interaction": "none",
+  "snapshot_channels": "selected",
+  "requires": [
+    "numpy",
+    "scipy",
+    "matplotlib"
+  ],
+  "selection": {
+    "tools": [
+      "rectangle",
+      "point"
+    ],
+    "multiple": true,
+    "preview": "none"
+  },
+  "parameters": {
+    "image_colours": {
+      "type": "choice",
+      "label": "Scan colours",
+      "group": "Figures",
+      "default": "grey",
+      "choices": [
+        "grey",
+        "as displayed"
+      ],
+      "description": "Grey between the 1st and 99.5th percentile of the island (the original figure), or the colour map and contrast set on the scan in the viewer."
+    },
+    "map_background": {
+      "type": "choice",
+      "label": "Tilt map background",
+      "default": "dark",
+      "choices": [
+        "dark",
+        "white"
+      ],
+      "description": "Dark is the original figure; white suits a printed page."
+    },
+    "molecular_spacing_nm": {
+      "type": "float",
+      "label": "Molecular spacing (nm)",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 1000.0,
+      "group": "Detection",
+      "advanced": true,
+      "description": "Distance between neighbouring molecules. 0 = measured on the image (strongest Fourier peak). In pixels when the scan has no physical size."
+    },
+    "weak_percent": {
+      "type": "float",
+      "label": "Weakest maxima dropped (%)",
+      "default": 5.0,
+      "min": 0.0,
+      "max": 50.0,
+      "advanced": true,
+      "description": "The weakest maxima are defects or dark areas, not molecules."
+    },
+    "a1_x_px": {
+      "type": "float",
+      "label": "Lattice vector a1, x (px)",
+      "default": 0.0,
+      "min": -500.0,
+      "max": 500.0,
+      "group": "Lattice",
+      "advanced": true,
+      "description": "Leave the four numbers at 0 to measure the lattice vectors from the molecules. x to the right, y down, in pixels of the image."
+    },
+    "a1_y_px": {
+      "type": "float",
+      "label": "Lattice vector a1, y (px)",
+      "default": 0.0,
+      "min": -500.0,
+      "max": 500.0,
+      "advanced": true
+    },
+    "a2_x_px": {
+      "type": "float",
+      "label": "Lattice vector a2, x (px)",
+      "default": 0.0,
+      "min": -500.0,
+      "max": 500.0,
+      "advanced": true
+    },
+    "a2_y_px": {
+      "type": "float",
+      "label": "Lattice vector a2, y (px)",
+      "default": 0.0,
+      "min": -500.0,
+      "max": 500.0,
+      "advanced": true
+    },
+    "save_periods": {
+      "type": "bool",
+      "label": "Also save the Fourier peaks (CSV)",
+      "default": false,
+      "group": "Extra files",
+      "advanced": true
+    }
+  }
+}

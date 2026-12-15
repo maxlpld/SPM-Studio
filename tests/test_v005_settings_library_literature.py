@@ -36,7 +36,7 @@ def test_every_folder_gets_a_guide_and_user_edits_are_kept(home):
     notes = paths.ensure_guides()
     assert notes
     custom = paths.customization_dir()
-    for folder in ('profiles', 'export_presets', 'themes', 'colormaps', 'plot_styles', 'shortcuts'):
+    for folder in ('profiles', 'export_presets', 'themes', 'colormaps', 'plot_styles', 'shortcuts', 'figure_presets'):
         guide = custom / folder / 'README.md'
         assert guide.is_file(), folder
         assert paths.guide_for(custom / folder) == guide
@@ -118,7 +118,8 @@ def test_fresh_installation_never_creates_a_second_kpfm_profile(home):
 def test_library_lists_exports_imports_and_removes(home, tmp_path):
     from spm_studio.core import library, paths
     assert {'scripts', 'profiles', 'exports', 'themes', 'colormaps', 'plots', 'shortcuts',
-            'latex_templates', 'slide_templates'} == set(library.KINDS)          # v0.0.8: templates
+            'latex_templates', 'slide_templates',                                # v0.0.8: templates
+            'figure_presets'} == set(library.KINDS)                              # v0.0.39: looks of script figures
     names = {i.name for i in library.list_items('profiles')}
     assert {'KPFM.json', 'STM.json'} <= names and 'README.md' not in names
     assert all(i.valid for i in library.list_items('profiles'))

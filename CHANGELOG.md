@@ -7,6 +7,107 @@ so write it for users. Add new versions **at the top**.
 The internal builds that preceded the GitHub project (0.7.0 – 0.8.3) are documented in
 [`docs/DEVELOPMENT_HISTORY.md`](docs/DEVELOPMENT_HISTORY.md).
 
+## 0.0.39 — 2026-12-15
+
+### Nothing is lost: everything you make or change is saved as you edit, and Resume brings it back
+
+- **Saved while you edit.** A figure made in the Figure editor, the editable figure of a script result, a data
+  table you change: each is written about a second after every change, without a Save. The state of the scans
+  (display, processing, crop, selections) is saved as before.
+- **Resume** (new button of the top bar). Lists the figures and plots of the project, its data tables and the
+  scans you worked on, most recent first. *Open* continues where you left it. After a crash, a power cut or a
+  killed session the project is reopened and Resume opens by itself: nothing has to be made again.
+- **History: go back when a change was a mistake.** The state a thing had when you started changing it is kept,
+  then one every few minutes, and one before every return. Figure editor: the *History* button (Ctrl+H). Data
+  table: the history button of its bar (the first entry is always the file as imported). Scan: *Resume › History…*
+  puts the processing, crop and selections of that one scan back, without touching the others. Going back can
+  itself be undone.
+- A changed figure of a script result is saved at once, but **its pictures change only when you export**; until
+  then its tab and Resume say that an export is due.
+- **One file for another computer**: *Resume › Project archive › Export this project as one file…* writes a
+  `.zip` with the project, its scans and data (also those outside the project folder), figures, tables and results;
+  *Open a project archive…* unpacks and opens it. Nothing in the archive refers to your computer.
+- Where things are: a `Workspace` folder in the project (`Figures`, `Tables`, `History`). Plain text files,
+  written so that an interrupted write leaves the previous state.
+
+### Import: scans and data in one project — SPM Studio is also a data analyser
+
+- **Import** replaces *Add scans* (same button place, same Ctrl+O): *Files…*, *Folder…*, or drop them on the
+  window. Scans go to the scan list as before. Data files — `.csv`, `.tsv`, `.txt`, `.dat`, `.asc`, `.xy`, `.npy`,
+  `.npz`, `.xlsx` (with openpyxl), Nanonis spectroscopy `.dat` — become **data tables**, listed under **Data**
+  below the scans. Separators, decimal commas, comment lines, headers and units are recognised. A new project
+  lists the data files of its folder too. The imported file is never changed.
+- **Data table view** (click a table): the values in a table that stays fast with a million rows; type, paste,
+  undo; **calculated columns** with formulas (`Current / max(Current)`); statistics; smoothing, derivative,
+  integral and normalising as new columns; sort.
+- **Plots**: line, points, bars, error bars, histogram, logarithmic axes, and **fits** (line, parabola, cubic,
+  exponential, power law, Gaussian, Lorentzian) with parameters, errors and R² written under the plot. The preview
+  follows your choices.
+- **Scans and data on one figure**: *Open in Figure editor* makes the plot a figure of the project; *Add to the open
+  figure*, or *Add › Plot of a data table* in the editor, puts it on a page beside scan images and other plots.
+  Plots use the same look and presets as script figures.
+- Right-click a `.csv` result of a script › **Open as a data table**.
+
+### New analysis tool: Molecule orientation — idea and method by Antoine Hinaut
+
+- **Molecule orientation** (Tools, category *Molecules*). For a molecular layer with two molecules per unit cell
+  it finds every molecule, measures the direction of its long axis and how elongated it looks, sorts the molecules
+  into the two sublattices, and draws them on the scan as red and blue lines; a second figure shows the tilt
+  strength of every molecule as a disc on two colour scales. Tables: every molecule, the statistics of the two
+  sublattices with the test that they differ, and optionally the Fourier periods.
+- **The idea, the method and the original scripts are by Antoine Hinaut** (three scripts: the periods from the
+  Fourier transform, the orientation of every molecule, and the map of discs). They are adapted into one SPM Studio
+  tool: the calibrated size of the scan replaces typed-in numbers, the island is chosen with a rectangle or
+  points on the scan instead of coordinates in the script, the molecular spacing is measured (or given in nm), and
+  the two figures follow the figure settings of SPM Studio and are editable in the Figure editor. The tool names its
+  author in its description, its guide and its code.
+- Scripts can name their author: `"author"` in `module.json` is shown under the description of the tool.
+
+### Figures: adjust them in SPM Studio, by hand or with a saved look
+
+Every figure a script saves can now be finished inside SPM Studio: restyled with one click, edited element by
+element, combined with other plots and scan images on one page, annotated and exported. No other program is
+needed.
+
+- **Auto**, at the top of the script panel. **On** (the default): the figures of a run are exported directly, with
+  the selected preset. **Off**: after the run they open in the new **Figure editor**, starting from the preset;
+  you export from there when they are right. With Auto on and *As the script draws it*, nothing changes from
+  before.
+- **Figure presets**: a named look — fonts, frame, ticks, line widths, colours, legend, colour bars, panel letters.
+  Five are built in (*Paper*, *Paper, open frame*, *Colour-blind safe*, *Presentation*, *Dark slide*). Save your own
+  from the editor; they are files of the personalisation folder `figure_presets`, listed in **Settings › Library**
+  and described in a guide an AI can follow. A preset keeps the layout: with larger text, each plot keeps its
+  room and its axes give way.
+- **Figure editor** (the **Figures** button, **Edit figure…** under a result, or right-click a result › **Edit figure…**):
+  - Click what you want to change — a curve, a legend row, the title, an axis, a note — and its settings open.
+    Double-click any text to type in place. Every change is shown at once.
+  - Titles, axes and ticks: text, font, size, bold, italic, colours, range, scale, ticks inside, outside, both or
+    none, small ticks, tick numbers, their format and positions.
+  - Curves and markers: colour, width, line style, marker shape, size, fill and edge, line with markers or markers
+    only. The legend always follows its curves: rename a row and the curve is renamed, and the reverse.
+  - Legends: no box, boxed or custom; anywhere on the plot or docked; rows reordered, grouped under titles, split
+    into several legends; labels in the colour of their curve.
+  - Several plots on one page, moved and resized freely or arranged in a grid with aligned axes; a plot, a scan or
+    a picture as an **inset** of another, placed by dragging or by exact position and size.
+  - Scan images: the open scan as displayed, any recorded channel, or a scan file, with colour bar and scale bar
+    as in *Export…*.
+  - Drawing tools: text, lines, arrows, curved lines, rectangles, ellipses, callouts, and numbered **markers**
+    (for example where a spectrum was taken; on a scan their position is given in nanometres). Panel letters
+    a, b, c. Select, move, resize, rotate, order, align, group, copy and paste; undo for everything.
+  - Export as SVG, PDF, PNG or JPG — over the result files of the script, or anywhere. The page on screen is what
+    is written.
+- **Scripts need no change.** Beside each figure, `ctx.save_figure` now also saves `name.spmfig`, the figure in
+  editable form (one file with its data). Guide for script authors: section 6 of the scripts guide.
+- **Nothing is changed behind your back.** The editable form of each figure is compared with the figure the script
+  drew, when it is saved. If it is not the same (a polar or 3-D plot, an unusual drawing), the figure is kept as a
+  picture: you can still place and annotate it, a preset leaves it alone, and the log says so.
+
+Also fixed: a plot with a second y axis got two panel letters; it now gets one.
+A script figure can keep its own page colour (`fig._spm_background`), and titles above colour bars, the colour of
+their outline and the numbers a short logarithmic axis writes at its small ticks are kept in the editable figure.
+
+Guides: [`docs/FIGURES.md`](docs/FIGURES.md), [`docs/DATA_AND_WORKSPACE.md`](docs/DATA_AND_WORKSPACE.md).
+
 ## 0.0.38 — 2026-12-14
 
 ### SPM Studio has its own AI panel: connect your AI and work

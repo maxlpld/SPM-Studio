@@ -1,0 +1,22 @@
+{
+  "format": "spm-studio-figure-preset",
+  "version": 1,
+  "name": "Thesis",
+  "description": "Example file: serif text, closed frame, ticks inside, labels in the colour of their curve.",
+  "font": {"family": "DejaVu Serif", "title": 11, "label": 10, "ticks": 9, "legend": 9, "text": 9},
+  "text_color": "#000000",
+  "axes": {
+    "frame": ["left", "bottom", "right", "top"],
+    "line_width": 0.9, "color": "#000000", "background": "#ffffff",
+    "tick_direction": "in", "tick_length": 4.0, "tick_width": 0.8,
+    "minor_ticks": true, "mirror_ticks": true,
+    "grid": false,
+    "title_loc": "left", "title_bold": false
+  },
+  "lines": {"width": 1.4, "marker_size": 4.0},
+  "legend": {"frame": "none", "text_color": "match"},
+  "colorbar": {"outline": 0.8},
+  "page": {"background": "#ffffff"},
+  "panel_letters": {"style": "(a)", "bold": false, "size": 11},
+  "export": {"dpi": 600, "transparent": false}
+}

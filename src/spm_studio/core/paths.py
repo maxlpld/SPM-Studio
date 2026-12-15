@@ -1110,6 +1110,8 @@ GUIDES = (
     ('customization/colormaps/README.md', 'colormaps', 'customization'),
     ('customization/plot_styles/README.md', 'plot_styles', 'customization'),
     ('customization/shortcuts/README.md', 'shortcuts', 'customization'),
+    # v0.0.39: looks of script figures (Figures row, Figure editor).
+    ('customization/figure_presets/README.md', 'figure_presets', 'customization'),
     # v0.0.8: templates of the LaTeX and presentation editors.
     ('customization/latex_templates/README.md', 'latex_templates', 'customization'),
     ('customization/presentation_templates/README.md', 'presentation_templates', 'customization'),

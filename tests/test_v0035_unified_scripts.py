@@ -179,9 +179,11 @@ def _run(module, ctx):
 
 
 @pytest.mark.parametrize('module,params,rois,channel,expected', [
-    ('kpfm_edge', {}, [('line', [(20, 128), (230, 128)])], 'Bias', {'profiles.csv', 'profiles.svg'}),
-    ('flake_height', {}, [('line', [(20, 60), (230, 60)])], 'Z', {'heights.csv', 'heights.svg', 'stripes.csv'}),
-    ('cpd_histogram', {}, [('rectangle', [(5, 5), (250, 250)])], 'Z', {'forward_histogram.svg'}),
+    # v0.0.39: beside each figure saved with save_figure, its editable copy (.spmfig)
+    ('kpfm_edge', {}, [('line', [(20, 128), (230, 128)])], 'Bias', {'profiles.csv', 'profiles.svg', 'profiles.spmfig'}),
+    ('flake_height', {}, [('line', [(20, 60), (230, 60)])], 'Z',
+     {'heights.csv', 'heights.svg', 'heights.spmfig', 'stripes.csv'}),
+    ('cpd_histogram', {}, [('rectangle', [(5, 5), (250, 250)])], 'Z', {'forward_histogram.svg', 'forward_histogram.spmfig'}),
     ('channel_overlay', {'channel_2': 'Frequency_Shift'}, [], 'Z', {'channel_overlay.svg'}),
 ])
 def test_built_in_scripts_register_only_their_results(tmp_path, module, params, rois, channel, expected):
@@ -207,7 +209,7 @@ def test_cpd_histogram_with_masks_saves_one_main_figure(tmp_path):
                            [('rectangle', [(5, 5), (250, 250)])])
     _run('cpd_histogram', ctx)
     names = sorted(p.name for p in files)
-    assert names == ['fits.csv', 'forward_masks.json', 'z_forward_masks.svg'], names
+    assert names == ['fits.csv', 'forward_masks.json', 'z_forward_masks.spmfig', 'z_forward_masks.svg'], names
 
 
 # ------------------------------------------------------------------ the shared figure look
@@ -244,7 +246,7 @@ def test_text_tick_labels_survive_and_panels_do_not_overlap(tmp_path):
         boxes = [ax.get_tightbbox(renderer) for ax in fig.axes]
         assert not any(a.overlaps(b) for i, a in enumerate(boxes) for b in boxes[i + 1:])
         assert [t.get_text() for t in axes[0, 0].get_xticklabels()] == ['Line 1', 'Line 2']
-    assert [Path(f).name for f in files] == ['check.svg']
+    assert [Path(f).name for f in files] == ['check.svg', 'check.spmfig']      # v0.0.39: + its editable copy
 
 
 def test_save_table_writes_csv_and_registers(tmp_path):

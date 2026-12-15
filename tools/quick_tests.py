@@ -36,6 +36,10 @@ TESTS = [
     "tests/test_v0038_export_end_to_end.py",
     "tests/test_v0038_ai_panel.py",
     "tests/test_v0038_repository_rules.py",
+    # v0.0.39: editable figures, presets, the Auto switch, the Figure editor
+    "tests/test_v0039_figures.py",
+    "tests/test_v0039_molecule_orientation.py",
+    "tests/test_v0039_data_workspace_resume.py",
 ]
 
 if __name__ == "__main__":

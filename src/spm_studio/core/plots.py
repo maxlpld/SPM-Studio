@@ -2,11 +2,8 @@
 from contextlib import contextmanager
 from .plot_settings import validate_plot, DEFAULT_PLOT, display_cmap
 
-@contextmanager
-def plot_style(preset=None):
-    import matplotlib
-    matplotlib.use('Agg',force=True)
-    import matplotlib.pyplot as plt
+def style_rc(preset=None) -> dict:
+    """The Matplotlib settings of the shared figure look (no backend is touched: usable in the app itself)."""
     p=validate_plot(preset or DEFAULT_PLOT)
     rc={
       'font.family':[p['font_family'],'DejaVu Sans'],'font.size':p['font_size'],
@@ -39,7 +36,15 @@ def plot_style(preset=None):
                'legend.frameon':True,'legend.framealpha':0.9,'legend.edgecolor':'none',
                'legend.facecolor':'white','legend.fancybox':False,'legend.borderaxespad':0.4,
                'errorbar.capsize':2.0,'scatter.edgecolors':'none'})
-    with plt.rc_context(rc):
+    return rc
+
+
+@contextmanager
+def plot_style(preset=None):
+    import matplotlib
+    matplotlib.use('Agg',force=True)
+    import matplotlib.pyplot as plt
+    with plt.rc_context(style_rc(preset)):
         yield plt
 
 
@@ -227,6 +232,13 @@ def is_panel_axes(ax):
     if not ax.get_visible() or _is_colorbar_axes(ax):return False
     if not (ax.lines or ax.images or ax.collections or ax.patches or ax.containers):return False
     fig=ax.figure
+    # v0.0.39: a second y (or x) axis drawn over a plot is the same panel, not one more: only the first is lettered
+    try:
+        order=list(fig.axes)
+        if any(s is not ax and s in order and order.index(s)<order.index(ax) for s in ax._twinned_axes.get_siblings(ax)):
+            return False
+    except (AttributeError,ValueError):
+        pass
     pos=ax.get_position()
     w=pos.width*fig.get_figwidth();h=pos.height*fig.get_figheight()
     if w<=0 or h<=0 or min(w,h)/max(w,h)<.12:return False   # strip-like colourbar

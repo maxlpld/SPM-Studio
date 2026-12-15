@@ -33,6 +33,8 @@ class ModuleInfo:
     short_name: str = ''
     panels: tuple[str, ...] = ()
     multi_scan: bool = False
+    # v0.0.39 (optional manifest key): who conceived and wrote the analysis; shown under the description
+    author: str = ''
 
     def wants(self, panel: str, *legacy_ids: str) -> bool:
         """True when the manifest asks for ``panel`` (older manifests: when the id is one of ``legacy_ids``)."""
@@ -106,7 +108,8 @@ def load_manifest(path: Path, *, builtin=False) -> ModuleInfo:
                       str(data.get('version','0.0.0')), str(data.get('category','Analysis')),
                       params, tuple(data.get('requires', [])),
                       str(data.get('status','operational')), builtin, interaction, snapshot_channels, selection, tuple(extras),
-                      short_name, tuple(panels), bool(data.get('multi_scan', False)))
+                      short_name, tuple(panels), bool(data.get('multi_scan', False)),
+                      str(data.get('author', '') or '').strip()[:200])
 
 
 def discover_modules(directories: list[Path]):

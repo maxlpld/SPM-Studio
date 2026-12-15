@@ -252,3 +252,91 @@ def add_recent(folder) -> list:
 def summary(document: dict) -> dict[str, Any]:
     return {'name': document.get('name', ''), 'scans': len(document.get('scans', [])),
             'saved': document.get('saved', '')}
+
+
+# ---------------------------------------------------------------------- the state of one scan inside a document
+# v0.0.39: used to tell which scans were worked on, and to bring one scan back to an earlier state
+_SCAN_MAPS = ('styles', 'pipelines', 'masks')
+
+
+def scan_state(document: dict, stored: str) -> dict:
+    """Everything a project document holds about one scan (``stored``: its path as written in the document)."""
+    state = document.get('state') or {}
+    out = {'view': (state.get('views') or {}).get(stored), 'profile': (state.get('profiles') or {}).get(stored)}
+    for name in _SCAN_MAPS:
+        found = {}
+        for text, value in (state.get(name) or {}).items():
+            key = key_from_text(text)
+            if key and key[0] == stored:
+                found[key_text(key[1:])] = value
+        out[name] = found
+    return out
+
+
+def set_scan_state(document: dict, stored: str, scan: dict) -> dict:
+    """Put ``scan`` (from :func:`scan_state`) into ``document`` for this scan; the other scans are untouched."""
+    state = document.setdefault('state', {})
+    views = state.setdefault('views', {})
+    if scan.get('view') is None:
+        views.pop(stored, None)
+    else:
+        views[stored] = scan['view']
+    profiles = state.setdefault('profiles', {})
+    if scan.get('profile') is None:
+        profiles.pop(stored, None)
+    else:
+        profiles[stored] = scan['profile']
+    for name in _SCAN_MAPS:
+        mapping = {text: value for text, value in (state.get(name) or {}).items()
+                   if not (key_from_text(text) and key_from_text(text)[0] == stored)}
+        for tail, value in (scan.get(name) or {}).items():
+            mapping[key_text((stored,) + key_from_text(tail))] = value
+        state[name] = mapping
+    return document
+
+
+def scan_work(document: dict, stored: str) -> list:
+    """What was done to a scan, in words ("3 processing steps", "cropped" …); empty when it is as loaded."""
+    scan = scan_state(document, stored)
+    out = []
+    steps = sum(len([s for s in value or [] if isinstance(s, dict)]) for value in scan['pipelines'].values())
+    if steps:
+        out.append(f'{steps} processing step' + ('s' if steps != 1 else ''))
+    view = scan.get('view') or {}
+    if view.get('crop_region'):
+        out.append('cropped')
+    rois = view.get('rois') or {}
+    count = (1 if rois.get('roi') else 0) + len(rois.get('extra') or [])
+    if count:
+        out.append(f'{count} selection' + ('s' if count != 1 else ''))
+    if any(scan['masks'].values()):
+        out.append('mask')
+    return out
+
+
+def scan_digest(document: dict, stored: str) -> str:
+    """A short text that changes when anything about this scan changes."""
+    import hashlib
+    text = json.dumps(scan_state(document, stored), sort_keys=True, default=str)
+    return hashlib.sha1(text.encode('utf-8', 'replace')).hexdigest()[:16]
+
+
+def scan_digests(document: dict) -> dict:
+    """:func:`scan_digest` of every scan the document says something about, in one pass."""
+    import hashlib
+    state = document.get('state') or {}
+    parts: dict = {}
+    for stored, view in (state.get('views') or {}).items():
+        parts.setdefault(stored, []).append(('view', '', view))
+    for stored, profile in (state.get('profiles') or {}).items():
+        parts.setdefault(stored, []).append(('profile', '', profile))
+    for name in _SCAN_MAPS:
+        for text, value in (state.get(name) or {}).items():
+            key = key_from_text(text)
+            if key:
+                parts.setdefault(key[0], []).append((name, key_text(key[1:]), value))
+    out = {}
+    for stored, found in parts.items():
+        text = json.dumps(sorted(found, key=lambda p: (p[0], p[1])), sort_keys=True, default=str)
+        out[stored] = hashlib.sha1(text.encode('utf-8', 'replace')).hexdigest()[:16]
+    return out

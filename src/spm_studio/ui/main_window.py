@@ -324,6 +324,9 @@ class MainWindow(QMainWindow):
         self.browser.removeManyRequested.connect(self.remove_scans)
         self.browser.clearRequested.connect(self.clear_scan_list)
         self.browser.exportSelectionRequested.connect(self.export_scan_selection)
+        # v0.0.39: data tables, the workspace of the project (saved while edited), Import and Resume
+        from .workbench import Workbench
+        self.workbench=Workbench(self)
         self.browser.files.installEventFilter(self)
         self.browser.moduleSelected.connect(self._show_module)
         self.browser.tools.itemDoubleClicked.connect(
@@ -339,6 +342,7 @@ class MainWindow(QMainWindow):
         self.module_panel.formatsChanged.connect(
             lambda formats:self.settings.setValue('script_formats_v08',','.join(formats)))
         self.module_panel.openResultsRequested.connect(self.open_script_results)
+        self.module_panel.figureEditorRequested.connect(self.open_figure_editor)
         self.module_panel.runSelectionChanged.connect(self._select_saved_run)
         self.module_panel.saveCommentRequested.connect(self._save_research_note)
         self.module_panel.preferRequested.connect(self._prefer_run)
@@ -411,11 +415,22 @@ class MainWindow(QMainWindow):
                                            'selections, tool settings) is saved there automatically')
         set_icon(self.new_project_button,'project_new')
         self.new_project_button.clicked.connect(self.new_project)
-        self.open_button=QPushButton('Add scans')
+        # v0.0.39: one Import for everything a project works with: scans, and data files (CSV, text tables,
+        # NumPy arrays …) that become data tables. It replaces "Add scans".
+        self.open_button=QPushButton('Import')
         self.open_button.setObjectName('AddScansV0020')
-        self.open_button.setToolTip('Add scan files to the current project (Ctrl+O)')
-        set_icon(self.open_button,'add_scans')
-        self.open_button.clicked.connect(self.open_file)
+        self.open_button.setToolTip('Import into the project: scans (.sxm, .gwy) and data files (.csv, .txt, .dat, '
+                                    '.npy …), single files or a whole folder (Ctrl+O). Files can also be dropped '
+                                    'on the window.')
+        set_icon(self.open_button,'import')
+        self.import_menu=QMenu(self.open_button)
+        self.import_menu.setObjectName('ImportMenuV0039')
+        self.import_menu.addAction('Files…',self.open_file).setShortcutVisibleInContextMenu(True)
+        self.import_menu.addAction('Folder…',self.import_folder)
+        self.import_menu.addSeparator()
+        self.import_menu.addAction('New empty data table',self.new_data_table)
+        self.import_menu.addAction('Project archive…',self.open_project_archive)
+        self.open_button.setMenu(self.import_menu)
         self.profile_combo=QComboBox()
         self.profile_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)   # v0.0.18: never clipped
         self.profile_combo.setSizePolicy(QSizePolicy.Policy.Fixed,QSizePolicy.Policy.Fixed)
@@ -476,6 +491,19 @@ class MainWindow(QMainWindow):
                                       'on different scans, side by side, as a table and a chart')
         self.compare_tool.setObjectName('CompareResultsV0020')
         self.compare_tool.clicked.connect(self.compare_button.click)
+        # v0.0.39: the Figure editor: restyle the figures of scripts, combine plots, scans and pictures on one page,
+        # annotate, export.
+        self.figures_tool=tool_button('Figures','figure','Figure editor: adjust the figures of scripts, combine plots '
+                                      'and scans on one page, annotate, export')
+        self.figures_tool.setObjectName('FigureEditorV0039')
+        self.figures_tool.clicked.connect(lambda:self.open_figure_editor())
+        # v0.0.39: everything made or changed in the project — figures, plots, tables, the scans worked on — is
+        # saved as it is edited; Resume lists it, opens it where it was left, and shows its earlier states.
+        self.resume_tool=tool_button('Resume','history','Resume: open again what you made or changed in this '
+                                     'project (figures, plots, data tables, scans), as it was last saved, or go '
+                                     'back to an earlier state')
+        self.resume_tool.setObjectName('ResumeWorkV0039')
+        self.resume_tool.clicked.connect(lambda:self.resume_work())
         # v0.0.38: the AI panel is SPM Studio's own: connect your AI (browser sign-in, API key or a local AI) and chat
         # next to the scans. The button shows the stars only.
         self.ai_toolbar_button=tool_button('','ai','AI: connect your own AI and chat with it next to your scans '
@@ -505,6 +533,8 @@ class MainWindow(QMainWindow):
         self.topbar.addWidget(self.export_preset_combo)
         self.topbar.addWidget(self.export_tool)
         self.topbar.addWidget(separator())
+        self.topbar.addWidget(self.resume_tool)
+        self.topbar.addWidget(self.figures_tool)
         self.topbar.addWidget(self.compare_tool)
         self.topbar.addWidget(self.logs_toolbar_button)
         self.topbar.addWidget(self.ai_toolbar_button)
@@ -701,6 +731,16 @@ class MainWindow(QMainWindow):
         if not path or not Path(path).is_file():return
         menu=QMenu(self)
         menu.addAction('Open',lambda:self._show_result(path))
+        # v0.0.39: a figure saved by a script can be adjusted in the Figure editor; any picture can join a page.
+        from ..figures import pipeline as figure_pipeline
+        if figure_pipeline.figure_of(path) is not None:
+            menu.addAction('Edit figure…',lambda:self.edit_figure(path))
+        if Path(path).suffix.lower() in figure_pipeline.PICTURES:
+            menu.addAction('Add to the open figure',lambda:self.add_to_figure([path]))
+        from ..core import datatable as _datatable
+        if _datatable.is_data_file(path):
+            # v0.0.39: a table a script saved can be looked at, calculated with and plotted like any data file
+            menu.addAction('Open as a data table',lambda:self.workbench.import_paths([path]))
         from spm_studio.documents import settings as doc_settings
         if doc_settings.any_enabled():
             menu.addAction('Send to Overleaf…',lambda:self.send_result(path))
@@ -1112,7 +1152,12 @@ class MainWindow(QMainWindow):
         bar.setVisible(False)
         # ---- File
         menu_file=bar.addMenu('&File')
-        self._action(menu_file,'Add scans…','file.open',self.open_file)
+        self._action(menu_file,'Import…','file.open',self.open_file)
+        menu_file.addAction('Import folder…',self.import_folder)
+        menu_file.addAction('New empty data table',self.new_data_table)
+        menu_file.addAction('Resume…',lambda:self.resume_work())
+        menu_file.addAction('Export the project as one file…',self.export_project_archive)
+        menu_file.addAction('Open a project archive…',self.open_project_archive)
         self._action(menu_file,'Open project…','file.dataset',self.open_folder)
         self._action(menu_file,'New project…',None,self.new_project)
         self._action(menu_file,'Save project now',None,lambda:self.projects.save_now())
@@ -1716,6 +1761,8 @@ class MainWindow(QMainWindow):
         self._followup_view=None;self._pending_view_request=None
         self._pending_tool_restore=None;self._pending_roi_restore=None
         self._preview_cache.clear();self._thumb_cache.clear()
+        if getattr(self,'workbench',None) is not None:
+            self.workbench.reset()
         self.browser.file_search.clear()
         self.browser.update_selection_actions()
         try:
@@ -1848,7 +1895,7 @@ class MainWindow(QMainWindow):
             self.remove_scan(paths[0]);return
         if confirm and QMessageBox.question(self,'Remove scans',
                 f'Remove the {len(paths)} selected scans from the list?\n\nThe files on disk are kept; you can '
-                'add them again with Add scans or by reopening the project folder.')!=QMessageBox.StandardButton.Yes:
+                'add them again with Import or by reopening the project folder.')!=QMessageBox.StandardButton.Yes:
             return
         files=self.browser.files
         files.setUpdatesEnabled(False)
@@ -1870,7 +1917,7 @@ class MainWindow(QMainWindow):
         if not count:return
         if confirm and QMessageBox.question(self,'Clear the list',
                 f'Remove all {count} scans from the list?\n\nThe files on disk are kept. Scans of the project '
-                'folder do not come back by themselves; reopen the project or use Add scans.')!=QMessageBox.StandardButton.Yes:
+                'folder do not come back by themselves; reopen the project or use Import.')!=QMessageBox.StandardButton.Yes:
             return
         for crawler in list(self._crawlers):
             crawler.requestInterruption()
@@ -1909,17 +1956,29 @@ class MainWindow(QMainWindow):
         self._log(f'Indexed dataset ({self.browser.files.count()} scans)')
 
     def open_file(self):
-        selection,_=QFileDialog.getOpenFileNames(self,'Add scans to the project',str(self._dialog_folder),
-                                                 'SPM files (*.sxm *.gwy)')
-        if selection and hasattr(self,'projects'):
-            self.projects.ensure_session()
-        for path in selection:
-            self._removed_paths.discard(str(Path(path).resolve()))
-            self._add_file(path)
-        if selection:
-            self._dialog_folder=Path(selection[0]).parent
-            if self._session_folder is None:self._session_folder=self._dialog_folder
-        self.browser.update_selection_actions()
+        """Import… (v0.0.39; was "Add scans"): scans go to the scan list, data files become data tables."""
+        self.workbench.import_dialog()
+
+    import_files=open_file
+
+    def import_folder(self):
+        self.workbench.import_folder_dialog()
+
+    def import_paths(self,paths):
+        """Import the given files and folders without a dialog (drag and drop, scripts, tests)."""
+        return self.workbench.import_paths(paths)
+
+    def new_data_table(self):
+        return self.workbench.new_table()
+
+    def resume_work(self):
+        self.workbench.resume_dialog()
+
+    def export_project_archive(self):
+        return self.workbench.export_archive_dialog()
+
+    def open_project_archive(self):
+        return self.workbench.import_archive_dialog()
 
     def open_folder(self):
         """v0.0.20: Open project… (a folder of scans without a project file becomes a project)."""
@@ -3223,6 +3282,7 @@ class MainWindow(QMainWindow):
     def _ensure_result_preview(self):
         if self._result_view is None:
             self._result_view=ResultPreview(self.channel_content)
+            self._result_view.editFigureRequested.connect(self.edit_figure)
             self.channel_layout.addWidget(self._result_view,1)
         elif self.channel_layout.indexOf(self._result_view)>=0:
             self.channel_layout.removeWidget(self._result_view)
@@ -4993,6 +5053,7 @@ class MainWindow(QMainWindow):
                              formats=getattr(self,'_run_formats',None) or ['svg'],short_name=mod.short_name,
                              multi_scan=getattr(self,'_run_multi_scan',False))
                 self._run_files=done['files']
+                self._finish_figures()
                 for path in self._run_files:
                     self._add_result(path,Path(path).suffix.lstrip('.').upper())
                 if self._run_files:
@@ -5029,6 +5090,8 @@ class MainWindow(QMainWindow):
 
     def _add_result(self,path,title):
         if not path:return
+        from ..figures.model import SUFFIX as _FIGURE
+        if Path(path).suffix.lower()==_FIGURE:return      # the editable source of the pictures listed beside it
         item=QListWidgetItem(f'{title}  ·  {Path(path).name}')
         item.setData(Qt.ItemDataRole.UserRole,path)
         self.logs.outputs.addItem(item)
@@ -5061,24 +5124,112 @@ class MainWindow(QMainWindow):
         elif file.suffix.lower() in ('.pdf','.svg'):
             self._active_result_module_id=self._active_module_id()
             self._ensure_result_preview().set_reports([str(file)],'Selected result')
+        elif file.suffix.lower()=='.spmfig':
+            self.edit_figure(file)
         else:
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(file)))
+
+    # ------------------------------------------------------------------ v0.0.39: figures
+    def _figure_studio(self,show=True):
+        """The Figure editor window, connected to this window the first time."""
+        from ..figures import studio as figure_studio
+        window=figure_studio.studio()
+        if getattr(window,'_spm_host',None) is not self:
+            window._spm_host=self
+            window.scan_sources=self._figure_scan_sources
+            window.default_folder=self._results_root
+            window.exported.connect(self._figure_exported)
+            # v0.0.39: figures are saved in the workspace of the project while they are edited
+            window.store=self.workbench.store
+            window.table_sources=self.workbench.table_sources
+        if show:
+            window.show();window.raise_();window.activateWindow()
+        return window
+
+    def open_figure_editor(self,paths=None,preset=None):
+        """Open the Figure editor, on the given figures if any."""
+        window=self._figure_studio()
+        if paths:
+            window.open_files(paths,preset=preset)
+        return window
+
+    def edit_figure(self,path):
+        return self.open_figure_editor([path])
+
+    def add_to_figure(self,paths):
+        window=self._figure_studio()
+        window.add_files(paths)
+        return window
+
+    def _figure_scan_sources(self):
+        """What *Add › Image of the open scan* offers: the image as displayed, then every recorded channel."""
+        if self.scan is None:
+            return []
+        scan=self.scan
+        sources=[]
+        channel=self.inspector.channel.currentText()
+        if channel not in scan.channels:channel=self._current_channel
+        if self.viewer.data is not None and channel in scan.channels:
+            data=np.array(self.viewer.data,dtype=float,copy=True)
+            geometry=getattr(self.viewer,'geometry',None) or scan.channels[channel].geometry
+            size=getattr(geometry,'size_m',None)
+            size_nm=[size[0]*1e9,size[1]*1e9] if size else [0.,0.]
+            arguments=dict(data=data,size_nm=size_nm,channel=channel,unit=scan.channels[channel].unit,
+                           style=self.viewer.style,title=self.channel_title(channel),source=str(scan.path))
+            sources.append((f'{channel} · as displayed (processing, colours and contrast of the viewer)',
+                            lambda a=arguments:a))
+        from ..figures import layout as figure_layout
+        for label,name,trace in figure_layout.scan_channels(scan):
+            def load(name=name,trace=trace):
+                ch=scan.channels[name]
+                size=ch.geometry.size_m
+                return dict(data=ch.traces[trace],size_nm=[size[0]*1e9,size[1]*1e9] if size else [0.,0.],
+                            channel=name,unit=ch.unit,title=self.channel_title(name),source=str(scan.path))
+            sources.append((f'{label} · as recorded',load))
+        return sources
+
+    def _figure_exported(self,files):
+        """The Figure editor wrote pictures: the result shown here is read again."""
+        if files:
+            self._log('Figure exported: '+', '.join(Path(f).name for f in files),important=True)
+        try:
+            view=self._result_view
+            if view is not None and view.isVisible():
+                shown=[str(f) for f in getattr(view,'files',[])]
+                if any(str(f) in shown for f in files):
+                    view.set_reports(shown,'Selected result')
+        except Exception:
+            pass
+
+    def _finish_figures(self):
+        """After a run. Auto on with a preset: the figures are restyled and written again, directly. Auto off:
+        they open in the Figure editor (the files of the run stay as the script drew them until exported there)."""
+        from ..figures import pipeline as figure_pipeline
+        try:
+            documents=figure_pipeline.run_documents(self._run_files)
+            row=self.module_panel.figures
+            preset=row.preset_name()
+            if row.auto():
+                if preset and documents:
+                    written=figure_pipeline.restyle_run(documents,preset,log=lambda m:self._log(m,important=True))
+                    self._log(f'Figure preset “{preset}” applied to {len(documents)} figure'
+                              f"{'s' if len(documents)!=1 else ''} ({len(written)} file{'s' if len(written)!=1 else ''} written)")
+                return
+            if not documents:
+                self._log('Auto is off, but this run saved no editable figure: nothing to open in the Figure editor')
+                return
+            QTimer.singleShot(0,lambda d=list(documents),p=preset:self.open_figure_editor(d,preset=p or None))
+        except Exception as exc:
+            self._log('Figures left as the script drew them: '+str(exc),important=True)
 
     def dragEnterEvent(self,event):
         if event.mimeData().hasUrls():event.acceptProposedAction()
 
     def dropEvent(self,event):
-        for url in event.mimeData().urls():
-            p=Path(url.toLocalFile())
-            if p.is_dir():
-                crawler=FileCrawler(p,self._crawl_generation())
-                crawler.foundMany.connect(self._add_files,Qt.ConnectionType.QueuedConnection)
-                self._crawlers.append(crawler)
-                crawler.finished.connect(self._crawler_finished,Qt.ConnectionType.QueuedConnection)
-                crawler.failed.connect(self._crawler_failed,Qt.ConnectionType.QueuedConnection)
-                crawler.start()
-            elif p.suffix.lower() in ('.sxm','.gwy'):
-                self._add_file(p)
+        # v0.0.39: the same as Import: scans, data files and folders of both
+        dropped=[url.toLocalFile() for url in event.mimeData().urls() if url.toLocalFile()]
+        if dropped:
+            self.workbench.import_paths(dropped)
         event.acceptProposedAction()
 
     def closeEvent(self,event):
@@ -5088,6 +5239,19 @@ class MainWindow(QMainWindow):
                 event.ignore();return
         except RuntimeError:
             pass
+        # v0.0.39: the Figure editor asks about its unsaved figures first; a refused close keeps SPM Studio open.
+        try:
+            from ..figures import studio as figure_studio
+            window=figure_studio._INSTANCE.get('window')
+            if window is not None and getattr(window,'_spm_host',None) is self and not window.close():
+                event.ignore();return
+        except RuntimeError:
+            pass
+        # v0.0.39: changed data tables and everything waiting to be written reach the disk
+        try:
+            self.workbench.shutdown()
+        except Exception as exc:
+            print(f'SPM Studio: workspace not saved at exit: {exc}',file=sys.stderr)
         # v0.0.20: the state of every open project is saved; the next start reopens them where you were.
         try:
             self.projects.shutdown()

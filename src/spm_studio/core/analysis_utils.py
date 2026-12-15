@@ -119,14 +119,42 @@ def save_plot(ctx, fig, stem):
     finalize_publication_figure(fig,style)
     formats=getattr(ctx,'plot_formats',('png','pdf'))
     stem=str(stem).replace('/','_').replace('\\','_')
+    # v0.0.39: the figure is also kept as an editable document (curves, images, texts and styles as data), which
+    # the Figure editor opens and to which a figure preset is applied. A figure that cannot be kept is still saved.
+    # The copy is checked at once: drawn again, it must be the figure. If it is not (an artist the editor does not
+    # know, a 3-D plot …) the figure is kept in it as a picture, so nothing is ever restyled into something else.
+    document=None
+    try:
+        from ..figures import capture, verify
+        source={'script':str(getattr(ctx,'module_id','') or ''),'scan':str(getattr(ctx,'scan_path','') or ''),
+                'result':stem}
+        document=capture.from_figure(fig,stem,source=source)
+        reason=verify.check(fig,document)
+        if reason:
+            document=verify.as_picture(fig,stem,source,reason)
+            try:ctx.log(f'Figure {stem!r} is kept as a picture in its editable copy: {reason}')
+            except Exception:pass
+    except Exception as exc:
+        document=None
+        try:ctx.log(f'The editable copy of figure {stem!r} was not written: {type(exc).__name__}: {exc}')
+        except Exception:pass
     for ext in formats:
         if ext not in ('png','pdf','svg'):
             raise ValueError('Unsupported figure output: '+str(ext))
         dest=ctx.output_dir/f'{stem}.{ext}'
         savefig_maybe_transparent(fig,dest,transparent=bool((style or {}).get('transparent_background',False)),
-                    background=(style or {}).get('background','white'),
+                    background=getattr(fig,'_spm_background',None) or (style or {}).get('background','white'),
                     dpi=publication_dpi((style or {}).get('dpi',600)),bbox_inches='tight',pad_inches=.01)
         ctx.result_file(dest,stem)
+    if document is not None:
+        try:
+            from ..figures import model as figure_model
+            editable=ctx.output_dir/f'{stem}{figure_model.SUFFIX}'
+            figure_model.save(document,editable)
+            ctx.result_file(editable,stem)
+        except Exception as exc:
+            try:ctx.log(f'The editable copy of figure {stem!r} was not written: {type(exc).__name__}: {exc}')
+            except Exception:pass
     plt.close(fig)
 
 

@@ -1,7 +1,7 @@
 """Fit-to-channel native preview for lossless raster overlays and PDF reports."""
 from __future__ import annotations
 from pathlib import Path
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QPixmap, QImage, QPainter, QBrush, QColor
 from PySide6.QtWidgets import (QWidget, QLabel, QPushButton, QVBoxLayout, QHBoxLayout,
     QSizePolicy, QStackedWidget, QGraphicsView, QGraphicsScene, QFrame)
@@ -66,6 +66,7 @@ def _render_svg(path, long_side=2400):
 
 class ResultPreview(QWidget):
     """Displayed at the same size and in the same horizontal strip as scan channels."""
+    editFigureRequested=Signal(str)        # v0.0.39: the shown figure is to be opened in the Figure editor
     def __init__(self,parent=None):
         super().__init__(parent)
         self.setMinimumWidth(460)
@@ -107,7 +108,16 @@ class ResultPreview(QWidget):
         layout.addWidget(self.stack,1)
         self.open=QPushButton('Open externally')
         self.open.clicked.connect(self.open_current)
-        layout.addWidget(self.open)
+        # v0.0.39: a figure saved by a script has an editable copy beside it: one click opens the Figure editor.
+        self.edit_figure=QPushButton('Edit figure…')
+        self.edit_figure.setObjectName('ResultEditFigureV0039')
+        self.edit_figure.setToolTip('Open this figure in the Figure editor: change curves, axes, legend and text, '
+                                    'annotate, combine with other plots and scans, export')
+        self.edit_figure.clicked.connect(self._edit_current)
+        self.edit_figure.hide()
+        buttons=QHBoxLayout();buttons.setContentsMargins(0,0,0,0)
+        buttons.addWidget(self.edit_figure);buttons.addWidget(self.open,1)
+        layout.addLayout(buttons)
         self.setObjectName('resultPreview')
         self._update()
 
@@ -129,7 +139,7 @@ class ResultPreview(QWidget):
         self.path_label.setText(description)
         self.raster.set_image(image)
         self.stack.setCurrentWidget(self.raster)
-        self.previous.hide();self.next.hide();self.position.hide();self.open.hide()
+        self.previous.hide();self.next.hide();self.position.hide();self.open.hide();self.edit_figure.hide()
 
     def set_live_message(self,message):
         self.live=True
@@ -138,7 +148,7 @@ class ResultPreview(QWidget):
         self.raster.scene_obj.clear()
         self.raster.pixmap_item=None
         self.stack.setCurrentWidget(self.raster)
-        self.previous.hide();self.next.hide();self.position.hide();self.open.hide()
+        self.previous.hide();self.next.hide();self.position.hide();self.open.hide();self.edit_figure.hide()
 
     def step(self,direction):
         if self.live or not self.files:return
@@ -154,6 +164,7 @@ class ResultPreview(QWidget):
         self.open.setEnabled(length>0)
         self.position.setText(f'{self.index+1} / {length}' if length else '0 / 0')
         self.path_label.setText(Path(self.files[self.index]).name if length else 'No report for this scan and tool.')
+        self.edit_figure.setVisible(bool(length) and self._editable(self.files[self.index]) is not None)
         if not length:return
         file=Path(self.files[self.index])
         if file.suffix.lower()=='.pdf' and self.pdf is not None:
@@ -172,6 +183,18 @@ class ResultPreview(QWidget):
             self.stack.setCurrentWidget(self.raster)
         else:
             self.path_label.setText('Qt PDF viewer unavailable. Click Open result externally.')
+
+    @staticmethod
+    def _editable(file):
+        try:
+            from ..figures import pipeline
+            return pipeline.figure_of(file)
+        except Exception:
+            return None
+
+    def _edit_current(self):
+        if self.files and not self.live:
+            self.editFigureRequested.emit(str(self.files[self.index]))
 
     def open_current(self):
         if self.files and not self.live:

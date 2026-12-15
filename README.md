@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version 0.0.38" src="https://img.shields.io/badge/version-0.0.38-57758B">
+  <img alt="Version 0.0.39" src="https://img.shields.io/badge/version-0.0.39-57758B">
   <img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-3776AB">
   <img alt="Linux, Windows, macOS" src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS-555555">
   <img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-2E7D32">
@@ -84,7 +84,7 @@ its archive.
 - **macOS:** `~/Applications/SPM Studio.app` (Launchpad / Spotlight), or `~/.local/bin/spm-studio`.
 - **Windows:** Start menu or desktop › *SPM Studio*.
 
-Then click **Open project** and choose a folder of `.sxm` / `.gwy` scans (or **New project**, then **Add scans**).
+Then click **Open project** and choose a folder of `.sxm` / `.gwy` scans (or **New project**, then **Import**).
 Your work on a project — display, processing, crops, selections, tool settings — is saved automatically in
 `spm-studio-project.json` inside its folder and comes back the next time you open SPM Studio, even after a crash.
 Several projects can be open at once (tabs above the scan list). Everything else is one click away: the
@@ -163,6 +163,17 @@ You can also run the same uninstaller from an extracted release archive. Details
 - Native readers for Nanonis **`.sxm`** and Gwyddion **`.gwy`** files: all channels, forward/backward traces,
   physical units and the full header metadata (searchable metadata panel).
 - Scan browser for folders of measurements; per-scan display settings are remembered.
+- **Import** — one command for everything a project works with: scans, and data files (`.csv`, `.tsv`, `.txt`,
+  `.dat`, `.npy`, `.npz`, `.xlsx` …, single files or a whole folder) that become **data tables** of the same
+  project.
+- **Data tables** — look at the values (a million rows scroll like ten), type and paste, add calculated columns
+  with formulas, statistics, smoothing, derivative, integral, fits (line, polynomial, exponential, power law,
+  Gaussian, Lorentzian), and plots (line, points, bars, error bars, histogram) that open in the Figure editor and
+  share a page with scans and other plots. The imported file is never changed.
+- **Saved while you edit, and Resume** — figures, plots, tables and the state of every scan are saved as you
+  change them, with earlier states kept. **Resume** lists what you made or changed and opens it where you left it,
+  also after a crash; **History** goes back to an earlier state. A project can be exported as one file for another
+  computer. Guide: [`docs/DATA_AND_WORKSPACE.md`](docs/DATA_AND_WORKSPACE.md).
 - Measurement **profiles** for STM, AFM molecular resolution, AFM dissipation/excitation, KPFM and multipass.
 
 **Processing** (non-destructive, reorderable steps)
@@ -183,6 +194,7 @@ You can also run the same uninstaller from an extracted release archive. Details
 | KPFM edge analysis | Topography/CPD edge metrics and 2-D gradient correlation (experimental, simplified). |
 | Lattice measurements | Primitive lattice vectors measured on the scan. |
 | Molecule placement | Molecules drawn at true scale on a lattice result. |
+| Molecule orientation | Axis and tilt of every molecule of a two-sublattice layer: red/blue lines on the scan, tilt-strength map, tables. **Idea, method and original scripts: Antoine Hinaut.** |
 | MultiFrame physical stack | Drift, primitive reciprocal lattice, overlap and stacking engines (SPM MultiFrame 0.1.2). |
 
 **Script results** — every script saves into `Script results/<script>/` of the folder you work in (the project
@@ -193,6 +205,14 @@ layout (basic options, then *Advanced*) and one figure look.
 **Figures and export**
 - Publication exports in **SVG**, PDF and PNG with page presets (single/double column), scale bars,
   colour bars and consistent fonts; analysis figures use the same renderer as *Export…*.
+- **Figure editor** — every figure a script saves stays editable. Click a curve, an axis, the legend or a title
+  and change it; move and resize plots; add text, arrows, shapes, callouts and markers; put several plots, scan
+  channels and pictures on one page, with insets and panel letters; export as SVG, PDF, PNG or JPG. What you see
+  is what is exported.
+- **Auto and figure presets** — at the top of the script panel, **Auto** on exports the figures of a run directly
+  with the selected preset (fonts, frame, ticks, lines, colours, legend); **Auto** off opens them in the Figure
+  editor first. Presets are files you can save from the editor, import and share.
+  Guide: [`docs/FIGURES.md`](docs/FIGURES.md).
 - Optional Gwyddion `.gwy` copies of results.
 - Gwyddion colour gradients (also those of your own Gwyddion installation) and Matplotlib colour maps.
 

@@ -92,7 +92,7 @@ def instructions(project: dict | None, tools: bool, account_label: str = '') -> 
              f'- Analysis scripts (the Tools list): `{scripts}` — one sub-folder per script (`module.json` + '
              '`module.py` + `README.md`). The complete guide is `README.md` in that folder.',
              f'- Personalisation: `{custom}` — sub-folders `themes`, `colormaps`, `profiles`, `export_presets`, '
-             '`plot_styles`, `shortcuts`; each has its own `README.md` guide.',
+             '`plot_styles`, `figure_presets`, `shortcuts`; each has its own `README.md` guide.',
              '- SPM Studio reads these folders again by itself: a new or changed script is in the Tools list within '
              'a few seconds, without a restart.',
              '- Results of a script run go to `<work folder>/Script results/<Script name>/` (the work folder is the '

@@ -77,6 +77,7 @@ the copy, so both stay usable.
 | `requires` | Every import outside the Python standard library (`numpy`, `scipy`, `matplotlib`, `skimage`, `PIL`). |
 | `selection` | `tools`: any of `line`, `rectangle`, `point`; `multiple`: keep several; `preview`: `none`, `profiles` (needs `line`), `histogram`. |
 | `multi_scan` | Optional `true` when one run reads several scans (`ctx.source_paths`): results are then named after the work folder. |
+| `author` | Optional. Who conceived and wrote the analysis; shown under the description (*Idea and method: …*). Say it in the docstring of `module.py` and in the README too. |
 | `panels` | Optional app panels: `layer_overlay` (live channel overlay + GIF), `molecule_artwork` (artwork picker + live preview), `scan_picker`. |
 
 Unknown keys are refused, and the reason is written in the Logs panel.
@@ -143,7 +144,7 @@ def run(ctx):
 | `metadata`, `processing`, `scan_path`, `source_paths` | Scan header, processing steps, the scan file, the scans of the list. |
 | `plot_config`, `plot_formats` | Figure style and the formats chosen next to Run. |
 | `log(text, level)`, `progress(percent, text)` | Logs panel; progress bar under Run. |
-| `save_figure(fig, result)` | Saves a figure in the chosen formats with the shared style, no overlapping panels. |
+| `save_figure(fig, result)` | Saves a figure in the chosen formats with the shared style, no overlapping panels, and its editable copy (`.spmfig`, see section 6). |
 | `save_table(result, columns, rows)` | CSV result (one header line). |
 | `save_data(result, array)` | `.npy` result. |
 | `result_file(path, title)` | Registers any other file written in `ctx.output_dir` (GWY, JSON, Markdown …). |
@@ -174,6 +175,8 @@ SPM Studio publishes each run into **one folder per script**, flat, in the work 
   stays in the run's private folder with the run's inputs, where **Saved runs** finds it.
 * Figures are written only in the formats ticked next to **Run** (SVG, PDF, PNG; one, two or all three).
 * The same content is never published twice.
+* Beside each figure saved with `save_figure` there is one `<same name>.spmfig`: the figure in editable form.
+  It is not a result to describe in the README and the script never writes or reads it itself.
 
 Rules for a clean result folder:
 
@@ -200,8 +203,33 @@ fonts and sizes from **Results & figures**. Keep to these rules:
 | Titles | Short, on the left (`ax.set_title("Step heights")`); no figure-wide title unless the user sets one. |
 | Legends | `ax.legend(loc="best", fontsize="x-small")`; one entry per series; put long results in the table, not in the legend. |
 | Scan images | Draw scans as the Export panel does: `spm_studio.core.script_figures.export_scan_figure(...)` (colourbar, scale bar, colormap and contrast set on the scan). |
-| Layout | Let `save_figure` lay the figure out; do not call `tight_layout` or `subplots_adjust` yourself. A figure that needs a hand-made layout sets `fig._spm_manual_layout = True`. |
+| Layout | Let `save_figure` lay the figure out; do not call `tight_layout` or `subplots_adjust` yourself. A figure that needs a hand-made layout sets `fig._spm_manual_layout = True`; one that needs its own page colour (a dark map) sets `fig._spm_background = "#1e1e1e"`. |
 | Size | Start from `ctx.plot_config["figure_width_in"]` × `figure_height_in`; for *n* stacked panels multiply the height by about `0.5 · n + 1`. |
+
+### Editable figures, presets and the Auto switch
+
+`ctx.save_figure` also saves the figure as `<name>.spmfig` beside its pictures: every curve, axis, legend, note
+and image of the Matplotlib figure, with its data, in a form the **Figure editor** opens. A script has nothing to
+do for this. What the user then does with it is chosen in the **Figures** row at the top of the script panel:
+
+* **Auto on** (the default): the pictures are final as soon as the run ends. With a **figure preset** selected,
+  they are written again with the look of that preset (fonts, frame, ticks, line widths, colours, legend).
+* **Auto off**: after the run the figures open in the Figure editor, starting from the preset. There the user
+  moves and resizes plots, edits every text, axis, curve and legend, adds notes, arrows and markers, combines
+  several plots and scan images on one page, and exports over the result files.
+
+So that a figure stays fully editable:
+
+* Draw with ordinary Matplotlib artists on ordinary axes: `plot`, `scatter`, `errorbar`, `bar`, `fill_between`,
+  `stairs`, `imshow`, `axhline`/`axvline`/`axvspan`, `text`, `annotate`, `legend`, `colorbar`, `twinx`, inset axes.
+* **Give every curve a `label`.** It is its name in the legend, in the editor and for the colour cycle of a
+  preset. A curve without a label is treated as a guide line and keeps its colour.
+* One `ax.legend()` per axes at most; do not draw a legend by hand with `text` and `Line2D`.
+* Anything else (3-D axes, polar axes, custom artists) is still saved, as a picture: the editable copy is
+  compared with the figure when it is written, and a figure it cannot reproduce exactly is kept in it as one
+  picture that can be placed and annotated but not restyled. The log of the run says which figures those are.
+
+Figure presets are files of the personalisation folder `figure_presets/` (their format is in section 10).
 
 ## 7. `README.md` of a script
 
