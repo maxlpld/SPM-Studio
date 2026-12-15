@@ -196,6 +196,9 @@ class ProjectManager(QObject):
                       'right_tab': w.right_tabs.currentIndex(),
                       'left_tab': w.browser.tabs.currentIndex()},
         })
+        bench = getattr(w, 'workbench', None)
+        if bench is not None:                  # v0.0.39: the data tables of the project, and which scans changed
+            doc = bench.capture(doc, folder)
         return doc
 
     # ------------------------------------------------------------------ document → window
@@ -280,6 +283,9 @@ class ProjectManager(QObject):
             files.scrollToItem(target)
         if folder is not None and index_folder:
             w._open_dataset_folder(folder, keep_removed=True)
+        bench = getattr(w, 'workbench', None)
+        if bench is not None:
+            bench.apply(doc, folder)
         w.browser.update_selection_actions()
 
     # ------------------------------------------------------------------ slots / tabs
@@ -405,6 +411,9 @@ class ProjectManager(QObject):
                 proj.session_file().unlink(missing_ok=True)
             except OSError:
                 pass
+            bench = getattr(self.w, 'workbench', None)
+            if bench is not None:
+                bench.discard_session()          # v0.0.39: what was made in the closed session goes with it
         self.ensure_session()
         blocked = self.tabs.blockSignals(True)
         self.tabs.setCurrentIndex(self.active)
@@ -435,11 +444,18 @@ class ProjectManager(QObject):
                 return
         # The scans of the unsaved session move into the new project (they are what the user is working on).
         session = self.current() if self.current() is not None and self.current().folder is None else None
-        carry = session is not None and bool(self.w._source_paths) and QMessageBox.question(
-            self.w, 'New project', f'Put the {len(self.w._source_paths)} scan(s) listed now into “{folder.name}”?'
-            '\n\n(The files themselves are not moved or copied.)') == QMessageBox.StandardButton.Yes
+        bench = getattr(self.w, 'workbench', None)
+        tables = len(bench.items) if bench is not None else 0
+        made = len(bench.store_for(None).items()) if bench is not None and session is not None else 0
+        listed = f'{len(self.w._source_paths)} scan(s)' + (f' and {tables} data table(s)' if tables else '')
+        carry = session is not None and (bool(self.w._source_paths) or tables or made) and QMessageBox.question(
+            self.w, 'New project', f'Put the {listed} listed now'
+            + (', with the figures and tables made in this session,' if made else '') + f' into “{folder.name}”?'
+            '\n\n(The scan and data files themselves are not moved or copied.)') == QMessageBox.StandardButton.Yes
         if carry:
             doc = self.capture(session)
+            if bench is not None:
+                bench.adopt_session(folder)      # v0.0.39: what was made in the session moves into the project
             doc['name'] = proj.default_name(folder)
             doc['id'] = proj.new_document()['id']
             # re-express the paths relative to the new folder
@@ -499,7 +515,7 @@ class ProjectManager(QObject):
             return None
         session = self.current()
         if session is not None and session.folder is None and not self.w._source_paths and \
-                not (session.document.get('scans')):
+                not _has_content(session.document) and not getattr(getattr(self.w, 'workbench', None), 'items', None):
             # an empty unsaved session is simply replaced
             self.slots.pop(self.active)
             blocked = self.tabs.blockSignals(True)
@@ -521,6 +537,8 @@ class ProjectManager(QObject):
             self.activate(index_new, index_folder=index)
         if fresh and save_now:
             self._save(slot, force=True)     # otherwise written by the first autosave (once there is a state)
+        if fresh and index and getattr(self.w, 'workbench', None) is not None and self.current() is slot:
+            self.w.workbench.find_data(folder)       # v0.0.39: a new project also lists the data files of its folder
         proj.add_recent(folder)
         self.w._log(('New project ' if fresh else 'Opened project ') + f'{slot.name} ({folder})')
         return slot
@@ -538,7 +556,7 @@ class ProjectManager(QObject):
         text = json.dumps(slot.document, sort_keys=True, default=str)
         if not force and text == slot.last_text:
             return
-        if slot.folder is None and not slot.document.get('scans'):
+        if slot.folder is None and not _has_content(slot.document):
             try:
                 proj.session_file().unlink(missing_ok=True)       # nothing to recover
             except OSError:
@@ -549,6 +567,9 @@ class ProjectManager(QObject):
         data = dict(slot.document)
         data['saved'] = __import__('datetime').datetime.now().isoformat(timespec='seconds')
         self._writer.submit(slot.path, data)
+        bench = getattr(self.w, 'workbench', None)
+        if bench is not None:
+            bench.project_saved(slot)        # v0.0.39: an earlier state of the project is kept from time to time
 
     def autosave(self):
         if self._switching:
@@ -562,6 +583,9 @@ class ProjectManager(QObject):
                 self.w._log(f'Project state not saved: {exc}')
         for error in self._writer.errors():
             self.w._log(f'Project state could not be written: {error}', important=True)
+        bench = getattr(self.w, 'workbench', None)
+        if bench is not None:
+            bench.report_write_errors()
 
     def _remember_open(self):
         proj.save_state(open=[{'folder': str(s.folder) if s.folder else None, 'id': s.document.get('id')}
@@ -573,7 +597,7 @@ class ProjectManager(QObject):
         state = proj.load_state()
         crashed = not state.get('clean_exit', True)
         entries = state.get('open') or []
-        if entries and all(s.folder is None and not s.document.get('scans') for s in self.slots):
+        if entries and all(s.folder is None and not _has_content(s.document) for s in self.slots):
             # an empty unsaved session made at start is replaced by what is restored
             self.slots.clear()
             self.active = -1
@@ -609,7 +633,7 @@ class ProjectManager(QObject):
                     self._add_slot(Slot(Path(folder), document))
                 else:
                     document = proj.read_json(proj.session_file())
-                    if document and document.get('scans'):
+                    if document and _has_content(document):
                         self._add_slot(Slot(None, document))
             if not self.slots:
                 self.ensure_session()
@@ -632,6 +656,9 @@ class ProjectManager(QObject):
         if crashed:
             self.w._log(f'SPM Studio was not closed normally: your {what} has been restored where you were.',
                         important=True)
+            bench = getattr(self.w, 'workbench', None)
+            if bench is not None:                # v0.0.39: and what was being edited is offered at once
+                QTimer.singleShot(700, bench.resume_after_crash)
         self.w.statusBar().showMessage(f'Reopened your {what}' + (f' (+{restored - 1} more project tab(s))'
                                                                   if restored > 1 else ''), 8000)
         return True
@@ -648,7 +675,7 @@ class ProjectManager(QObject):
                 pass
         self._writer.flush()
         proj.save_state(open=[{'folder': str(s.folder) if s.folder else None, 'id': s.document.get('id')}
-                              for s in self.slots if s.folder or s.document.get('scans')],
+                              for s in self.slots if s.folder or _has_content(s.document)],
                         active=max(0, self.active), clean_exit=True)
 
 
@@ -657,6 +684,11 @@ def _jsonable(value):
         return json.loads(json.dumps(value, default=str))
     except (TypeError, ValueError):
         return {}
+
+
+def _has_content(document: dict) -> bool:
+    """v0.0.39: a session is worth keeping when it lists scans or data tables."""
+    return bool(document.get('scans') or document.get('data'))
 
 
 def _rebase(doc: dict, old_folder, new_folder) -> dict:
@@ -681,4 +713,8 @@ def _rebase(doc: dict, old_folder, new_folder) -> dict:
     state['profiles'] = {conv(k): v for k, v in (state.get('profiles') or {}).items()}
     state['pending_profiles'] = [conv(p) for p in state.get('pending_profiles', [])]
     doc['state'] = state
+    for entry in doc.get('data') or []:          # v0.0.39
+        if isinstance(entry, dict) and entry.get('path'):
+            entry['path'] = conv(entry['path'])
+    doc['touched'] = {conv(k): v for k, v in (doc.get('touched') or {}).items()}
     return doc

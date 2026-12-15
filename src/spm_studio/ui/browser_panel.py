@@ -1,5 +1,5 @@
 from PySide6.QtWidgets import (QWidget,QVBoxLayout,QHBoxLayout,QListWidget,QLineEdit,QTabWidget,QLabel,QPushButton,
-                               QMenu,QSizePolicy,QFrame,QToolButton,QAbstractItemView)
+                               QMenu,QSizePolicy,QFrame,QToolButton,QAbstractItemView,QListWidgetItem)
 from PySide6.QtCore import Signal,Qt,QItemSelectionModel
 from .metadata_panel import MetadataPanel
 
@@ -10,6 +10,8 @@ class BrowserPanel(QWidget):
     removeManyRequested=Signal(list)       # v0.0.20: several scans at once
     clearRequested=Signal()                # v0.0.20: empty the list
     exportSelectionRequested=Signal()
+    dataSelected=Signal(str)               # v0.0.39: a data table of the project (its id)
+    dataRemoveRequested=Signal(list)
 
     def __init__(self,parent=None):
         super().__init__(parent)
@@ -62,7 +64,32 @@ class BrowserPanel(QWidget):
                               'Enter on each scan you want (or Ctrl+click); release Shift, then Delete removes them '
                               'from the list. Files on disk are never deleted.')
         fl.addWidget(self.file_search)
-        fl.addWidget(self.files)
+        fl.addWidget(self.files,3)
+        # v0.0.39: the data tables of the project (CSV, text, NumPy … files) under its scans; shown when there are any
+        self.data_box=QWidget()
+        self.data_box.setObjectName('DataFilesBoxV0039')
+        dl=QVBoxLayout(self.data_box)
+        dl.setContentsMargins(0,0,0,0);dl.setSpacing(4)
+        data_head=QHBoxLayout()
+        data_head.setContentsMargins(0,0,0,0);data_head.setSpacing(2)
+        self.data_title=QLabel('Data')
+        self.data_title.setObjectName('hint')
+        from spm_studio.shared.appearance import tool_button as _tool_button
+        self.remove_data_button=_tool_button('','trash','Remove the selected data table(s) from the project. '
+                                             'The files on disk are never deleted.',icon_only=True)
+        self.remove_data_button.setObjectName('RemoveDataTablesV0039')
+        self.remove_data_button.setAccessibleName('Remove selected data tables from the project')
+        self.remove_data_button.clicked.connect(self._request_remove_data)
+        data_head.addWidget(self.data_title,1)
+        data_head.addWidget(self.remove_data_button)
+        dl.addLayout(data_head)
+        self.data_files=QListWidget()
+        self.data_files.setObjectName('DataFilesV0039')
+        self.data_files.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.data_files.setToolTip('The data tables of the project. Click one to see its values and plot them; '
+                                   'Delete removes it from the project (the file on disk is kept).')
+        dl.addWidget(self.data_files)
+        self.data_box.hide()
         self.mark_hint=QLabel('')
         self.mark_hint.setObjectName('hint')
         self.mark_hint.setWordWrap(True)
@@ -106,6 +133,7 @@ class BrowserPanel(QWidget):
         self._recap_action.setToolTip('Choose the location and the name of the folder')
         self._clear_action=self.file_menu.addAction('Clear the list',self.clearRequested.emit)
         fl.addLayout(actions)
+        fl.addWidget(self.data_box,2)          # v0.0.39: under the scans and their commands
         self.files.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.files.customContextMenuRequested.connect(self._file_context_menu)
         self._marking=False                    # Shift held and scans picked with Enter
@@ -128,6 +156,8 @@ class BrowserPanel(QWidget):
         self.file_search.textChanged.connect(lambda s:self._filter(self.files,s))
         self.tool_search.textChanged.connect(lambda s:self._filter(self.tools,s))
         self.files.currentItemChanged.connect(self._file_selection_changed)
+        self.data_files.itemClicked.connect(self._data_clicked)
+        self.data_files.currentItemChanged.connect(lambda item,_:self._data_clicked(item))
         self.files.itemSelectionChanged.connect(self._selection_changed)
         self.tools.currentItemChanged.connect(lambda item,_:self.moduleSelected.emit(item.data(Qt.ItemDataRole.UserRole)) if item else None)
 
@@ -255,6 +285,40 @@ class BrowserPanel(QWidget):
             current.setSelected(True)
         self.files.blockSignals(blocked)
         self.update_selection_actions()
+
+    # ---- v0.0.39: data tables
+    def set_data_items(self,items,current=None):
+        """``items``: (id, text, tooltip) of every data table of the project; ``current``: the one shown."""
+        blocked=self.data_files.blockSignals(True)
+        try:
+            self.data_files.clear()
+            for item_id,text,tip in items:
+                item=QListWidgetItem(text)
+                item.setToolTip(tip)
+                item.setData(Qt.ItemDataRole.UserRole,item_id)
+                self.data_files.addItem(item)
+                if item_id==current:
+                    self.data_files.setCurrentItem(item)
+                    font=item.font();font.setBold(True);item.setFont(font)
+            if current is None:
+                self.data_files.setCurrentItem(None)
+                self.data_files.clearSelection()
+        finally:
+            self.data_files.blockSignals(blocked)
+        self.data_title.setText(f'Data — {len(items)} table{"s" if len(items)!=1 else ""}')
+        self.data_box.setVisible(bool(items))
+
+    def selected_data(self)->list:
+        return [i.data(Qt.ItemDataRole.UserRole) for i in self.data_files.selectedItems()]
+
+    def _data_clicked(self,item):
+        if item is not None:
+            self.dataSelected.emit(item.data(Qt.ItemDataRole.UserRole))
+
+    def _request_remove_data(self):
+        chosen=self.selected_data()
+        if chosen:
+            self.dataRemoveRequested.emit(chosen)
 
     def _set_bold(self,item):
         previous=self._bold_item
