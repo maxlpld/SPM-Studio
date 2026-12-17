@@ -267,7 +267,7 @@ def run(win) -> int:
         # figure are kept in the workspace with their earlier state; Import and Resume are in the top bar.
         import json
         from spm_studio.core import datatable, workspace
-        assert win.open_button.text() == 'Import' and win.resume_tool.text() == 'Resume'
+        assert win.open_button.accessibleName() == 'Import' and win.resume_tool.accessibleName() == 'Resume'   # v0.0.42: icons only
         with tempfile.TemporaryDirectory() as folder:
             source = Path(folder) / 'spectrum.csv'
             source.write_text('Bias (V),Current (nA)\n' + '\n'.join(f'{i / 10},{2 * i / 10 + 1}' for i in range(30)))

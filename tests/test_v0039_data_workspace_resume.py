@@ -657,7 +657,7 @@ def _project(tmp_path):
 
 def test_import_is_one_command_for_scans_and_data(main_window, app, tmp_path):
     window = main_window()
-    assert window.open_button.text() == 'Import' and 'data files' in window.open_button.toolTip()
+    assert window.open_button.accessibleName() == 'Import' and 'data files' in window.open_button.toolTip()
     assert [a.text() for a in window.import_menu.actions() if a.text()] == \
         ['Files…', 'Folder…', 'New empty data table', 'Project archive…']
     assert window._shortcut_actions['file.open'].text().startswith('Import')
@@ -780,7 +780,7 @@ def test_a_session_that_ends_without_being_closed_is_resumed(main_window, app, t
     monkeypatch.setattr(bench_module.ResumeDialog, 'exec', fake_exec)
     second = main_window()
     second.show()
-    assert second.resume_tool.text() == 'Resume'
+    assert second.resume_tool.accessibleName() == 'Resume'   # v0.0.42: icons only
     assert second.projects.restore_at_start()
     assert _wait(app, lambda: 'entries' in shown, 6.0), 'Resume opens by itself after a crash'
     assert shown['crashed']

@@ -469,7 +469,10 @@ class SettingsDialog(QDialog):
         b = QPushButton('Connections…')
         b.setObjectName('OpenAssistantSettingsV0021')
         b.clicked.connect(lambda: w.open_assistant_settings())
-        self._action_row(layout, 'AI panel: connect your AI', '', b)
+        box = QGroupBox('AI')                       # v0.0.42: in a card like every other setting
+        v = QVBoxLayout(box)
+        self._action_row(v, 'AI panel', 'Connect your own AI: browser sign-in, API key or a local AI.', b)
+        layout.addWidget(box)
 
         box = QGroupBox('Performance and diagnostics')
         v = QVBoxLayout(box)

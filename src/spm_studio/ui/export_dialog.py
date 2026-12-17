@@ -21,11 +21,12 @@ COUNT_LABELS={1:'One image',2:'Two images',3:'Three images'}
 
 class PublicationDialog(QDialog):
     profileSaved=Signal(str)
+    profileChosen=Signal(str)          # v0.0.42: export profiles are chosen here (no list in the top bar)
 
     def __init__(self, scan, report_files=(), *, two_columns=False, selected_channel='',
                  selected_trace='forward', channel_titles=None, preset=None, layout_name=None, parent=None,
                  transparent=False, arrangement='triangle', formats=('svg',), other_scans=(), scan_loader=None,
-                 save_folder=None, size_estimator=None, spec_preparer=None):
+                 save_folder=None, size_estimator=None, spec_preparer=None, profiles=None):
         super().__init__(parent)
         # v0.0.41: live preview where elements are dragged, spacing, fonts of every element, journal rules
         self._spec_preparer=spec_preparer
@@ -96,6 +97,16 @@ class PublicationDialog(QDialog):
             self.layout_mode.addItem(label,key)
         self.layout_mode.setCurrentIndex(max(0,self.layout_mode.findData(
             self.preset_name if self.preset_name in BUILTIN_MODES else 'custom')))
+        # v0.0.42: every export profile (built-in sizes, yours, the journal ones) is chosen here
+        self._profiles=dict(profiles or {})
+        self.profile_list=QComboBox()
+        self.profile_list.setObjectName('ExportProfileV0042')
+        self.profile_list.setToolTip('Export profile: page size, images, spacing, fonts, journal. Yours come from '
+                                     '"Save as export profile…".')
+        self._fill_profile_list(self.preset_name)
+        self.profile_list.activated.connect(lambda *_:self.apply_profile(self.profile_list.currentData()))
+        if self._profiles:
+            layout_form.addRow('Profile',self.profile_list)
         layout_form.addRow('Format',self.layout_mode)
         # v0.0.41: the figure rules of a journal (width, text sizes, panel letters, resolution)
         from ..core import journals
@@ -328,6 +339,54 @@ class PublicationDialog(QDialog):
             shutil.rmtree(self._preview_dir,ignore_errors=True)
             self._preview_dir=None
         super().done(result)
+
+    # ---- v0.0.42: export profiles
+    def _fill_profile_list(self,current=None):
+        from ..core import journals
+        from ..shared.ui_strings import ui_label
+        combo=self.profile_list
+        combo.blockSignals(True)
+        combo.clear()
+        names=list(self._profiles)
+        own=[n for n in names if not journals.parse(n)]
+        for name in own:
+            combo.addItem(ui_label(name),name)
+        journal=[n for n in names if journals.parse(n)]
+        if journal:
+            combo.insertSeparator(combo.count())
+            for name in journal:
+                combo.addItem(journals.label(name),name)
+        index=combo.findData(current)
+        combo.setCurrentIndex(max(0,index))
+        combo.blockSignals(False)
+
+    def apply_profile(self,name):
+        """Use the export profile ``name``: page, images and their layout, spacing, fonts, journal."""
+        from ..core import journals
+        preset=self._profiles.get(name)
+        if not preset:
+            return
+        self.preset=dict(preset);self.preset_name=str(name)
+        mode=name if name in BUILTIN_MODES else 'custom'
+        self.layout_mode.setCurrentIndex(max(0,self.layout_mode.findData(mode)))
+        self.page_width.setValue(float(preset.get('width_mm',self.page_width.value())))
+        self.page_height.setValue(float(preset.get('height_mm',self.page_height.value())))
+        self.page_dpi.setValue(int(preset.get('dpi',self.page_dpi.value())))
+        layout=preset.get('layout')
+        if isinstance(layout,dict):
+            try:self.apply_layout(layout)
+            except Exception as exc:self.profile_status.setText(f'Profile not fully applied: {exc}')
+        else:
+            self.set_options({})
+        found=journals.parse(name)
+        key=found[0] if found else ((layout or {}).get('journal') if isinstance(layout,dict) else '') or ''
+        self.journal.blockSignals(True)
+        self.journal.setCurrentIndex(max(0,self.journal.findData(key)))
+        self.journal.blockSignals(False)
+        self.journal_key=key
+        self._check_journal()
+        self.profileChosen.emit(str(name))
+        self.schedule_size_estimate()
 
     # ---- v0.0.41: spacing and text of every element
     def _step_row(self,spin):

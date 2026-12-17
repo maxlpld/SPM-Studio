@@ -1162,6 +1162,9 @@ class AssistantDock(QDockWidget):
         self.assistant.add_container_button(self.detach_button)
         self.assistant.detachRequested.connect(self.toggle_detached)
         self.setWidget(self.assistant)
+        # v0.0.42: no title bar with its own float / close buttons (the panel has its own "own window" button;
+        # the stars of the main window open and close it)
+        self.setTitleBarWidget(QWidget(self))
         self._placeholder = QLabel('The AI panel is in its own window.')
         self._placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.window_ = None

@@ -124,6 +124,7 @@ class MainWindow(QMainWindow):
 
     def __init__(self):
         super().__init__()
+        self.setProperty('spmOwnTitleBar',True)      # v0.0.42: its window buttons are in its own top bar
         self.setWindowTitle('SPM Studio')
         self.resize(1340,860)
         self.setAcceptDrops(True)
@@ -306,6 +307,10 @@ class MainWindow(QMainWindow):
         self.viewer.pasteRequested.connect(self.paste_lines)
         self.viewer.selectAllRequested.connect(self.select_all_lines)
         self.viewer.selectionChanged.connect(self._items_selected)
+        # v0.0.42: Ctrl+C / Ctrl+V / Ctrl+A on lines wherever the focus is (not in text fields); closed lists ignore
+        # the mouse wheel
+        from spm_studio.shared import app_behaviour
+        app_behaviour.install().register_lines(self,self.copy_lines,self.paste_lines,self.select_all_lines)
         self.viewer.roiSelected.connect(self._roi_clicked)
         self.viewer.cursorPixelChanged.connect(self._interactive_cursor_move)
         self.interactive_palette.toolSelected.connect(self._interactive_select)
@@ -540,24 +545,33 @@ class MainWindow(QMainWindow):
         from PySide6.QtCore import QSize as _QSize
         self.settings_button.setIconSize(_QSize(20,20))
         self.settings_button.clicked.connect(lambda:self.open_settings())
-        for w in (self.folder_button,self.new_project_button,self.open_button):self.topbar.addWidget(w)
+        # v0.0.42: the top bar shows icons only (names in their tooltips); the profile is chosen next to the scan,
+        # the figure size in Export.
+        for w,name in ((self.folder_button,'Open project'),(self.new_project_button,'New project'),
+                       (self.open_button,'Import')):
+            w.setText('');w.setAccessibleName(name);w.setProperty('iconOnly',True)
+            self.topbar.addWidget(w)
         self.topbar.addStretch(1)
         self.topbar.addWidget(self.scan_profile_label)
-        self.topbar.addWidget(caption_label('Profile',self.profile_combo))     # v0.0.41: what each list is
-        self.topbar.addWidget(self.profile_combo)
-        self.topbar.addWidget(self.apply_profile_tool)
-        self.topbar.addWidget(separator())
-        self.topbar.addWidget(caption_label('Figure',self.export_preset_combo))
-        self.topbar.addWidget(self.export_preset_combo)
-        self.topbar.addWidget(self.export_tool)
-        self.topbar.addWidget(separator())
-        self.topbar.addWidget(self.resume_tool)
-        self.topbar.addWidget(self.figures_tool)
-        self.topbar.addWidget(self.compare_tool)
-        self.topbar.addWidget(self.logs_toolbar_button)
+        for w,name in ((self.export_tool,'Export'),(self.resume_tool,'Resume'),(self.figures_tool,'Figures'),
+                       (self.compare_tool,'Compare'),(self.logs_toolbar_button,'Logs')):
+            w.setText('');w.setAccessibleName(name);w.setProperty('iconOnly',True)
+            w.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+            w.setIconSize(_QSize(18,18))
+            w.setProperty('flat',True)
+            self.topbar.addWidget(w)
+        self.ai_toolbar_button.setIconSize(_QSize(18,18))
         self.topbar.addWidget(self.ai_toolbar_button)
         self.topbar.addWidget(separator())
         self.topbar.addWidget(self.settings_button)
+        self.export_preset_combo.hide()               # kept for the export profiles; chosen in Export
+        self.export_preset_combo.setParent(central)
+        from spm_studio.shared import frameless
+        self.window_buttons=None
+        if frameless.frameless_enabled():
+            self.topbar.addSpacing(6)
+            self.window_buttons=frameless.WindowButtons(self)
+            self.topbar.addWidget(self.window_buttons)
         # v26: the Bias figure button leaves the top bar; the composer stays in the Analysis menu.
         self.bias_figure_button.hide()
         # Legacy widgets stay alive (shortcuts, tests, profiles) but are not duplicated on screen.
@@ -568,6 +582,11 @@ class MainWindow(QMainWindow):
         header_layout=QVBoxLayout(header);header_layout.setContentsMargins(0,0,0,0);header_layout.setSpacing(0)
         from spm_studio.shared.appearance import scroll_toolbar
         self.action_scroll=scroll_toolbar(self.topbar,header_layout,height=48)
+        if self.window_buttons is not None:          # v0.0.42: no system title bar; the header moves the window
+            frameless.make_frameless(self,margin=3)
+            v.setContentsMargins(3,3,3,3)               # the border that resizes the window
+            frameless.drag_area(self.action_scroll.widget())
+            self.window_buttons.sync()
         v.addWidget(header)
         body=QWidget();body_layout=QVBoxLayout(body);body_layout.setContentsMargins(8,8,8,6);body_layout.setSpacing(6)
         self._body_layout=body_layout      # v0.0.20: the project tabs go on top of the workspace
@@ -587,6 +606,7 @@ class MainWindow(QMainWindow):
         buttons=QHBoxLayout()
         buttons.setContentsMargins(0,0,0,0)
         buttons.setSpacing(2)
+        from PySide6.QtCore import QSize as _QSize
         self.fit_button=tool_button('Fit','fit','Fit all previews in the window')
         self.fit_button.clicked.connect(self.fit_all_views)
         self.line_button=tool_button('Line','line','Draw a line (profile).\n'
@@ -601,10 +621,6 @@ class MainWindow(QMainWindow):
         self.hand_button.setObjectName('HandToolV0041')
         for button,tool in ((self.line_button,'line'),(self.rect_button,'rectangle'),(self.hand_button,'hand')):
             button.clicked.connect(lambda _=False,name=tool:self.viewer.set_roi_tool(name))
-        self.keep_lines=tool_button('Keep lines','keep','Keep lines: each new line is added instead of replacing the last one',
-                                    checkable=True)
-        self.keep_lines.setObjectName('KeepLinesMultiLineV32')
-        self.keep_lines.setChecked(True)
         self.line_profiles_button=tool_button('Profiles','profile','Line profiles of every drawn line, on one or more channels')
         self.line_profiles_button.setObjectName('OpenMultiLineProfilesV32')
         self.line_profiles_button.clicked.connect(self.open_line_profiles)
@@ -645,9 +661,19 @@ class MainWindow(QMainWindow):
         self.next_channel_button.clicked.connect(lambda:self._scroll_channels(1))
         self.back_to_scan_button=tool_button('Back to scan','back','Leave the result view')
         self.back_to_scan_button.clicked.connect(self._back_to_scan)
-        for w in (self.fit_button,separator(),self.line_button,self.rect_button,self.hand_button,self.keep_lines,separator(),
-                  self.crop_tool,separator(),self.line_profiles_button,self.manual_molecules_button):
+        # v0.0.42: the profile (pill), then Fit and Crop as icons; drawing, the Hand, Profiles and Molecules are
+        # tools of the Image tools panel
+        buttons.addWidget(self._build_profile_pill())
+        buttons.addSpacing(8)
+        for w,name in ((self.fit_button,'Fit'),(self.crop_tool,'Crop')):
+            w.setText('');w.setAccessibleName(name)
+            w.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+            w.setIconSize(_QSize(18,18))
+            w.setToolTip(f'{name}: {w.toolTip()}')
             buttons.addWidget(w)
+        for hidden in (self.line_button,self.rect_button,self.hand_button,self.line_profiles_button,
+                       self.manual_molecules_button):
+            hidden.hide();hidden.setParent(self.view_area)
         buttons.addStretch(1)
         for w in (self.back_to_scan_button,self.prev_channel_button,self.next_channel_button):
             buttons.addWidget(w)
@@ -921,7 +947,7 @@ class MainWindow(QMainWindow):
         self._fit_header()
 
     def _header_secondary(self):
-        names = ('compare_tool', 'logs_toolbar_button')
+        names = ()            # v0.0.42: the header shows icons only, there are no labels to shorten
         return [w for w in (getattr(self, n, None) for n in names) if w is not None]
 
     def _fit_header(self):
@@ -1378,6 +1404,31 @@ class MainWindow(QMainWindow):
     def _show_logs(self):
         self.log_dock.show()
         self.logs.tabs.setCurrentIndex(0)
+
+    def _build_profile_pill(self):
+        """v0.0.42: the processing profile in one rounded control next to the scan: its icon, the profile list and
+        an accent Apply (its arrow: apply to every listed scan, save the display as a profile, auto-crop)."""
+        from PySide6.QtWidgets import QFrame
+        from PySide6.QtCore import QSize as _QSize
+        from spm_studio.shared.appearance import icon as _icon,set_icon
+        pill=QFrame();pill.setObjectName('ProfilePillV0042')
+        pill.setToolTip('Processing profile of the scan (STM, AFM, KPFM …): choose it, then apply it')
+        lay=QHBoxLayout(pill);lay.setContentsMargins(0,2,3,2);lay.setSpacing(2)
+        mark=QLabel();mark.setObjectName('ProfilePillIconV0042')
+        mark.setPixmap(_icon('profile-stack').pixmap(_QSize(16,16)))
+        lay.addWidget(mark)
+        self.profile_combo.setMinimumWidth(120)
+        self.profile_combo.setToolTip('Processing profile')
+        lay.addWidget(self.profile_combo)
+        tool=self.apply_profile_tool
+        tool.setText('');tool.setAccessibleName('Apply profile')
+        set_icon(tool,'apply-profile',color_token='accent_fg')
+        tool.setIconSize(_QSize(15,15))
+        tool.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+        tool.setToolTip('Apply this profile to the scan. The arrow: apply it to every listed scan, save the '
+                        'current display as a profile, auto-crop incomplete scans.')
+        lay.addWidget(tool)
+        return pill
 
     def _tool_rows(self):
         """Rows of the Tools list that are tools (v0.0.41: the list also has category headings)."""
@@ -2945,10 +2996,35 @@ class MainWindow(QMainWindow):
         self.viewer.selected_set=set()
         self.viewer.selected_roi_index=-1
         self._live_preview_roi=None
+        self._show_ghost_lines(channel)
+        dlg=getattr(self,'_line_profile_dialog',None)
+        if dlg is not None:
+            try:dlg.channel_switched()
+            except Exception as exc:self._log(f'Line profiles not updated: {exc}')
         try:
             self._sync_selection_list()
         except Exception:
             pass
+
+    def _show_ghost_lines(self,channel=None):
+        """v0.0.42: lines drawn on the other channels of the scan stay on screen (dashed, with their channel)."""
+        ghosts=[]
+        if self.scan is not None:
+            path=str(self.scan.path);channel=channel or self._current_channel
+            shape=tuple(self.viewer.geometry.shape) if self.viewer.geometry is not None else None
+            for (scan_path,name),entry in self._channel_rois.items():
+                if scan_path!=path or name==channel:
+                    continue
+                colors=entry.get('colors') or {};styles=entry.get('styles') or {}
+                rois=list(entry.get('extra') or [])+([entry['roi']] if entry.get('roi') is not None else [])
+                for i,roi in enumerate(r for r in rois if r.kind=='line'):
+                    key=tuple(map(tuple,roi.points_px))
+                    style=styles.get(key)
+                    colour=(style[0] if style else None) or colors.get(key) or self.viewer.line_color_of(roi)
+                    label=(style[1] if style and len(style)>1 and style[1] else f'L{i+1}')
+                    ghosts.append((roi,colour,f'{label} · {self.channel_title(name)}'))
+        self.viewer.ghost_rois=ghosts
+        self.viewer.update()
 
     def channel_rois_document(self):
         """{channel: {'roi', 'extra'}} of the scan shown (the project keeps the lines of every channel)."""
@@ -3092,25 +3168,67 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             self._log(f'Pasted lines not plotted: {exc}',important=True)
 
+    def _show_image_tool(self,tool_id):
+        self.right_tabs.setCurrentWidget(self.image_tools_scroll)
+        if self.interactive_palette.current!=tool_id:
+            self.interactive_palette.select(tool_id)
+        else:
+            self._interactive_select(tool_id)
+
+    def _profile_panel(self,create=False):
+        """v0.0.42: Line profiles live in the Image tools panel, the plot on top, updated live."""
+        dlg=getattr(self,'_line_profile_dialog',None)
+        if dlg is None and create and self.scan is not None:
+            from .multi_profile_dialog import MultiProfileDialog
+            dlg=MultiProfileDialog(self,embedded=True);self._line_profile_dialog=dlg
+            self.interactive_palette.set_panel('profile',dlg)
+        elif dlg is not None and create:
+            dlg._fill_channels();dlg.import_from_scan()
+        return dlg
+
+    def _molecule_panel(self,create=False):
+        dlg=getattr(self,'_manual_molecule_dialog',None)
+        if dlg is None and create and self.scan is not None:
+            from .manual_molecule_dialog import ManualMoleculeDialog
+            dlg=ManualMoleculeDialog(self,embedded=True);self._manual_molecule_dialog=dlg
+            self.interactive_palette.set_panel('molecules',dlg)
+        if dlg is not None:
+            dlg.update_overlay()
+        return dlg
+
+    def _schedule_profile_refresh(self,preview=None):
+        """Redraw the profiles shortly (lines drawn, moved, edited); ``preview`` is a line being drawn."""
+        dlg=getattr(self,'_line_profile_dialog',None)
+        if dlg is None or not dlg.isVisible():
+            return
+        self._profile_preview=preview
+        timer=getattr(self,'_profile_timer',None)
+        if timer is None:
+            timer=self._profile_timer=QTimer(self);timer.setSingleShot(True);timer.setInterval(90)
+            timer.timeout.connect(self._refresh_profile_panel)
+        if not timer.isActive():
+            timer.start()
+
+    def _refresh_profile_panel(self):
+        dlg=getattr(self,'_line_profile_dialog',None)
+        if dlg is None or not dlg.isVisible():
+            return
+        try:
+            preview=getattr(self,'_profile_preview',None)
+            if preview is not None:dlg.preview_line(preview)
+            else:dlg.import_from_scan()
+        except Exception as exc:
+            self._log(f'Line profiles not updated: {exc}')
+
     def open_line_profiles(self):
         if self.scan is None:
             QMessageBox.information(self,'Line profiles','Open a scan and draw at least one line first.');return
-        from .multi_profile_dialog import MultiProfileDialog
-        dlg=getattr(self,'_line_profile_dialog',None)
-        if dlg is None or not dlg.isVisible():
-            dlg=MultiProfileDialog(self);self._line_profile_dialog=dlg
-        else:
-            dlg._fill_channels();dlg.import_from_scan()
-        dlg.show();dlg.raise_();dlg.activateWindow()
+        self._show_image_tool('profile')
 
     def open_manual_molecules(self):
         if self.scan is None:
             QMessageBox.information(self,'Place molecules','Open a scan first.');return
-        from .manual_molecule_dialog import ManualMoleculeDialog
-        dlg=getattr(self,'_manual_molecule_dialog',None)
-        if dlg is None:
-            dlg=ManualMoleculeDialog(self);self._manual_molecule_dialog=dlg
-        dlg.show();dlg.raise_();dlg.activateWindow();dlg.update_overlay()
+        self._show_image_tool('molecules')
 
     def _on_roi(self,roi):
         dlg=getattr(self,'_manual_molecule_dialog',None)
@@ -3121,18 +3239,14 @@ class MainWindow(QMainWindow):
             self.viewer.update()
             return
         self._last_roi=roi
-        if roi.kind=='line' and getattr(self,'keep_lines',None) is not None and self.keep_lines.isChecked() \
-           and not self._selection_config().get('multiple',False):
+        if roi.kind=='line' and not self._selection_config().get('multiple',False):
             # v32 multi-line mode: keep every line (distinct colours), all reach the tools.
             # roi is already assigned to viewer.roi by ImageView before this
             # signal. Append that new line exactly once, then keep the main slot
             # empty so future lines do not duplicate the previous one.
             self.viewer.extra_rois.append(roi)
             self.viewer.roi=None
-            dlg=getattr(self,'_line_profile_dialog',None)
-            if dlg is not None and dlg.isVisible():
-                try:dlg.import_from_scan()
-                except Exception:pass
+            self._schedule_profile_refresh()
         elif self._selection_config().get('multiple',False):
             self.viewer.extra_rois.append(roi)
             self.viewer.roi=None
@@ -3145,6 +3259,8 @@ class MainWindow(QMainWindow):
         self._indicate_staleness()
 
     def _preview_roi(self,roi):
+        if roi is not None and roi.kind=='line':
+            self._schedule_profile_refresh(roi)     # v0.0.42: the plot follows the line being drawn
         self._live_preview_roi=roi
         self._interactive_preview_roi=roi
         if not self._interactive_timer.isActive():self._interactive_timer.start()
@@ -3204,10 +3320,7 @@ class MainWindow(QMainWindow):
     def _on_roi_edited(self):
         selected=self.module_panel.selection_list.currentRow()
         self._sync_selection_list(selected)
-        dlg=getattr(self,'_line_profile_dialog',None)
-        if dlg is not None and dlg.isVisible():
-            try:dlg.import_from_scan()
-            except Exception:pass
+        self._schedule_profile_refresh()
         self._queue_live_preview()
         self._interactive_timer.start()
         self._indicate_staleness()
@@ -3752,8 +3865,19 @@ class MainWindow(QMainWindow):
         self.viewer.tool_points=[]
         self.viewer.tool_preview_image=None
         self.viewer.tool_preview_roi=None
-        mode=TOOL_BY_ID[tool_id].selection
+        extra={'hand':'hand','region':'rectangle','molecules':'point'}
+        mode=extra[tool_id] if tool_id in extra else TOOL_BY_ID[tool_id].selection
         self.viewer.set_roi_tool(mode)
+        # v0.0.42: Profiles and Molecules open their settings in this panel (no separate window)
+        if tool_id=='profile':
+            self._profile_panel(create=True)
+        mol=getattr(self,'_manual_molecule_dialog',None)
+        if tool_id=='molecules':
+            mol=self._molecule_panel(create=True)
+            if mol is not None and not mol.place.isChecked():
+                mol.place.setChecked(True)
+        elif mol is not None and mol.place.isChecked():
+            mol.place.blockSignals(True);mol.place.setChecked(False);mol.place.blockSignals(False)
         self._interactive_timer.start()
 
     def _interactive_cursor_move(self,point):
@@ -3801,6 +3925,8 @@ class MainWindow(QMainWindow):
             self.interactive_palette.show_results({'lines':['Open a scan to use the image tools.']})
             return
         tool=self.interactive_palette.current
+        if tool not in TOOL_BY_ID or tool=='profile':
+            return                      # v0.0.42: Hand, Region, Molecules, Profiles show their own settings
         roi=self._interactive_preview_roi or self._interactive_current_roi()
         if self.viewer.tool_preview_image is not None and tool not in ('filter','color_range'):
             self.viewer.tool_preview_image=None
@@ -4476,9 +4602,13 @@ class MainWindow(QMainWindow):
                                   formats=[f for f in str(self.settings.value('export_formats_v34','svg')).split(',') if f],
                                   other_scans=others,scan_loader=read_scan,
                                   size_estimator=self._publication_size_estimate,
-                                  spec_preparer=lambda _d,specs:self._prepare_publication_specs(specs,quiet=True))
+                                  spec_preparer=lambda _d,specs:self._prepare_publication_specs(specs,quiet=True),
+                                  profiles=dict(self.export_presets))
         # A profile saved from the dialog is listed and selected at once (no restart).
         dialog.profileSaved.connect(self._export_profile_saved)
+        dialog.profileSaved.connect(lambda name:(dialog._profiles.update(self.export_presets),
+                                                 dialog._fill_profile_list(name)))
+        dialog.profileChosen.connect(lambda name:set_combo_key(self.export_preset_combo,name))
         if dialog.exec()!=dialog.DialogCode.Accepted:return
         formats=dialog.formats() or ['svg']
         self.settings.setValue('export_formats_v34',','.join(formats))
@@ -4647,7 +4777,7 @@ class MainWindow(QMainWindow):
     def _export_profile_saved(self,name):
         self._load_export_presets()
         set_combo_key(self.export_preset_combo,name)
-        self._log(f'Export profile saved: {name} (figure list of the top bar; share it from Settings › Library)',important=True)
+        self._log(f'Export profile saved: {name} (Profile list of Export; share it from Settings › Library)',important=True)
 
     def _export_done(self,dest):
         note=''
