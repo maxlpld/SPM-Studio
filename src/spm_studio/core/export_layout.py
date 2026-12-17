@@ -154,44 +154,62 @@ def _draw_labeled_gradient(painter, rect, style):
 
 
 def _colorbar(painter, rect, style, lo, hi, unit, title, side, font_size, *, zero_reference=False,
-              base_unit=None):
-    """Use the SAME colorbar renderer as the live scan preview."""
-    draw_colorbar(painter,rect,style,lo,hi,title,unit,position=side,
-                  font_px=font_size,zero_reference=zero_reference,base_unit=base_unit)
+              base_unit=None, text=None, dpi=None):
+    """Use the SAME colorbar renderer as the live scan preview. ``text``: v0.0.41 font of the export element."""
+    text=text or {}
+    size=(float(text['size_pt'])*dpi/72.) if text.get('size_pt') and dpi else font_size
+    return draw_colorbar(painter,rect,style,lo,hi,title,unit,position=side,
+                         font_px=size,zero_reference=zero_reference,base_unit=base_unit,
+                         text_style=text or None,
+                         **({'outside_text_color':text['color']} if text.get('color') else {}))
 
 
 def _draw_scale_bar(painter, rect, physical_width_m, font_size, color='#111111',
-                    position='bottom_right'):
-    """Physical bar is automatically ~25% of the scan width, never full width."""
-    _draw_gwyddion_scale_bar(painter,rect,physical_width_m,color=color,
-                              font_pt=font_size,position=position)
+                    position='bottom_right', text=None, dpi=None):
+    """Physical bar is automatically ~25% of the scan width, never full width. ``text``: v0.0.41 font of the
+    label (family, size, colour, bold, italic, underline); the bar keeps ``color``."""
+    text=text or {}
+    return _draw_gwyddion_scale_bar(painter,rect,physical_width_m,color=color,
+                                     font_pt=font_size,position=position,text_style=text or None,
+                                     label_px=(float(text['size_pt'])*dpi/72.) if text.get('size_pt') and dpi else None,
+                                     label_color=text.get('color') or None)
 
 
 PARAMETER_CORNERS=('top_left','top_right','bottom_left','bottom_right')
 
 
 def _draw_parameter_box(painter, rect, lines, corner='top_left', font_size=10., color='#ffffff',
-                        box=True, avoid_corner=None):
+                        box=True, avoid_corner=None, *, style=None, dpi=None):
     """v0.0.10: acquisition parameters (bias, setpoint, Δz of each Multipass pass …) written
     inside the image in a chosen corner. A corner shared with the scale bar moves the text
-    off the bar (above it for bottom corners, below it for top corners)."""
+    off the bar (above it for bottom corners, below it for top corners).
+
+    v0.0.41 ``style``: ``family``, ``size_pt`` (exact size), ``bold``, ``italic``, ``underline``, ``background``
+    ('translucent' | 'solid' | 'none') and ``bg_color``. Returns the rectangle of the box (or ``None``)."""
     from PySide6.QtCore import QRectF, QPointF, Qt
     from PySide6.QtGui import QColor, QFontMetricsF, QFont
+    style=style or {}
     lines=[str(x) for x in (lines or []) if str(x).strip()]
-    if not lines or rect.width()<20 or rect.height()<20:return
+    if not lines or rect.width()<20 or rect.height()<20:return None
     corner=corner if corner in PARAMETER_CORNERS else 'top_left'
     painter.save()
     font=QFont('DejaVu Sans')
-    # Small enough to never cover the scan: ≤ 1/14 of the image height per line.
-    pixel=max(7.,min(float(font_size)*0.92,rect.height()/max(8.,len(lines)*2.8+2)))
+    if style.get('size_pt') and dpi:
+        pixel=max(4.,float(style['size_pt'])*dpi/72.)
+    else:
+        # Small enough to never cover the scan: ≤ 1/14 of the image height per line.
+        pixel=max(7.,min(float(font_size)*0.92,rect.height()/max(8.,len(lines)*2.8+2)))
     font.setPixelSize(int(round(pixel)))
+    from .painting import apply_text_style
+    apply_text_style(font,style)
     painter.setFont(font)
     metrics=QFontMetricsF(font)
     pad=max(3.,pixel*0.45)
     line_h=metrics.height()*1.08
     width=max(metrics.horizontalAdvance(line) for line in lines)+2*pad
     height=line_h*len(lines)+2*pad-(line_h-metrics.height())
-    width=min(width,rect.width()-2*pad)
+    if not style.get('size_pt'):
+        width=min(width,rect.width()-2*pad)
     margin=max(3.,rect.width()*0.02)
     left=rect.left()+margin if corner.endswith('left') else rect.right()-margin-width
     top=rect.top()+margin if corner.startswith('top') else rect.bottom()-margin-height
@@ -200,9 +218,13 @@ def _draw_parameter_box(painter, rect, lines, corner='top_left', font_size=10., 
         top=top+shift if corner.startswith('top') else top-shift
     box_rect=QRectF(left,top,width,height)
     text=QColor(color or '#ffffff')
-    if box:
+    background=style.get('background') or ('translucent' if box else 'none')
+    if background!='none':
         dark=text.lightnessF()>0.5
-        fill=QColor(0,0,0,150) if dark else QColor(255,255,255,190)
+        if background=='solid':
+            fill=QColor(style.get('bg_color') or ('#000000' if dark else '#ffffff'))
+        else:
+            fill=QColor(0,0,0,150) if dark else QColor(255,255,255,190)
         painter.setPen(Qt.PenStyle.NoPen);painter.setBrush(fill)
         painter.drawRoundedRect(box_rect,pad*0.8,pad*0.8)
     painter.setBrush(Qt.BrushStyle.NoBrush);painter.setPen(text)
@@ -212,6 +234,7 @@ def _draw_parameter_box(painter, rect, lines, corner='top_left', font_size=10., 
         painter.drawText(r,align|int(Qt.AlignmentFlag.AlignVCenter),
                          metrics.elidedText(line,Qt.TextElideMode.ElideRight,r.width()))
     painter.restore()
+    return box_rect
 
 
 def _draw_lattice(painter, rect, info):
@@ -328,10 +351,63 @@ def _panel_scan(scan, spec, cache):
     return cache[key]
 
 
+LAYOUT_ELEMENTS=(('panel','Whole image'),('scalebar','Scale bar'),('colorbar','Colour bar'),
+                 ('params','Scan parameters'),('title','Title'),('letter','Panel letter'))
+TEXT_ELEMENTS=(('scalebar','Scale bar'),('colorbar','Colour bar'),('params','Scan parameters'),
+               ('title','Titles'),('letter','Panel letters'))
+
+
+def clean_options(options) -> dict:
+    """v0.0.41 page options of a publication figure, validated (export profiles, the live preview).
+
+    ``gap_mm``: space between images (a scan and a plot). ``colorbar_gap_mm``: space between a colour bar and the
+    next element. ``offsets``: ``{'p<i>' | 'p<i>.<element>': [dx_mm, dy_mm]}`` — elements moved on the preview.
+    ``fonts``: ``{element: {family, size_pt, color, bold, italic, underline}}`` for the elements of TEXT_ELEMENTS."""
+    out={'gap_mm':4.0,'colorbar_gap_mm':0.0,'offsets':{},'fonts':{}}
+    if not isinstance(options,dict):
+        return out
+    for key,low,high in (('gap_mm',0.,60.),('colorbar_gap_mm',0.,40.)):
+        try:
+            out[key]=float(min(high,max(low,float(options.get(key,out[key])))))
+        except (TypeError,ValueError):
+            pass
+    import re as _re
+    for key,value in (options.get('offsets') or {}).items():
+        if isinstance(key,str) and _re.fullmatch(r'p\d{1,2}(\.(scalebar|colorbar|params|title|letter))?',key):
+            try:
+                dx,dy=(float(v) for v in value)
+            except (TypeError,ValueError):
+                continue
+            if abs(dx)+abs(dy)>1e-6:
+                out['offsets'][key]=[max(-500.,min(500.,dx)),max(-500.,min(500.,dy))]
+    valid=dict(TEXT_ELEMENTS)
+    for element,font in (options.get('fonts') or {}).items():
+        if element not in valid or not isinstance(font,dict):
+            continue
+        clean={}
+        if isinstance(font.get('family'),str) and 0<len(font['family'])<=80:clean['family']=font['family']
+        try:
+            if font.get('size_pt') not in (None,''):clean['size_pt']=float(min(72.,max(3.,float(font['size_pt']))))
+        except (TypeError,ValueError):
+            pass
+        if isinstance(font.get('color'),str) and len(font['color'])<=40 and font['color'].strip():
+            clean['color']=font['color'].strip()
+        for flag in ('bold','italic','underline','upper'):
+            if flag in font:clean[flag]=bool(font[flag])
+        if clean:out['fonts'][element]=clean
+    return out
+
+
 def export_publication(scan, panels, destination, preset, *, plot_config=None, transparent=False,
-                       arrangement='row', panel_letters=None, columns=0):
+                       arrangement='row', panel_letters=None, columns=0, options=None, report=None):
     """``transparent`` leaves the page background unpainted (PNG alpha, PDF and SVG without a
-    white rectangle); JPEG has no alpha and stays white."""
+    white rectangle); JPEG has no alpha and stays white.
+
+    v0.0.41: ``options`` (see :func:`clean_options`) sets spacing, moves elements and their fonts. ``report`` (a
+    list) receives ``{'id', 'rect': [x, y, w, h], 'label'}`` in page pixels for every element drawn, so a preview
+    can let them be dragged; ``report[0]`` is then ``{'id': 'crop', 'rect': [x0, y0, x1, y1], 'dpi': dpi}``."""
+    options=clean_options(options)
+    elements=report                       # (the name ``report`` is also a local of the drawing code below)
     from PySide6.QtCore import QRectF, QSizeF, QSize, QRect, Qt
     from PySide6.QtGui import QPainter, QImage, QColor, QPdfWriter, QPageSize
     preset=validate_export(preset)
@@ -354,16 +430,33 @@ def export_publication(scan, panels, destination, preset, *, plot_config=None, t
     def draw(painter):
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform,True)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing,True)
-        margin=dpi/25.4*float(preset['margin_mm']);gap=dpi/25.4*4 if len(panels)>1 else 0
+        margin=dpi/25.4*float(preset['margin_mm']);gap=dpi/25.4*options['gap_mm'] if len(panels)>1 else 0
         font_size=dpi/72*float(preset['font_size_pt'])
+        mm=dpi/25.4
+        fonts=options['fonts'];offsets=options['offsets']
+        cb_gap=mm*options['colorbar_gap_mm']
+        if elements is not None:
+            del elements[:]                  # the renderer draws twice (probe, then the file): keep the last pass
+        from PySide6.QtCore import QRectF as _R
+
+        def note(eid,label,rect):
+            if elements is not None and rect is not None and rect.width()>0 and rect.height()>0:
+                mapped=painter_ref[0].transform().mapRect(rect)
+                elements.append({'id':eid,'label':label,'rect':[mapped.x(),mapped.y(),mapped.width(),mapped.height()]})
+
+        def shift(eid):
+            dx,dy=offsets.get(eid,(0.,0.))
+            painter.save();painter.translate(dx*mm,dy*mm)
+        painter_ref=[painter]
         cells=layout_cells(len(panels),w,h,margin,gap,arrangement,columns)
         letter_size=font_size*1.35
         letter_strip=letter_size*1.25 if panel_letters and len(panels)>1 else 0.
-        side_reserve=max(30, font_size*2.8)
-        below_reserve=font_size*2.20
+        side_reserve=max(30, font_size*2.8)+cb_gap
+        below_reserve=font_size*2.20+cb_gap
         for i,spec in enumerate(panels):
             scan=panel_scans[i]
             cx,cy,cw,ch=cells[i]
+            shift(f'p{i}')                     # the whole image with what belongs to it
             cell=QRectF(cx,cy+letter_strip,cw,max(24.,ch-letter_strip))
             side=spec.get('colorbar_position','right')
             aspect=1.0
@@ -465,64 +558,128 @@ def export_publication(scan, panels, destination, preset, *, plot_config=None, t
             title_strip=font_size*1.7 if figure_title else 0.
             frame=QRectF(frame_x,cell.top()+font_size*0.25+title_strip,fixed_width,max(24.,fixed_height-title_strip))
             image_rect=_draw_image_with_aspect(painter,raw_image,frame,aspect)
+            note(f'p{i}',f'Image {i+1}',image_rect)
+            from .painting import apply_text_style
             if figure_title:
-                painter.save()
+                shift(f'p{i}.title')
                 from PySide6.QtGui import QFont
-                title_font=QFont('DejaVu Sans');title_font.setPixelSize(max(9,int(font_size*1.15)))
-                painter.setFont(title_font);painter.setPen(QColor('#111111'))
-                painter.drawText(QRectF(image_rect.left(),image_rect.top()-title_strip,image_rect.width(),title_strip),
-                                 Qt.AlignmentFlag.AlignHCenter|Qt.AlignmentFlag.AlignVCenter,_latex_to_text(figure_title))
+                ts=fonts.get('title',{})
+                title_font=QFont('DejaVu Sans')
+                title_font.setPixelSize(max(4,int(round(ts['size_pt']*dpi/72.))) if ts.get('size_pt')
+                                        else max(9,int(font_size*1.15)))
+                apply_text_style(title_font,ts)
+                painter.setFont(title_font);painter.setPen(QColor(ts.get('color') or '#111111'))
+                title_rect=QRectF(image_rect.left(),image_rect.top()-title_strip,image_rect.width(),title_strip)
+                painter.drawText(title_rect,Qt.AlignmentFlag.AlignHCenter|Qt.AlignmentFlag.AlignVCenter,
+                                 _latex_to_text(figure_title))
+                note(f'p{i}.title','Title',title_rect)
                 painter.restore()
             if letter_strip:
                 # Bold journal-style letter a, b, c just above the image's top-left corner.
-                painter.save()
+                shift(f'p{i}.letter')
                 from PySide6.QtGui import QFont
-                letter_font=QFont('DejaVu Sans');letter_font.setPixelSize(max(9,int(letter_size)))
-                letter_font.setBold(True);painter.setFont(letter_font)
-                painter.setPen(QColor('#000000'))
-                painter.drawText(QRectF(image_rect.left(),image_rect.top()-letter_strip,
-                                        max(letter_size*2,image_rect.width()),letter_strip),
-                                 Qt.AlignmentFlag.AlignLeft|Qt.AlignmentFlag.AlignVCenter,chr(ord('a')+i))
+                ls=fonts.get('letter',{})
+                letter_font=QFont('DejaVu Sans')
+                letter_font.setPixelSize(max(4,int(round(ls['size_pt']*dpi/72.))) if ls.get('size_pt')
+                                         else max(9,int(letter_size)))
+                letter_font.setBold(True);apply_text_style(letter_font,ls);painter.setFont(letter_font)
+                painter.setPen(QColor(ls.get('color') or '#000000'))
+                letter=chr(ord('a')+i)
+                if ls.get('upper'):letter=letter.upper()
+                letter_rect=QRectF(image_rect.left(),image_rect.top()-letter_strip,
+                                   max(letter_size*2,image_rect.width()),letter_strip)
+                painter.drawText(letter_rect,Qt.AlignmentFlag.AlignLeft|Qt.AlignmentFlag.AlignVCenter,letter)
+                note(f'p{i}.letter','Panel letter',QRectF(letter_rect.left(),letter_rect.top(),letter_size*1.6,
+                                                         letter_rect.height()))
                 painter.restore()
+            bar_width_m=None
             if spec['kind']=='lattice':
                 _draw_lattice(painter,image_rect,info)
-                if style.scale_bar and spec.get('show_scale_bar',True):_draw_scale_bar(painter,image_rect,info['roi_geometry']['size_nm'][0]*1e-9,font_size,spec.get('scale_bar_color','#111111'),
-                              spec.get('scale_bar_position','bottom_right'))
+                if style.scale_bar and spec.get('show_scale_bar',True):bar_width_m=info['roi_geometry']['size_nm'][0]*1e-9
             elif spec['kind']=='array':
                 if callable(spec.get('decorate')):
                     painter.save();spec['decorate'](painter,image_rect);painter.restore()
                 if info:_draw_lattice(painter,image_rect,info)
-                if style.scale_bar and spec.get('show_scale_bar',True):
-                    _draw_scale_bar(painter,image_rect,float(spec['size_nm'][0])*1e-9,font_size,
-                                    spec.get('scale_bar_color','#111111'),spec.get('scale_bar_position','bottom_right'))
+                if style.scale_bar and spec.get('show_scale_bar',True):bar_width_m=float(spec['size_nm'][0])*1e-9
             elif spec['kind']=='channel' and style.scale_bar and spec.get('show_scale_bar',True) and geometry.size_m:
-                _draw_scale_bar(painter,image_rect,geometry.size_m[0],font_size,spec.get('scale_bar_color','#111111'),
-                              spec.get('scale_bar_position','bottom_right'))
+                bar_width_m=geometry.size_m[0]
+            if bar_width_m:
+                shift(f'p{i}.scalebar')
+                drawn=_draw_scale_bar(painter,image_rect,bar_width_m,font_size,spec.get('scale_bar_color','#111111'),
+                                      spec.get('scale_bar_position','bottom_right'),text=fonts.get('scalebar'),dpi=dpi)
+                note(f'p{i}.scalebar','Scale bar',drawn)
+                painter.restore()
             if spec['kind']=='channel' and spec.get('overlays'):
                 _draw_overlays(painter,image_rect,geometry,spec['overlays'])
             box=spec.get('parameter_box') or {}
-            if box.get('enabled') and box.get('lines'):
+            box_lines=([l for l in str(box.get('text')).splitlines()] if str(box.get('text') or '').strip()
+                       else box.get('lines'))
+            if box.get('enabled') and box_lines:
                 bar_corner=(spec.get('scale_bar_position','bottom_right')
                             if style.scale_bar and spec.get('show_scale_bar',True) else None)
-                _draw_parameter_box(painter,image_rect,box['lines'],box.get('corner','top_left'),font_size,
-                                    box.get('color','#ffffff'),bool(box.get('background',True)),bar_corner)
+                shift(f'p{i}.params')
+                box_style={**(fonts.get('params') or {}),**{k:box[k] for k in ('family','size_pt','bold','italic',
+                                                                              'underline','bg_color') if k in box}}
+                if isinstance(box.get('background'),str):box_style['background']=box['background']
+                drawn=_draw_parameter_box(painter,image_rect,box_lines,box.get('corner','top_left'),font_size,
+                                          box.get('color') or box_style.get('color') or '#ffffff',
+                                          box.get('background',True) not in (False,'none'),bar_corner,
+                                          style=box_style,dpi=dpi)
+                note(f'p{i}.params','Scan parameters',drawn)
+                painter.restore()
             if spec.get('show_colorbar',True) and side!='none' and (
                     spec['kind']!='report' or spec.get('colorbar_source')):
-                _colorbar(painter,image_rect,style,lo,hi,spec.get('unit',''),
-                          spec.get('colorbar_title',spec.get('title','')),side,font_size,
-                          zero_reference=(display_zero_enabled(spec.get('steps',())) if spec['kind']=='channel'
-                                          else bool(spec.get('display_zero',False))),
-                          base_unit=base_unit)
+                shift(f'p{i}.colorbar')
+                drawn=_colorbar(painter,image_rect,style,lo,hi,spec.get('unit',''),
+                                spec.get('colorbar_title',spec.get('title','')),side,font_size,
+                                zero_reference=(display_zero_enabled(spec.get('steps',())) if spec['kind']=='channel'
+                                                else bool(spec.get('display_zero',False))),
+                                base_unit=base_unit,text=fonts.get('colorbar'),dpi=dpi)
+                note(f'p{i}.colorbar','Colour bar',drawn)
+                painter.restore()
+            painter.restore()                   # the shift of the whole image
     from .export import render_tight
     # v31: page cropped exactly to the drawn content (no empty bands at the
     # top/bottom or on the outer left/right edges); same pixels per mm.
     render_info=render_tight(dest,draw,w,h,dpi,transparent=transparent)
+    if elements is not None:
+        elements.insert(0,{'id':'crop','rect':list(render_info.get('crop_box_px') or [0,0,w,h]),'dpi':dpi})
     scan=main_scan
     try:source_fingerprint=fingerprint(scan.path)
     except OSError:source_fingerprint=None
     metadata={'schema_version':1,'source':str(scan.path),'columns':int(columns or 0),'fingerprint':source_fingerprint,'export_preset':preset,'transparent_background':bool(transparent),'tight_crop':render_info,'arrangement':arrangement,'panel_letters':bool(panel_letters),'panels':[{k:(str(v) if isinstance(v,Path) else (v.__dict__ if isinstance(v,ImageStyle) else [getattr(s,'__dict__',s) for s in v] if k=='steps' else v)) for k,v in panel.items() if k not in ('data','decorate')} for panel in panels]}
-    dest.with_name(dest.name+'.provenance.json').write_text(json.dumps(metadata,indent=2,default=str)+'\n',encoding='utf-8')
+    from .backup import write_provenance
+    write_provenance(dest,json.dumps(metadata,indent=2,default=str)+'\n')   # v0.0.41: backup/export/
     return dest
+
+
+def export_parameter_box(lines, destination, *, style=None, dpi=600) -> list:
+    """v0.0.41: the scan parameters alone, as a picture to place anywhere (a slide, a poster).
+
+    ``style`` as the parameter box of a panel: ``color``, ``background`` ('translucent' | 'solid' | 'none'),
+    ``bg_color``, ``family``, ``size_pt`` (default 10 pt), ``bold``, ``italic``, ``underline``. PNG keeps
+    transparency around the box. Returns the written file."""
+    from PySide6.QtCore import QRectF
+    from .export import render_tight, check_writable
+    lines=[str(x) for x in (lines or []) if str(x).strip()]
+    if not lines:
+        raise ValueError('There are no parameters to write: tick some, or write your own text.')
+    style=dict(style or {})
+    style.setdefault('size_pt',10.0)
+    dest=Path(destination)
+    if dest.suffix.lower() not in ('.png','.svg','.pdf'):
+        dest=dest.with_suffix('.png')
+    check_writable(dest)
+    w=h=int(dpi/25.4*400)
+    background=style.get('background','translucent')
+    if background is True:background='translucent'
+    if background is False:background='none'
+
+    def draw(painter):
+        _draw_parameter_box(painter,QRectF(0,0,w,h),lines,'top_left',10.,style.get('color','#111111'),
+                            background!='none',None,style={**style,'background':background},dpi=dpi)
+    render_tight(dest,draw,w,h,dpi,transparent=True,pad_px=1)
+    return [dest]
 
 
 def export_numerical_panel(scan, spec, destination, preset):

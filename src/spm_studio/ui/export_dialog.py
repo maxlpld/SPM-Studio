@@ -10,7 +10,8 @@ from pathlib import Path
 from PySide6.QtCore import Qt, Signal, QTimer
 from PySide6.QtWidgets import (QDialog,QVBoxLayout,QGroupBox,QComboBox,
     QLineEdit,QLabel,QDialogButtonBox,QFormLayout,QCheckBox,QHBoxLayout,QPushButton,QDoubleSpinBox,QSpinBox,
-    QButtonGroup,QWidget,QGridLayout,QScrollArea,QFrame,QApplication)
+    QButtonGroup,QWidget,QGridLayout,QScrollArea,QFrame,QApplication,QFontComboBox,QToolButton)
+from PySide6.QtGui import QFont, QImage
 from ..core.export_layout import panel_defaults, grid_shape, MAX_PANELS
 from .color_field import ColorField
 
@@ -24,8 +25,18 @@ class PublicationDialog(QDialog):
     def __init__(self, scan, report_files=(), *, two_columns=False, selected_channel='',
                  selected_trace='forward', channel_titles=None, preset=None, layout_name=None, parent=None,
                  transparent=False, arrangement='triangle', formats=('svg',), other_scans=(), scan_loader=None,
-                 save_folder=None, size_estimator=None):
+                 save_folder=None, size_estimator=None, spec_preparer=None):
         super().__init__(parent)
+        # v0.0.41: live preview where elements are dragged, spacing, fonts of every element, journal rules
+        self._spec_preparer=spec_preparer
+        self.options={'gap_mm':4.0,'colorbar_gap_mm':0.0,'offsets':{},'fonts':{}}
+        self.journal_key=''
+        self._preview_dir=None
+        self._preview_timer=QTimer(self)
+        self._preview_timer.setSingleShot(True)
+        self._preview_timer.setInterval(350)
+        self._preview_timer.timeout.connect(self.render_preview)
+        self._loading_text=False
         # v0.0.21: live file-size preview. ``size_estimator(dialog, done)`` renders the figure as it
         # would be exported (in the background) and calls ``done(result, error)``.
         self._size_estimator=size_estimator
@@ -68,8 +79,13 @@ class PublicationDialog(QDialog):
             key=(str(path.parent),path.stem)
             if key not in best or rank[path.suffix.lower()]<rank[best[key].suffix.lower()]:best[key]=path
         self.choices.extend(({'kind':'report','path':str(f)},'Result · '+f.name) for f in best.values())
-        root=QVBoxLayout(self)
+        outer=QHBoxLayout(self)
+        outer.setSpacing(12)
+        left_host=QWidget()
+        root=QVBoxLayout(left_host)
+        root.setContentsMargins(0,0,0,0)
         root.setSpacing(10)
+        outer.addWidget(left_host,5)
         layout_box=QGroupBox('Page')
         layout_form=QFormLayout(layout_box)
         self.layout_mode=QComboBox()
@@ -81,6 +97,20 @@ class PublicationDialog(QDialog):
         self.layout_mode.setCurrentIndex(max(0,self.layout_mode.findData(
             self.preset_name if self.preset_name in BUILTIN_MODES else 'custom')))
         layout_form.addRow('Format',self.layout_mode)
+        # v0.0.41: the figure rules of a journal (width, text sizes, panel letters, resolution)
+        from ..core import journals
+        self.journal=QComboBox()
+        self.journal.setObjectName('ExportJournalV0041')
+        self.journal.addItem('None (my own sizes)','')
+        for key,rules in journals.PUBLISHERS.items():
+            self.journal.addItem(rules['label'],key)
+        self.journal.setToolTip('Apply the figure rules of a journal: column widths, text sizes, panel letters, '
+                                'resolution. You can still change everything afterwards.')
+        self.journal_note=QLabel('')
+        self.journal_note.setObjectName('hint')
+        self.journal_note.setWordWrap(True)
+        layout_form.addRow('Journal',self.journal)
+        layout_form.addRow('',self.journal_note)
         size_row=QHBoxLayout()
         self.page_width=QDoubleSpinBox();self.page_height=QDoubleSpinBox()
         for box,value in ((self.page_width,self.preset.get('width_mm',86)),
@@ -125,6 +155,7 @@ class PublicationDialog(QDialog):
         self.panel_letters.setChecked(False)   # v34: off by default
         layout_form.addRow('',self.panel_letters)
         root.addWidget(layout_box)
+        text_box=self._build_text_box()          # shown under the preview (right)
         self.double=QCheckBox('Two independent images')
         self.double.setVisible(False) # API compatibility
         self.transparent=QCheckBox('Transparent background')
@@ -193,6 +224,25 @@ class PublicationDialog(QDialog):
         root.addLayout(bottom)
         self._ok_button=buttons.button(QDialogButtonBox.StandardButton.Ok)
         self._formats_changed()
+        # v0.0.41: the live preview on the right
+        from .export_preview import ExportPreview
+        preview_box=QGroupBox('Preview')
+        preview_layout=QVBoxLayout(preview_box)
+        self.preview=ExportPreview()
+        self.preview.moved.connect(self._element_moved)
+        self.preview.picked.connect(self._element_picked)
+        preview_layout.addWidget(self.preview,1)
+        preview_hint=QLabel('Drag a scale bar, colour bar, the scan parameters, a title, a letter or a whole image to '
+                            'move it. Double-click one to change its font.')
+        preview_hint.setObjectName('hint')
+        preview_hint.setWordWrap(True)
+        preview_layout.addWidget(preview_hint)
+        right=QVBoxLayout()
+        right.addWidget(preview_box,1)
+        right.addWidget(text_box)
+        outer.addLayout(right,4)
+        self.setMinimumWidth(1240)
+        self.journal.currentIndexChanged.connect(self._journal_changed)
         saved=self.preset.get('layout')
         if isinstance(saved,dict):
             try:self.apply_layout(saved)
@@ -203,8 +253,8 @@ class PublicationDialog(QDialog):
 
     # ---- v0.0.21: live file-size preview
     def _watch_for_size(self):
-        """Re-estimate the file size whenever any export setting changes (new panels included)."""
-        if self._size_estimator is None:return
+        """Re-estimate the file size and redraw the preview whenever any export setting changes (new panels
+        included)."""
         for widget in self.findChildren(QWidget):
             key=id(widget)
             if key in self._size_watched:continue
@@ -223,6 +273,7 @@ class PublicationDialog(QDialog):
                 pass
 
     def schedule_size_estimate(self,*_):
+        self.schedule_preview()
         timer=getattr(self,'_size_timer',None)
         if timer is None or self._size_estimator is None or self._size_closed:return
         timer.start()
@@ -270,7 +321,228 @@ class PublicationDialog(QDialog):
         self._size_closed=True
         try:self._size_timer.stop()
         except Exception:pass
+        try:self._preview_timer.stop()
+        except Exception:pass
+        if self._preview_dir is not None:
+            import shutil
+            shutil.rmtree(self._preview_dir,ignore_errors=True)
+            self._preview_dir=None
         super().done(result)
+
+    # ---- v0.0.41: spacing and text of every element
+    def _step_row(self,spin):
+        row=QHBoxLayout()
+        row.setSpacing(4)
+        minus=QToolButton();minus.setText('−');minus.setToolTip('Less')
+        plus=QToolButton();plus.setText('+');plus.setToolTip('More')
+        minus.setAutoRepeat(True);plus.setAutoRepeat(True)
+        minus.clicked.connect(spin.stepDown);plus.clicked.connect(spin.stepUp)
+        row.addWidget(minus);row.addWidget(spin,1);row.addWidget(plus)
+        return row
+
+    def _build_text_box(self):
+        from ..core.export_layout import TEXT_ELEMENTS
+        box=QGroupBox('Spacing and text')
+        box.setObjectName('ExportSpacingTextV0041')
+        form=QFormLayout(box)
+        self.gap=QDoubleSpinBox();self.gap.setObjectName('ExportGapV0041')
+        self.gap.setRange(0,60);self.gap.setDecimals(1);self.gap.setSingleStep(0.5);self.gap.setSuffix(' mm')
+        self.gap.setValue(self.options['gap_mm'])
+        self.gap.setToolTip('Space between the images of the page (a scan and a plot, two scans …)')
+        self.cb_gap=QDoubleSpinBox();self.cb_gap.setObjectName('ExportColorbarGapV0041')
+        self.cb_gap.setRange(0,40);self.cb_gap.setDecimals(1);self.cb_gap.setSingleStep(0.5);self.cb_gap.setSuffix(' mm')
+        self.cb_gap.setValue(self.options['colorbar_gap_mm'])
+        self.cb_gap.setToolTip('Extra space between a colour bar and the next image or plot')
+        self.gap.valueChanged.connect(lambda v:self._set_option('gap_mm',float(v)))
+        self.cb_gap.valueChanged.connect(lambda v:self._set_option('colorbar_gap_mm',float(v)))
+        form.addRow('Between images',self._step_row(self.gap))
+        form.addRow('After a colour bar',self._step_row(self.cb_gap))
+        self.text_element=QComboBox();self.text_element.setObjectName('ExportTextElementV0041')
+        for key,label in TEXT_ELEMENTS:
+            self.text_element.addItem(label,key)
+        self.text_element.currentIndexChanged.connect(self._load_text_controls)
+        form.addRow('Text of',self.text_element)
+        font_row=QHBoxLayout()
+        self.text_own_family=QCheckBox('Own font')
+        self.text_family=QFontComboBox()
+        self.text_family.setEnabled(False)
+        self.text_own_family.toggled.connect(self.text_family.setEnabled)
+        font_row.addWidget(self.text_own_family);font_row.addWidget(self.text_family,1)
+        form.addRow('Font',font_row)
+        self.text_size=QDoubleSpinBox();self.text_size.setObjectName('ExportTextSizeV0041')
+        self.text_size.setRange(0,72);self.text_size.setDecimals(1);self.text_size.setSingleStep(0.5)
+        self.text_size.setSuffix(' pt');self.text_size.setSpecialValueText('automatic')
+        self.text_size.setToolTip('Size on the printed page; automatic follows the size of the page')
+        form.addRow('Size',self._step_row(self.text_size))
+        self.text_color=ColorField('', 'Text colour')
+        form.addRow('Colour',self.text_color)
+        flags=QHBoxLayout()
+        self.text_bold=QCheckBox('Bold');self.text_italic=QCheckBox('Italic');self.text_underline=QCheckBox('Underline')
+        for w in (self.text_bold,self.text_italic,self.text_underline):flags.addWidget(w)
+        flags.addStretch(1)
+        form.addRow('',flags)
+        for signal in (self.text_own_family.toggled,self.text_family.currentFontChanged,self.text_size.valueChanged,
+                       self.text_color.changed,self.text_bold.toggled,self.text_italic.toggled,
+                       self.text_underline.toggled):
+            signal.connect(self._store_text_controls)
+        reset=QPushButton('Put moved elements back')
+        reset.setObjectName('ExportResetOffsetsV0041')
+        reset.setToolTip('Every element dragged on the preview goes back to its automatic place')
+        reset.clicked.connect(self.reset_offsets)
+        form.addRow('',reset)
+        return box
+
+    def _set_option(self,key,value):
+        self.options[key]=value
+        self.schedule_size_estimate()
+
+    def _load_text_controls(self,*_):
+        self._loading_text=True
+        try:
+            font=self.options['fonts'].get(self.text_element.currentData(),{})
+            self.text_own_family.setChecked(bool(font.get('family')))
+            if font.get('family'):self.text_family.setCurrentFont(QFont(font['family']))
+            self._shown_family=(font.get('family',''),self.text_family.currentFont().family())
+            self.text_size.setValue(float(font.get('size_pt') or 0))
+            self.text_color.setText(font.get('color',''))
+            self.text_bold.setChecked(bool(font.get('bold')))
+            self.text_italic.setChecked(bool(font.get('italic')))
+            self.text_underline.setChecked(bool(font.get('underline')))
+        finally:
+            self._loading_text=False
+
+    def _store_text_controls(self,*_):
+        if self._loading_text:return
+        element=self.text_element.currentData()
+        font=dict(self.options['fonts'].get(element,{}))
+        for key in ('family','size_pt','color','bold','italic','underline'):font.pop(key,None)
+        if self.text_own_family.isChecked():
+            shown=self.text_family.currentFont().family()
+            stored,substitute=getattr(self,'_shown_family',('',''))
+            # a journal's font missing on this computer (Arial) keeps its name: the file uses it where it exists
+            font['family']=stored if stored and shown==substitute else shown
+        if self.text_size.value()>0:font['size_pt']=float(self.text_size.value())
+        if self.text_color.text().strip():font['color']=self.text_color.text().strip()
+        for key,box in (('bold',self.text_bold),('italic',self.text_italic),('underline',self.text_underline)):
+            if box.isChecked():font[key]=True
+        if element=='letter' and not self.text_bold.isChecked():font['bold']=False
+        if font:self.options['fonts'][element]=font
+        else:self.options['fonts'].pop(element,None)
+        self._check_journal()
+        self.schedule_size_estimate()
+
+    def _element_moved(self,element,dx,dy):
+        old=self.options['offsets'].get(element,[0.,0.])
+        new=[round(old[0]+dx,2),round(old[1]+dy,2)]
+        if abs(new[0])+abs(new[1])<1e-6:self.options['offsets'].pop(element,None)
+        else:self.options['offsets'][element]=new
+        self.schedule_size_estimate()
+
+    def _element_picked(self,element):
+        kind=element.split('.',1)[1] if '.' in element else ''
+        index=self.text_element.findData(kind)
+        if index>=0:
+            self.text_element.setCurrentIndex(index)
+            self.text_size.setFocus()
+
+    def reset_offsets(self):
+        self.options['offsets']={}
+        self.schedule_size_estimate()
+
+    def export_options(self)->dict:
+        """Spacing, moved elements and fonts, for :func:`export_publication` (``options=``)."""
+        from ..core.export_layout import clean_options
+        return clean_options(self.options)
+
+    def set_options(self,options):
+        from ..core.export_layout import clean_options
+        self.options=clean_options(options)
+        for spin,key in ((self.gap,'gap_mm'),(self.cb_gap,'colorbar_gap_mm')):
+            spin.blockSignals(True);spin.setValue(self.options[key]);spin.blockSignals(False)
+        self._load_text_controls()
+        self.schedule_size_estimate()
+
+    # ---- v0.0.41: journal rules
+    def _journal_changed(self,*_):
+        from ..core import journals
+        key=self.journal.currentData() or ''
+        self.journal_key=key
+        if not key:
+            self.journal_note.setText('')
+            return
+        rules=journals.PUBLISHERS[key]
+        double=self._n_panels()>1 or self.page_width.value()>120
+        width=rules['double_mm'] if double else rules['single_mm']
+        if self.layout_mode.currentData()!='custom':
+            self.layout_mode.setCurrentIndex(max(0,self.layout_mode.findData('custom')))
+        ratio=self.page_height.value()/max(1.,self.page_width.value())
+        self.page_width.setValue(width)
+        self.page_height.setValue(min(rules['max_height_mm'],round(width*ratio,1)))
+        self.page_dpi.setValue(max(self.page_dpi.value(),int(rules['dpi'])))
+        self.preset['font_size_pt']=float(rules['font_pt'])
+        fonts=journals.profile(key,'single')['layout']['options']['fonts']
+        self.options['fonts']={k:dict(v) for k,v in fonts.items()}
+        self.panel_letters.setChecked(self._n_panels()>1)
+        self._load_text_controls()
+        self._check_journal()
+        self.schedule_size_estimate()
+
+    def _check_journal(self):
+        from ..core import journals
+        key=self.journal_key
+        if not key:
+            self.journal_note.setText('');return
+        preset={'width_mm':self.page_width.value(),'height_mm':self.page_height.value(),'dpi':self.page_dpi.value(),
+                'font_size_pt':min([float(f['size_pt']) for e,f in self.options['fonts'].items()
+                                    if f.get('size_pt') and e!='letter'] or [self.preset.get('font_size_pt',9)])}
+        problems=journals.check(preset,key)
+        note=journals.PUBLISHERS[key]['note']
+        self.journal_note.setText(note+('\nNot within the rules: '+' '.join(problems) if problems
+                                       else '\nThe page follows these rules.'))
+
+    # ---- v0.0.41: live preview
+    def schedule_preview(self,*_):
+        timer=getattr(self,'_preview_timer',None)
+        if timer is not None and not self._size_closed and hasattr(self,'preview'):
+            timer.start()
+
+    def _preview_specs(self):
+        specs=self.selection()
+        if not specs:return None
+        if self._spec_preparer is not None:
+            return self._spec_preparer(self,specs)
+        from ..core.models import ImageStyle
+        for spec in specs:
+            spec.setdefault('style',ImageStyle())
+            spec.setdefault('steps',[])
+        return specs
+
+    def render_preview(self):
+        """Draw the figure as it will be exported, at screen resolution, and list where each element is."""
+        if self._size_closed or not hasattr(self,'preview'):return
+        try:
+            specs=self._preview_specs()
+            if not specs:
+                self.preview.set_message('Choose at least one image.');return
+            import tempfile
+            from ..core.export_layout import export_publication
+            if self._preview_dir is None:
+                self._preview_dir=Path(tempfile.mkdtemp(prefix='spm_export_preview_'))
+            preset=dict(self.resolved_preset())
+            width_in=max(0.5,float(preset['width_mm'])/25.4)
+            preset['dpi']=int(max(40,min(220,(max(360,self.preview.width())*1.4)/width_in)))
+            report=[]
+            for old in self._preview_dir.glob('preview*.png'):
+                try:old.unlink()
+                except OSError:pass
+            target=self._preview_dir/'preview.png'
+            written=export_publication(self.scan,specs,target,preset,transparent=self.transparent_background(),
+                               arrangement=self.arrangement() if len(specs)>=2 else 'row',
+                               panel_letters=self.letters_enabled(),columns=self.columns(),
+                               options=self.export_options(),report=report)
+            self.preview.set_figure(QImage(str(written or target)),report,self.transparent_background())
+        except Exception as exc:
+            self.preview.set_message(f'No preview: {exc}')
 
     # ---- panels
     def _panel_scan(self,index):
@@ -528,7 +800,8 @@ class PublicationDialog(QDialog):
     def resolved_preset(self):
         from ..core.presets import validate_export
         return validate_export({**{k:v for k,v in self.preset.items() if k!='layout'},'schema_version':1,
-            'name':self.layout_mode.currentData(),
+            'name':self.layout_mode.currentData() if not str(self.preset_name).startswith('journal_')
+            else self.preset_name,
             'width_mm':self.page_width.value(),'height_mm':self.page_height.value(),
             'dpi':self.page_dpi.value()})
 
@@ -624,9 +897,12 @@ class PublicationDialog(QDialog):
                 item.update(source='result',result=Path(str(choice.get('path',''))).stem,
                             colorbar_source=str(fields['colorbar_source'].currentData() or ''))
             panels.append(item)
-        return {'arrangement':self.arrangement(),'columns':int(self.grid_columns.value()),
-                'panel_letters':self.panel_letters.isChecked(),'transparent':self.transparent.isChecked(),
-                'formats':self.formats() or ['svg'],'panels':panels}
+        out={'arrangement':self.arrangement(),'columns':int(self.grid_columns.value()),
+             'panel_letters':self.panel_letters.isChecked(),'transparent':self.transparent.isChecked(),
+             'formats':self.formats() or ['svg'],'panels':panels,
+             'options':self.export_options()}                      # v0.0.41
+        if self.journal_key:out['journal']=self.journal_key
+        return out
 
     def apply_layout(self,layout:dict):
         """Rebuild the figure of a saved export profile on the scan that is open now."""
@@ -657,13 +933,13 @@ class PublicationDialog(QDialog):
             if panel.get('source','channel')=='channel':
                 target=next((i for i in range(image.count())
                              if (image.itemData(i) or {}).get('channel')==panel.get('channel')),-1)
-                if target<0:missing.append(f"channel {panel.get('channel','?')}")
+                if target<0 and panel.get('channel'):missing.append(f"channel {panel['channel']}")
             else:
                 fragment=str(panel.get('result','')).lower()
                 target=next((i for i in range(image.count())
                              if (image.itemData(i) or {}).get('kind')=='report'
                              and fragment and fragment in Path(str(image.itemData(i).get('path',''))).stem.lower()),-1)
-                if target<0:missing.append(f"result {panel.get('result','?')}")
+                if target<0 and panel.get('result'):missing.append(f"result {panel['result']}")
             if target>=0:image.setCurrentIndex(target)
             self._set_defaults(index)
             fields['trace'].setCurrentIndex(max(0,fields['trace'].findData(panel.get('trace','forward'))))
@@ -684,6 +960,15 @@ class PublicationDialog(QDialog):
             self._refresh_parameter_summary(index)
             self._bar_changed(index)
         self._layout_changed()
+        # v0.0.41: spacing, moved elements, fonts and the journal of the profile
+        if 'options' in layout:
+            self.set_options(layout['options'])
+        if layout.get('journal'):
+            self.journal.blockSignals(True)
+            self.journal.setCurrentIndex(max(0,self.journal.findData(layout['journal'])))
+            self.journal.blockSignals(False)
+            self.journal_key=self.journal.currentData() or ''
+            self._check_journal()
         if missing:
             self.profile_status.setText('Not available on this scan, replaced by a default: '+', '.join(dict.fromkeys(missing)))
 

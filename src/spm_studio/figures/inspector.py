@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComb
                                QVBoxLayout, QWidget, QWidgetAction)
 
 from . import model, paint, presets
+from ..shared.color_picker import get_color   # v0.0.41: one colour selector with saved palettes, everywhere
 
 SWATCHES = ['#000000', '#444444', '#9aa6b2', '#ffffff', '#1f4e79', '#4a90c2', '#c8102e', '#d08c00',
             '#2a7f62', '#6b4c9a', '#7f4f24', '#e8eef5', '#0072b2', '#d55e00', '#009e73', '#cc79a7']
@@ -155,7 +156,7 @@ class ColorButton(QToolButton):
 
     def _dialog(self):
         start = paint.qcolor(self.value) if self.value and not paint.is_clear(self.value) else QColor('#1f4e79')
-        color = QColorDialog.getColor(start, self.window(), 'Colour', QColorDialog.ColorDialogOption.ShowAlphaChannel)
+        color = get_color(start, self.window(), 'Colour', QColorDialog.ColorDialogOption.ShowAlphaChannel)
         if color.isValid():
             text = color.name(QColor.NameFormat.HexRgb)
             if color.alpha() < 255:
@@ -884,6 +885,16 @@ class Inspector(QScrollArea):
         sizes.addItem('Page size…', None)
         for label, w, h in PAGE_SIZES:
             sizes.addItem(label, (w, h))
+        # v0.0.41: the journal profiles of Export (same rules: ACS, Nature, Science, Beilstein, Wiley, Small)
+        from ..core import journals
+        sizes.insertSeparator(sizes.count())
+        for key, rules in journals.PUBLISHERS.items():
+            for name, layout_key in (('single column', 'single'), ('square', 'square'),
+                                     ('scan + plot', 'scan_plot'), ('multi-panel', 'multi')):
+                preset = journals.profile(key, layout_key)
+                w, h = preset['width_mm'], preset['height_mm']
+                sizes.addItem(f'{rules["label"]} · {name} · {w:g} × {h:g} mm', (w, h))
+                sizes.setItemData(sizes.count() - 1, rules['note'], Qt.ItemDataRole.ToolTipRole)
 
         def resize(index):
             data = sizes.itemData(index)

@@ -207,11 +207,31 @@ def validate_export_layout(layout):
             item['parameters'] = {'enabled': bool(box.get('enabled', True)), 'corner': corner,
                                   'keys': keys, 'color': str(box.get('color', '#ffffff'))[:40],
                                   'background': bool(box.get('background', True))}
+            # v0.0.41: own text, font, size, bold / italic / underline, kind of box
+            if isinstance(box.get('text'), str):
+                item['parameters']['text'] = box['text'][:2000]
+            if isinstance(box.get('family'), str):
+                item['parameters']['family'] = box['family'][:80]
+            if type(box.get('size_pt')) in (int, float) and 0 <= box['size_pt'] <= 72:
+                item['parameters']['size_pt'] = float(box['size_pt'])
+            for flag in ('bold', 'italic', 'underline'):
+                if flag in box:
+                    item['parameters'][flag] = bool(box[flag])
+            if box.get('box') in ('translucent', 'solid', 'none'):
+                item['parameters']['box'] = box['box']
+            if isinstance(box.get('bg_color'), str):
+                item['parameters']['bg_color'] = box['bg_color'][:40]
         if item.get('source', 'channel') not in ('channel', 'result'):
             raise ValueError('layout panel source must be channel or result')
         item.setdefault('source', 'channel')
         clean.append(item)
     out['panels'] = clean
+    # v0.0.41: spacing, elements moved on the preview, fonts of the elements
+    if layout.get('options') is not None:
+        from .export_layout import clean_options
+        out['options'] = clean_options(layout['options'])
+    if isinstance(layout.get('journal'), str) and len(layout['journal']) <= 40:
+        out['journal'] = layout['journal']
     return out
 
 
