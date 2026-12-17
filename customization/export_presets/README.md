@@ -70,6 +70,8 @@ for what the dialog does not offer.
 | `transparent` | `true` / `false`: no page background (PNG, SVG, PDF). |
 | `formats` | Any of `svg`, `pdf`, `png`, `jpg`. |
 | `panels` | 1 to 12 images, in reading order (left → right, top → bottom). |
+| `options` | *(v0.0.41, optional)* the page as arranged in the Export window: `{"gap_mm": 4, "colorbar_gap_mm": 0, "offsets": {"p0.scalebar": [-3.5, 2.0]}, "fonts": {"scalebar": {"family": "Arial", "size_pt": 7, "color": "#000000", "bold": false, "italic": false, "underline": false}}}`. `gap_mm` (0–60): space between images; `colorbar_gap_mm` (0–40): extra space after a colour bar; `offsets`: elements moved on the preview, in mm (x right, y down), keys `p<i>` (the whole image *i*, from 0) or `p<i>.scalebar`, `.colorbar`, `.params`, `.title`, `.letter`; `fonts`: per kind of text `scalebar`, `colorbar`, `params`, `title`, `letter` (`size_pt` 3–72; `letter` also takes `"upper": true` for A, B, C). |
+| `journal` | *(v0.0.41, optional)* `acs`, `nature`, `science`, `beilstein`, `wiley` or `small`: the journal whose rules the page follows (shown and checked in Export). |
 
 | Panel key | Values |
 |---|---|
@@ -82,7 +84,7 @@ for what the dialog does not offer.
 | `unit` | Unit shown in `[ ]`; empty = automatic SI prefix. |
 | `show_colorbar`, `colorbar_position` | `true`/`false`; `below`, `right`, `left`, `none`. |
 | `show_scale_bar`, `scale_bar_color`, `scale_bar_position` | `true`/`false`; `#RRGGBB`; `bottom_right`, `bottom_left`, `top_right`, `top_left`. |
-| `parameters` | Optional box of measurement parameters written on the image: `{"enabled": true, "corner": "top_left", "keys": ["p2.bias", "p2.setpoint", "p2.z_offset"], "color": "#ffffff", "background": true}`. Keys: `bias`, `setpoint`, `feedback`, `time_per_line`, `size`, `pixels`, `date`, `temperature`, `amplitude`, and per Multipass pass `pN.bias`, `pN.setpoint`, `pN.z_offset`, `pN.playback`, `pN.playback_offset`, `pN.time_per_line`, `pN.speed_ratio`, `pN.bol_delay`, `pN.eol_delay`; `pass.bias` etc. means *the pass of this panel's channel*. `keys: null` = default (bias + setpoint, or the pass's bias, setpoint and Δz). A corner shared with the scale bar is moved off it. |
+| `parameters` | Optional box of measurement parameters written on the image: `{"enabled": true, "corner": "top_left", "keys": ["p2.bias", "p2.setpoint", "p2.z_offset"], "color": "#ffffff", "background": true}`. Keys: `bias`, `setpoint`, `feedback`, `time_per_line`, `size`, `pixels`, `date`, `temperature`, `amplitude`, and per Multipass pass `pN.bias`, `pN.setpoint`, `pN.z_offset`, `pN.playback`, `pN.playback_offset`, `pN.time_per_line`, `pN.speed_ratio`, `pN.bol_delay`, `pN.eol_delay`; `pass.bias` etc. means *the pass of this panel's channel*. `keys: null` = default (bias + setpoint, or the pass's bias, setpoint and Δz). A corner shared with the scale bar is moved off it. v0.0.41 also: `text` (your own text, lines separated by `\n`, replaces the values), `family`, `size_pt` (0 = automatic), `bold`, `italic`, `underline`, `box` (`translucent`, `solid`, `none`) and `bg_color` (colour of a solid box). |
 
 Processing, colormap and contrast are **not** stored here: each image uses the display set on its
 scan (apply a profile first). Do not add other keys: unknown keys are dropped when the file is read.
@@ -99,3 +101,12 @@ click **Export**: the dialog opens with the saved figure.
 ## Share
 
 **Settings › Library › Export profiles › Export…** → one `.zip`; a colleague uses **Import…**.
+
+## Journal profiles (built in)
+
+The *Figure* list of the top bar ends with four profiles per journal — *Single column — scan*, *Square — scan*,
+*Scan + plot — double column*, *Multi-panel — double column* — for ACS, Nature, Science, Beilstein J.
+Nanotechnol., Wiley and Small. They are built into SPM Studio (no file needed) and follow each publisher's published
+figure rules (widths, smallest and largest text, panel letters, resolution; see `spm_studio/core/journals.py` for
+the values and their sources). Check the journal's current guide before submitting: rules change.
+

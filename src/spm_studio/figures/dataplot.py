@@ -121,7 +121,8 @@ def figure(table, spec=None, plot_config=None, *, dpi=None):
         ax = fig.add_subplot()
         kind = spec['kind']
         if kind == 'histogram':
-            colours = list(PAPER['cycle'])
+            from ..core.palettes import default_colors
+            colours = default_colors()
             pooled = [table.column(n).numbers() for n in spec['y']]
             finite = np.concatenate([v[np.isfinite(v)] for v in pooled]) if pooled else np.zeros(0)
             if not finite.size:

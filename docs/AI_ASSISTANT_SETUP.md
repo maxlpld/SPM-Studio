@@ -12,12 +12,19 @@ connect several at once and switch between them in the message box.
 | Way | For whom | What the AI can do |
 |---|---|---|
 | **Sign in with your browser** — Claude, ChatGPT | You have a Claude or ChatGPT subscription | Reads and changes the files of the project a chat is in (asks for anything else) |
-| **A cloud AI with an API key** — Anthropic, OpenAI, Google Gemini, OpenRouter, Mistral, DeepSeek, or any server that speaks the usual chat API | You have an API key | Answers in the chat; a file it writes is saved after your click |
+| **A cloud AI with an API key** — Anthropic, OpenAI, Google Gemini, Mistral, GitHub Models, OpenRouter, DeepSeek, xAI, Groq, or any server that speaks the usual chat API | You have an API key | Answers in the chat; a file it writes is saved after your click |
 | **A local AI** — Ollama, LM Studio, llama.cpp, or any local server | You run a model on this computer | The same; nothing leaves the computer |
 
-**Browser sign-in.** SPM Studio uses the provider's own command-line program (Claude Code for Claude, Codex for
-ChatGPT). *Install…* shows the provider's one-line install command; *Sign in…* opens a terminal where that
-program signs you in through your browser. The program keeps the sign-in; SPM Studio never sees it.
+**Browser sign-in, no terminal (v0.0.41).** SPM Studio uses the provider's own command-line program (Claude Code
+for Claude, Codex for ChatGPT) but runs it hidden: *Install…* installs it in a small window that shows the
+progress, *Sign in…* opens your browser on the provider's page. If the browser does not open, the window shows the
+link; if the provider gives a code to paste back, the window has a field for it. The program keeps the sign-in;
+SPM Studio never sees it.
+
+**Key page (Gemini, Mistral, GitHub Models, OpenRouter, DeepSeek, xAI, Groq).** These providers sign in through
+their web page only to make an API key (their own sign-in programs need a terminal). *Connect…* opens the key page
+in your browser; create a key there and paste it once in the window. GitHub Models needs a token with
+*Models: read*.
 
 **API keys** are kept in the system keyring (a private file of your account when the computer has none), never
 in a settings file.

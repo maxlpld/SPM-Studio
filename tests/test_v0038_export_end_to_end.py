@@ -96,7 +96,8 @@ def test_the_export_button_writes_the_files(app, home, monkeypatch, folder_name)
             for fmt in formats:
                 written = suggested.with_suffix('.' + fmt)
                 assert written.is_file() and written.stat().st_size > 500, written
-                assert Path(str(written) + '.provenance.json').is_file()
+                from spm_studio.core.backup import provenance_path
+                assert provenance_path(written).is_file()   # v0.0.41: in backup/export/
         assert sizes and all('not available' not in t and ('SVG' in t or 'PDF' in t) for t in sizes[:2]), sizes
         # a single channel as numbers, the same way
         monkeypatch.setattr(mw.QFileDialog, 'getSaveFileName', staticmethod(

@@ -73,10 +73,14 @@ def write_json_atomic(path: Path, data: dict, *, backup: bool = True) -> Path:
             pass
     if backup and path.is_file():
         try:
-            bak = path.with_name(path.name + '.bak')
+            bak = backup_file(path)
+            bak.parent.mkdir(parents=True, exist_ok=True)
             if bak.exists():
                 bak.unlink()
             os.replace(path, bak)
+            old = path.with_name(path.name + '.bak')         # 0.0.40 and earlier kept it beside the file
+            if old != bak and old.exists():
+                old.unlink()
         except OSError:
             pass
     # Windows: a virus scanner may hold the target for a moment.
@@ -91,10 +95,25 @@ def write_json_atomic(path: Path, data: dict, *, backup: bool = True) -> Path:
     return path
 
 
-def read_json(path: Path) -> dict | None:
-    """The file, or its ``.bak`` copy when the file is damaged (e.g. power cut while writing)."""
+def backup_file(path: Path) -> Path:
+    """Where the previous state of a JSON file is kept: ``backup/project/`` of the project folder for a project file
+    (v0.0.41), beside the file for the files of the recovery folder."""
     path = Path(path)
-    for candidate in (path, path.with_name(path.name + '.bak')):
+    if path.name == PROJECT_FILE:
+        from . import backup
+        return backup.ensure(path.parent, 'project') / (path.name + '.bak')
+    return path.with_name(path.name + '.bak')
+
+
+def read_json(path: Path) -> dict | None:
+    """The file, or its previous state when the file is damaged (e.g. power cut while writing)."""
+    path = Path(path)
+    candidates = [path]
+    if path.name == PROJECT_FILE:
+        from . import backup
+        candidates.append(backup.folder(path.parent, 'project') / (path.name + '.bak'))
+    candidates.append(path.with_name(path.name + '.bak'))
+    for candidate in candidates:
         try:
             data = json.loads(candidate.read_text(encoding='utf8'))
             if isinstance(data, dict):

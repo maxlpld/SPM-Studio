@@ -17,6 +17,11 @@ class ImageView(QWidget):
     roiEdited = Signal()
     deleteSelectedRequested = Signal()
     roiSelected = Signal(int)     # v0.0.11: a click on a line / region selects it
+    # v0.0.41: several lines / regions selected (Hand tool, selection box, Ctrl+A), copy and paste
+    selectionChanged = Signal(list)
+    copyRequested = Signal()
+    pasteRequested = Signal()
+    selectAllRequested = Signal()
 
     def __init__(self,parent=None):
         super().__init__(parent)
@@ -58,6 +63,11 @@ class ImageView(QWidget):
         # v0.0.11: every line keeps its colour for its whole life (deleting another line
         # renumbers the names L1, L2 … but never recolours the remaining lines).
         self.line_colors = {}
+        # v0.0.41: Hand tool, several selected items, constrained drawing (Shift: 0°/90°, Ctrl: same length)
+        self.selected_set = set()
+        self._move = None                # {'start': (col,row), 'orig': {index: points}} while the Hand drags
+        self._band = None                # rubber-band selection start (screen) while the Hand draws a box
+        self._shift_pending = None       # Shift press on the line tool: a click extends, a drag draws snapped
 
     def set_scan(self,image:QImage,data,geometry:Geometry,style:ImageStyle,bounds,channel,unit,
                  *,preserve_view=False,display_zero=False):
@@ -135,6 +145,8 @@ class ImageView(QWidget):
         self.update()
 
     def set_roi_tool(self,tool):
+        if tool!=self.tool:
+            self._move=None;self._band=None
         self.tool = tool
         self.drag_start = None
         self.drag_current = None
@@ -188,6 +200,180 @@ class ImageView(QWidget):
         turn=(absolute-before+180)%360-180
         return absolute,turn
 
+    # ------------------------------------------------------------ v0.0.41: constrained drawing
+    def _pixel_scale(self):
+        """Physical size of one pixel along x and y (1, 1 without calibration): angles and lengths are physical."""
+        try:
+            ny,nx=self.geometry.shape
+            if self.geometry.size_m and self.geometry.size_m[0] and self.geometry.size_m[1]:
+                return self.geometry.size_m[0]/nx,self.geometry.size_m[1]/ny
+        except Exception:
+            pass
+        return 1.,1.
+
+    def previous_line_length(self):
+        """Physical length of the most recently drawn line (all its segments), or ``None``."""
+        lines=[r for r in self.all_rois() if r.kind=='line']
+        if not lines:
+            return None
+        sx,sy=self._pixel_scale()
+        pts=lines[-1].points_px
+        return sum(math.hypot((b[0]-a[0])*sx,(b[1]-a[1])*sy) for a,b in zip(pts,pts[1:])) or None
+
+    def constrained_end(self,start,end,*,snap=False,same_length=False):
+        """End point (pixel col, row) of a new line from ``start`` towards ``end``.
+
+        ``snap`` (Shift): the line is exactly along the scan lines (0°, the x axis) or exactly across them (90°,
+        the y axis), whichever is nearer. ``same_length`` (Ctrl): exactly as long as the previous line. Both
+        together give a line of the same length along an axis."""
+        sx,sy=self._pixel_scale()
+        dx,dy=(end[0]-start[0])*sx,(end[1]-start[1])*sy
+        if snap:
+            if abs(dx)>=abs(dy):dy=0.
+            else:dx=0.
+        if same_length:
+            length=self.previous_line_length()
+            current=math.hypot(dx,dy)
+            if length and current>1e-12:
+                dx,dy=dx/current*length,dy/current*length
+        col,row=start[0]+dx/sx,start[1]+dy/sy
+        if self.geometry is not None:
+            ny,nx=self.geometry.shape
+            col=max(0.,min(nx-1.,col));row=max(0.,min(ny-1.,row))
+        return col,row
+
+    def _drag_end_pixel(self,position,mods):
+        """Where a line being drawn ends, modifiers applied (pixel coordinates)."""
+        p0=self._to_pixel(self.drag_start) if self.drag_start is not None else None
+        p1=self._to_pixel(position,clamp=True)
+        if p0 is None or p1 is None:
+            return p0,p1
+        snap=bool(mods & Qt.KeyboardModifier.ShiftModifier)
+        same=bool(mods & Qt.KeyboardModifier.ControlModifier)
+        if self.tool=='line' and (snap or same):
+            p1=self.constrained_end(p0,p1,snap=snap,same_length=same)
+        return p0,p1
+
+    # ------------------------------------------------------------ v0.0.41: Hand tool and several selected items
+    def set_roi_at(self,index,new):
+        """Replace the item ``index`` of ``all_rois()`` (its colour and name follow it)."""
+        if index<len(self.extra_rois):
+            self._replace_line('extra',index,self.extra_rois[index],new)
+        elif self.roi is not None and index==len(self.extra_rois):
+            self._replace_line('main',-1,self.roi,new)
+
+    def set_selection(self,indexes,*,emit=True):
+        items=self.all_rois()
+        self.selected_set={i for i in indexes if 0<=i<len(items)}
+        self.selected_roi_index=(max(self.selected_set) if self.selected_set else -1)
+        if emit:
+            self.selectionChanged.emit(sorted(self.selected_set))
+            if self.selected_roi_index>=0:
+                self.roiSelected.emit(self.selected_roi_index)
+        self.update()
+
+    def selected_indexes(self):
+        chosen=set(self.selected_set)
+        if self.selected_roi_index>=0:
+            chosen.add(self.selected_roi_index)
+        return sorted(i for i in chosen if 0<=i<len(self.all_rois()))
+
+    def _rois_in_band(self,a,b):
+        band=QRectF(a,b).normalized()
+        found=[]
+        for i,roi in enumerate(self.all_rois()):
+            pts=[self._to_screen(p) for p in roi.points_px]
+            if any(band.contains(p) for p in pts):
+                found.append(i)
+                continue
+            if roi.kind=='rectangle' and len(pts)==2 and band.intersects(QRectF(pts[0],pts[1]).normalized()):
+                found.append(i)
+                continue
+            for p,q in zip(pts,pts[1:]):                      # a segment crossing the box
+                steps=24
+                if any(band.contains(QPointF(p.x()+(q.x()-p.x())*k/steps,p.y()+(q.y()-p.y())*k/steps))
+                       for k in range(steps+1)):
+                    found.append(i)
+                    break
+        return found
+
+    def _hand_press(self,position,mods):
+        index=self.roi_at(position)
+        add=bool(mods & (Qt.KeyboardModifier.ControlModifier|Qt.KeyboardModifier.ShiftModifier))
+        if index is None:
+            self._band=position
+            if not add:
+                self.set_selection([],emit=True)
+            return
+        chosen=set(self.selected_indexes())
+        if add:
+            chosen ^= {index}
+        elif index not in chosen:
+            chosen={index}
+        self.set_selection(chosen)
+        start=self._to_pixel(position,clamp=True)
+        items=self.all_rois()
+        self._move={'start':start,'orig':{i:tuple(map(tuple,items[i].points_px)) for i in chosen},'moved':False}
+        self.setCursor(Qt.CursorShape.ClosedHandCursor)
+
+    def _hand_move(self,position):
+        if self._move is not None:
+            now=self._to_pixel(position,clamp=True)
+            if now is None or self._move['start'] is None:
+                return
+            dx,dy=now[0]-self._move['start'][0],now[1]-self._move['start'][1]
+            ny,nx=self.geometry.shape
+            # the whole group moves together and stays inside the scan
+            pts=[p for orig in self._move['orig'].values() for p in orig]
+            dx=max(-min(p[0] for p in pts),min(nx-1-max(p[0] for p in pts),dx))
+            dy=max(-min(p[1] for p in pts),min(ny-1-max(p[1] for p in pts),dy))
+            items=self.all_rois()
+            for i,orig in self._move['orig'].items():
+                if i<len(items):
+                    self.set_roi_at(i,ROI(items[i].kind,tuple((x+dx,y+dy) for x,y in orig)))
+            self._move['moved']=self._move['moved'] or abs(dx)+abs(dy)>0
+            self.update()
+        elif self._band is not None:
+            self.drag_current=position
+            self.update()
+
+    def _hand_release(self,position,mods):
+        if self._move is not None:
+            moved=self._move['moved']
+            self._move=None
+            self.setCursor(Qt.CursorShape.OpenHandCursor)
+            if moved:
+                self.roiEdited.emit()
+            return
+        if self._band is not None:
+            start,self._band=self._band,None
+            self.drag_current=None
+            if abs(position.x()-start.x())+abs(position.y()-start.y())>4:
+                found=set(self._rois_in_band(start,position))
+                if mods & (Qt.KeyboardModifier.ControlModifier|Qt.KeyboardModifier.ShiftModifier):
+                    found|=set(self.selected_indexes())
+                self.set_selection(found)
+            self.update()
+
+    def contextMenuEvent(self,event):
+        if self.image is None or self._result:
+            return super().contextMenuEvent(event)
+        from PySide6.QtWidgets import QMenu
+        index=self.roi_at(event.pos().toPointF() if hasattr(event.pos(),'toPointF') else QPointF(event.pos()))
+        if index is not None and index not in self.selected_indexes():
+            self.set_selection([index])
+        menu=QMenu(self)
+        chosen=self.selected_indexes()
+        copy=menu.addAction('Copy the selected lines and regions' if len(chosen)!=1 else 'Copy',
+                            self.copyRequested.emit)
+        copy.setShortcut('Ctrl+C');copy.setEnabled(bool(chosen))
+        paste=menu.addAction('Paste',self.pasteRequested.emit);paste.setShortcut('Ctrl+V')
+        menu.addAction('Select every line and region',self.selectAllRequested.emit).setShortcut('Ctrl+A')
+        menu.addSeparator()
+        remove=menu.addAction('Delete',self.deleteSelectedRequested.emit);remove.setShortcut('Delete')
+        remove.setEnabled(bool(chosen))
+        menu.exec(event.globalPos())
+
     # ------------------------------------------------------------ line identity (v0.0.11)
     @staticmethod
     def line_key(roi):
@@ -198,7 +384,9 @@ class ImageView(QWidget):
 
     def line_color_of(self,roi):
         """Persistent colour of a line: assigned once (first palette colour not in use)."""
-        from ..core.multi_profiles import line_color,LINE_COLORS
+        from ..core.multi_profiles import line_color
+        from ..core.palettes import default_colors
+        LINE_COLORS=default_colors()
         key=self.line_key(roi)
         style=self.line_styles.get(key)
         if style:
@@ -471,13 +659,14 @@ class ImageView(QWidget):
         appearance={i:(colour,name) for i,colour,name in self.line_appearance()}
         for roi_index,roi in enumerate(self.extra_rois + ([self.roi] if self.roi is not None else [])):
             painter.save()
-            painter.setPen(QPen(QColor('#ffffff') if roi_index==self.selected_roi_index else QColor('#ffda55'),2,Qt.PenStyle.DashLine))
+            painter.setPen(QPen(QColor('#ffffff') if (roi_index==self.selected_roi_index or roi_index in self.selected_set)
+                                else QColor('#ffda55'),2,Qt.PenStyle.DashLine))
             if roi.kind=='line':
                 # v32: every line has its own colour (and name once named in Line profiles)
                 line_style=self.line_styles.get(tuple(map(tuple,roi.points_px)))
                 colour,name=appearance[roi_index]
                 width=(line_style[2] if line_style and len(line_style)>2 else 2)
-                if roi_index==self.selected_roi_index:
+                if roi_index==self.selected_roi_index or roi_index in self.selected_set:
                     # selected line: white halo under its own colour (the colour never changes)
                     painter.setPen(QPen(QColor(255,255,255,200),width+4,Qt.PenStyle.SolidLine,
                                         Qt.PenCapStyle.RoundCap,Qt.PenJoinStyle.RoundJoin))
@@ -524,12 +713,28 @@ class ImageView(QWidget):
                     painter.drawText(QPointF(self._poly_cursor.x()+10,self._poly_cursor.y()+16),
                                      text+'   Shift+click: add segment · Ctrl: 15° steps')
                 painter.restore()
-        if self.drag_start and self.drag_current and self.tool != 'pan':
+        if self.tool=='hand' and self._band is not None and self.drag_current is not None:
+            painter.setPen(QPen(QColor('#71aee9'),1,Qt.PenStyle.DashLine))
+            painter.setBrush(QColor(113,174,233,40))
+            painter.drawRect(QRectF(self._band,self.drag_current).normalized())
+        elif self.drag_start and self.drag_current and self.tool not in ('pan','hand'):
             painter.setPen(QPen(QColor('#71aee9'),2,Qt.PenStyle.DashLine))
             if self.tool=='rectangle':
                 painter.drawRect(QRectF(self.drag_start,self.drag_current).normalized())
             elif self.tool=='line':
-                painter.drawLine(self.drag_start,self.drag_current)
+                from PySide6.QtWidgets import QApplication
+                mods=QApplication.keyboardModifiers()
+                p0,p1=self._drag_end_pixel(self.drag_current,mods)
+                end=self._to_screen(p1) if p1 is not None else self.drag_current
+                painter.drawLine(self.drag_start,end)
+                notes=[]
+                if mods & Qt.KeyboardModifier.ShiftModifier:notes.append('0°/90°')
+                if mods & Qt.KeyboardModifier.ControlModifier and self.previous_line_length():
+                    notes.append('same length')
+                hint=(' · '.join(notes)+'   ') if notes else ''
+                painter.setPen(QColor('#71aee9'))
+                painter.drawText(QPointF(end.x()+10,end.y()+16),
+                                 hint+'Shift: along / across the scan lines · Ctrl: as long as the last line')
         painter.end()
 
     def keyReleaseEvent(self,event):
@@ -549,10 +754,18 @@ class ImageView(QWidget):
             from PySide6.QtGui import QCursor
             self._poly_cursor=self.mapFromGlobal(QCursor.pos()).toPointF()
             self.update()
-        if event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace) and self.selected_roi_index >= 0:
+        if event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace) and (self.selected_roi_index >= 0 or
+                                                                        self.selected_set):
             self.deleteSelectedRequested.emit()
             event.accept()
             return
+        from PySide6.QtGui import QKeySequence
+        if event.matches(QKeySequence.StandardKey.Copy):
+            self.copyRequested.emit();event.accept();return
+        if event.matches(QKeySequence.StandardKey.Paste):
+            self.pasteRequested.emit();event.accept();return
+        if event.matches(QKeySequence.StandardKey.SelectAll):
+            self.selectAllRequested.emit();event.accept();return
         super().keyPressEvent(event)
 
     def wheelEvent(self,event):
@@ -593,17 +806,19 @@ class ImageView(QWidget):
         if self.image is None:return
         if event.button() in (Qt.MouseButton.LeftButton,Qt.MouseButton.MiddleButton):
             mods=event.modifiers()
+            if event.button()==Qt.MouseButton.LeftButton and self.tool=='hand':
+                self._hand_press(event.position(),mods)
+                return
             if (event.button()==Qt.MouseButton.LeftButton and self.tool=='line'
                     and mods & Qt.KeyboardModifier.ShiftModifier):
                 found=self._extendable_line()
                 if found is not None:
-                    target=self._poly_target(event.position(),found[2],
-                                             bool(mods & Qt.KeyboardModifier.ControlModifier))
-                    point=self._to_pixel(target,clamp=True)
-                    if point is not None:
-                        self.extend_line(point,found[0],found[1])
-                    self._poly_click=True
-                    self.drag_start=None
+                    # v0.0.41: a Shift+click still adds a segment; a Shift+drag draws a new line at 0° or 90°.
+                    # Which one it is is known at the release.
+                    self._shift_pending=(found,event.position(),bool(mods & Qt.KeyboardModifier.ControlModifier))
+                    self.drag_start=event.position()
+                    self.drag_current=event.position()
+                    self._origin_pan=QPointF(self.pan)
                     return
             if event.button()==Qt.MouseButton.LeftButton and self.tool!='pan':
                 self._edit=self._near_handle(event.position())
@@ -625,6 +840,12 @@ class ImageView(QWidget):
 
     def mouseMoveEvent(self,event):
         mods=event.modifiers()
+        if self.tool=='hand':
+            if self._move is None and self._band is None:
+                self.setCursor(Qt.CursorShape.OpenHandCursor if self.roi_at(event.position()) is not None
+                               else Qt.CursorShape.ArrowCursor)
+            self._hand_move(event.position())
+            return
         if self.tool=='line' and self.drag_start is None and self._edit is None \
                 and mods & Qt.KeyboardModifier.ShiftModifier:
             found=self._extendable_line()
@@ -658,8 +879,8 @@ class ImageView(QWidget):
         if self.drag_start is not None:
             self.drag_current=event.position()
             if self.tool in ('line','rectangle') and self.data is not None:
-                p0=self._to_pixel(self.drag_start)
-                p1=self._to_pixel(event.position(),clamp=True)
+                p0,p1=self._drag_end_pixel(event.position(),mods)
+                self._drag_mods=mods
                 if p0 and p1 and abs(p0[0]-p1[0])+abs(p0[1]-p1[1])>2:
                     self.roiPreview.emit(ROI('line' if self.tool=='line' else 'rectangle',(p0,p1)))
             if self.tool=='pan' or event.buttons() & Qt.MouseButton.MiddleButton:
@@ -671,6 +892,21 @@ class ImageView(QWidget):
         if self._poly_click:
             self._poly_click=False
             return
+        if self.tool=='hand' and event.button()==Qt.MouseButton.LeftButton:
+            self._hand_release(event.position(),event.modifiers())
+            return
+        if self._shift_pending is not None and event.button()==Qt.MouseButton.LeftButton:
+            found,where,ctrl=self._shift_pending
+            self._shift_pending=None
+            moved=math.hypot(event.position().x()-where.x(),event.position().y()-where.y())
+            if moved<4:                               # a click: the segment is added, as before
+                self.drag_start=self.drag_current=None
+                target=self._poly_target(where,found[2],ctrl)
+                point=self._to_pixel(target,clamp=True)
+                if point is not None:
+                    self.extend_line(point,found[0],found[1])
+                self.update()
+                return
         if self._edit is not None:
             self._edit_to(event.position())
             origin,index=self._edit[0],self._edit[1]
@@ -696,8 +932,7 @@ class ImageView(QWidget):
                 self.roi=ROI('point',(point,))
                 self.roiChanged.emit(self.roi)
         elif self.drag_start is not None and self.tool != 'pan' and self.data is not None:
-            p1=self._to_pixel(self.drag_start)
-            p2=self._to_pixel(event.position(),clamp=True)
+            p1,p2=self._drag_end_pixel(event.position(),event.modifiers())
             if p1 and p2 and abs(p1[0]-p2[0])+abs(p1[1]-p2[1])>2:
                 self.roi=ROI('rectangle' if self.tool=='rectangle' else 'line',(p1,p2))
                 if self.roi.kind=='line':

@@ -47,6 +47,22 @@ PROCESSING_PICTOGRAMS = {
     'threshold': '◐',
 }
 
+class _ClickLabel(QLabel):
+    """The name beside a processing pictogram; clicking it clicks the pictogram (v0.0.41)."""
+
+    def __init__(self, text, button, parent=None):
+        super().__init__(text, parent)
+        self._button = button
+        self.setWordWrap(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
+            self._button.click()
+        super().mouseReleaseEvent(event)
+
+
 class InspectorPanel(QWidget):
     selectionChanged=Signal()
     styleChanged=Signal()
@@ -118,7 +134,7 @@ class InspectorPanel(QWidget):
         dv.addRow(self.apply_all)
         root.addWidget(display)
         steps=QGroupBox('Processing')
-        steps.setToolTip('Non-destructive. Click a pictogram to append a step; double-click a step to edit it. '
+        steps.setToolTip('Non-destructive. Click a step (pictogram or name) to append it; double-click a step to edit it. '
                          'Fix Zero only changes the colourbar labels.')
         sv=QVBoxLayout(steps)
         sv.setContentsMargins(10,8,10,10)
@@ -133,20 +149,25 @@ class InspectorPanel(QWidget):
             grid.setContentsMargins(0,0,0,0)
             grid.setHorizontalSpacing(4)
             grid.setVerticalSpacing(4)
-            for column in range(6):
-                grid.setColumnStretch(column,1)
+            # v0.0.41: each pictogram has its name beside it (a pictogram alone was not understood)
+            for column in range(4):
+                grid.setColumnStretch(column,1 if column%2 else 0)
             for i,(name, operation) in enumerate(commands):
                 button=QToolButton(section)
                 button.setText(PROCESSING_PICTOGRAMS[operation])
                 button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
                 button.setMinimumSize(34,30)
-                button.setSizePolicy(QSizePolicy.Policy.Expanding,QSizePolicy.Policy.Fixed)
+                button.setSizePolicy(QSizePolicy.Policy.Fixed,QSizePolicy.Policy.Fixed)
                 font=button.font();font.setPointSize(14);button.setFont(font)
                 button.setToolTip(name)
                 button.setAccessibleName(name)
                 button.setObjectName(f'ProcessingIcon_{operation}')
                 button.clicked.connect(lambda _=False, op=operation:self._add_operation(op))
-                grid.addWidget(button,i//6,i%6)
+                grid.addWidget(button,i//2,(i%2)*2)
+                label=_ClickLabel(name.replace(' (colorbar only)',''),button,section)
+                label.setObjectName('ProcessingName_'+operation)
+                label.setToolTip(name)
+                grid.addWidget(label,i//2,(i%2)*2+1)
                 self.processing_buttons[operation]=button
             sv.addWidget(section)
         self.step_list=QListWidget()

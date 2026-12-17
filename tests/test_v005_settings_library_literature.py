@@ -119,7 +119,8 @@ def test_library_lists_exports_imports_and_removes(home, tmp_path):
     from spm_studio.core import library, paths
     assert {'scripts', 'profiles', 'exports', 'themes', 'colormaps', 'plots', 'shortcuts',
             'latex_templates', 'slide_templates',                                # v0.0.8: templates
-            'figure_presets'} == set(library.KINDS)                              # v0.0.39: looks of script figures
+            'figure_presets',                                                    # v0.0.39: looks of script figures
+            'palettes'} == set(library.KINDS)                                    # v0.0.41: colour palettes
     names = {i.name for i in library.list_items('profiles')}
     assert {'KPFM.json', 'STM.json'} <= names and 'README.md' not in names
     assert all(i.valid for i in library.list_items('profiles'))
@@ -479,7 +480,8 @@ def test_export_dialog_custom_grid_and_saved_profile(window, home):
     finally:
         scan_io.read_scan = original_reader
     assert out.is_file() and out.stat().st_size > 2000
-    info = json.loads(Path(str(out) + '.provenance.json').read_text(encoding='utf8'))
+    from spm_studio.core.backup import find_provenance
+    info = json.loads(find_provenance(out).read_text(encoding='utf8'))   # v0.0.41: in backup/export/
     assert info['arrangement'] == 'grid' and info['columns'] == 3 and len(info['panels']) == 5
     dialog.close()
     again.close()

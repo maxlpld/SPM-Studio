@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version 0.0.40" src="https://img.shields.io/badge/version-0.0.40-57758B">
+  <img alt="Version 0.0.41" src="https://img.shields.io/badge/version-0.0.41-57758B">
   <img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-3776AB">
   <img alt="Linux, Windows, macOS" src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS-555555">
   <img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-2E7D32">
@@ -29,7 +29,7 @@ Studio's scripts are built and where they go. Or leave it closed: every scientif
 
 ## Contents
 
-[Installation](#installation) · [Launch](#launch) · [Guided tutorial](#guided-tutorial) · [Updating](#updating) · [Uninstall](#uninstall) ·
+[Installation](#installation) · [Launch](#launch) · [Guided tutorial](#guided-tutorial) · [Where is what](docs/WHERE_IS_WHAT.md) · [Updating](#updating) · [Uninstall](#uninstall) ·
 [Features](#features) · [Overleaf](#figures-to-overleaf) · [AI panel](#the-ai-panel-optional) · [Scientific scope](#scientific-scope-and-limitations) ·
 [Developers](#developers) · [Help and contributing](#help-bugs-and-contributing)
 
@@ -228,6 +228,23 @@ it to any AI agent to build or adapt something for SPM Studio.
 results and plots) in a row, a triangle or a grid; **Save as export profile…** keeps the whole figure under a
 name for later scans.
 
+**Export window** — a **live preview** of the figure as it will be written: drag a scale bar, a colour bar, the scan
+parameters, a title, a panel letter or a whole image to place it; set the space between images and after colour
+bars; font, size, colour, bold, italic and underline of every kind of text. The scan parameters can be your own
+text, on a see-through, solid or no box, and can be saved as their own picture for slides. **Journal profiles**
+for ACS, Nature, Science, Beilstein, Wiley and Small (single column, square, scan + plot, multi-panel) follow each
+publisher's figure rules, and the window says whether the page still does.
+
+**Colour palettes** — every colour button opens the same selector with your palettes and recent colours. Make a
+palette the default and new curves, profile lines and drawn shapes take its colours in turn (built in: five
+lighter and lighter blues, then red, green …).
+
+**Profile lines** — *Shift* (Maj) draws exactly along or across the scan lines, *Ctrl* repeats the length of the
+last line; the **Hand** moves lines and regions, alone or several at once; copy and paste lines onto another channel
+and plot them in the same plot or a new one beside it. Each channel keeps its own lines.
+
+New here? [`docs/WHERE_IS_WHAT.md`](docs/WHERE_IS_WHAT.md) is a one-page map of the window.
+
 ## Figures to Overleaf
 
 *Export…* (and right-click › *Send to Overleaf…* on results and graphs) can upload a figure into any folder of an
@@ -242,8 +259,8 @@ empty until you connect **your own AI**:
 
 | Connect | For whom | What the AI can do |
 |---|---|---|
-| **Sign in with your browser** — Claude, ChatGPT | You have a subscription | Reads and changes the files of the chat's project (asks for anything else) |
-| **A cloud AI with an API key** — Anthropic, OpenAI, Gemini, OpenRouter, Mistral, DeepSeek, any compatible server | You have a key | Answers in the chat; a file it writes is saved after your click |
+| **Sign in with your browser** — Claude, ChatGPT (no terminal window) | You have a subscription | Reads and changes the files of the chat's project (asks for anything else) |
+| **A cloud AI with an API key** — Anthropic, OpenAI, Gemini, Mistral, GitHub Models, OpenRouter, DeepSeek, xAI, Groq, any compatible server (the key page opens in your browser) | You have a key | Answers in the chat; a file it writes is saved after your click |
 | **A local AI** — Ollama, LM Studio, llama.cpp | You run a model on this computer | The same; nothing leaves the computer |
 
 * **Several AIs at once, chosen by hand.** The message box lists every connected AI with the models your account

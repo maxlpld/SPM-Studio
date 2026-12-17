@@ -17,6 +17,7 @@ from . import model, svgskin
 from .runtime import Picker, render_check, theme_name
 
 from spm_studio.shared.design_system import BUILTIN as _BUILTIN, label as _theme_label
+from ..shared.color_picker import get_color   # v0.0.41: one colour selector with saved palettes, everywhere
 
 SHIPPED = set(_BUILTIN)                       # v0.0.25: every built-in theme (renamed, plus the new ones)
 BASE_FIELDS = (('accent', 'Accent'), ('background', 'Window background'), ('surface', 'Panels'),
@@ -72,10 +73,10 @@ class ColorField(QWidget):
         except ValueError:
             start = QColor('#808080')
         if self.allow_alpha:
-            color = QColorDialog.getColor(start, self, 'Choose a colour',
+            color = get_color(start, self, 'Choose a colour',
                                           QColorDialog.ColorDialogOption.ShowAlphaChannel)
         else:
-            color = QColorDialog.getColor(start, self, 'Choose a colour')
+            color = get_color(start, self, 'Choose a colour')
         if color.isValid():
             value = f'#{color.red():02X}{color.green():02X}{color.blue():02X}'
             if self.allow_alpha and color.alpha() < 255:

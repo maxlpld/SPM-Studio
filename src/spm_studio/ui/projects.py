@@ -166,6 +166,10 @@ class ProjectManager(QObject):
             viewer = w.viewer
             views[rel(active)]['rois'] = {'roi': viewer.roi.to_dict() if viewer.roi else None,
                                           'extra': [r.to_dict() for r in viewer.extra_rois]}
+            # v0.0.41: every channel keeps its own lines and regions
+            channel_rois = w.channel_rois_document() if hasattr(w, 'channel_rois_document') else {}
+            if channel_rois:
+                views[rel(active)]['channel_rois'] = channel_rois
         styles = {proj.key_text((rel(k[0]),) + tuple(k[1:])): proj.style_to_dict(v)
                   for k, v in w.styles.items() if k[0] in files}
         pipelines = {proj.key_text((rel(k[0]),) + tuple(k[1:])): proj.steps_to_list(v)
@@ -270,7 +274,8 @@ class ProjectManager(QObject):
                     break
         current = absp(doc['current']) if doc.get('current') else None
         rois = (views.get(current) or {}).get('rois') if current else None
-        w._pending_roi_restore = (current, rois) if rois else None
+        channel_rois = (views.get(current) or {}).get('channel_rois') if current else None
+        w._pending_roi_restore = (current, rois or {}, channel_rois or {}) if (rois or channel_rois) else None
         target = None
         for i in range(files.count()):
             if files.item(i).data(Qt.ItemDataRole.UserRole) == current:

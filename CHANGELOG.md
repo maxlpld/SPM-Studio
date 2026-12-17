@@ -7,6 +7,74 @@ so write it for users. Add new versions **at the top**.
 The internal builds that preceded the GitHub project (0.7.0 – 0.8.3) are documented in
 [`docs/DEVELOPMENT_HISTORY.md`](docs/DEVELOPMENT_HISTORY.md).
 
+## 0.0.41 — 2026-12-17
+
+### A clearer window: every control says what it is
+
+- **Named buttons.** The button next to the figure preset of the Tools panel now reads **Figure editor**; that row
+  has a title (*Figures of the tools*), a *Look* label for the preset and **Export directly** instead of *Auto*.
+  The top bar labels its two lists (**Profile**, **Figure**); *Fit* and *Keep lines* show their names.
+- **Processing steps with their names.** Every pictogram of *Processing* has its name beside it (*Plane subtract*,
+  *Row mean*, *Gaussian smooth* …); clicking the name adds the step too.
+- **Tools grouped by subject**: KPFM, Lattice and calibration, Molecules, Overlays and placement, Stacks, Topography,
+  Figures and models. Searching hides empty groups.
+- **New: a one-page map of the window**, [`docs/WHERE_IS_WHAT.md`](docs/WHERE_IS_WHAT.md).
+
+### Colour palettes, everywhere
+
+- Every colour button of the app opens the same colour selector: your **palettes**, the **recent colours** and the
+  full picker. Its *Palette* menu creates, renames, imports and exports palettes and sets one as the **default**.
+- The default palette colours new **plot curves**, **profile lines** and **drawn shapes** in turn. Without one of
+  your own: five steps of blue, each lighter than the last, then the same with red, green, orange, purple …
+- Palettes are `.json` files of `customization/color_palettes/` (guide inside, example included), listed in
+  *Settings › Library* like every personalisation file.
+
+### Profile lines
+
+- **Shift** (Maj) while drawing: the line is exactly along the scan lines (0°) or exactly across them (90°).
+  **Ctrl**: exactly as long as the previous line. Both together work. Shift + click still adds a segment.
+- **Hand** (image toolbar): drag a line or a region to move it; drag on an empty place to select several, then move
+  them together.
+- **Copy and paste lines** (Ctrl+C / Ctrl+V, or right-click). Paste them on another channel and choose to plot them
+  in the **same plot** or a **new plot next to it**.
+- **Fixed: lines no longer follow you to another channel.** Each channel keeps its own lines (also in the project).
+
+### Export: a live preview you can arrange
+
+- The Export window shows the figure **as it will be written**. Drag a scale bar, a colour bar, the scan
+  parameters, a title, a panel letter or a whole image to place it; double-click one to change its font;
+  *Put moved elements back* undoes the moves.
+- **Spacing**: between images (a scan and a plot) and after a colour bar, with − / + buttons or typed values.
+- **Text**: font, size, colour, bold, italic, underline of scale bars, colour bars, scan parameters, titles and
+  panel letters.
+- **Scan parameters**: choose the values or write your own text; font, size, bold / italic / underline; a
+  see-through, solid (any colour) or no box. **Save the parameters as their own file…** gives a PNG (transparent),
+  SVG or PDF to put on a slide.
+- **Journal profiles** for **ACS, Nature, Science, Beilstein J. Nanotechnol., Wiley and Small**: *Single column —
+  scan*, *Square — scan*, *Scan + plot — double column*, *Multi-panel — double column*, with each publisher's
+  widths, text sizes, panel letters and resolution. They are at the end of the *Figure* list, in the *Journal* list
+  of Export (which says whether the page still follows the rules) and in the page sizes of the Figure editor.
+- Export profiles keep all of it: spacing, moved elements, fonts, the parameter box and the journal.
+
+### AI: sign in without a terminal
+
+- Claude and ChatGPT install and sign in in a small window of SPM Studio: the browser opens on the provider's page,
+  the link is shown if it does not, and a code to paste back has its own field. No terminal window opens.
+- **New providers**: GitHub Models, xAI and Groq, beside Gemini, Mistral, OpenRouter and DeepSeek. *Connect…*
+  opens the provider's key page in your browser; paste the key once (it goes to the system keyring).
+
+### Fewer files beside your work
+
+- Records kept to recover or trace your work now live in one **`backup/`** folder of the folder you work in, sorted
+  into `backup/project`, `backup/scan`, `backup/graph`, `backup/table` and `backup/export` (the export records that
+  used to sit beside every figure). Earlier histories are moved there once.
+- The workspace index is written only when something it lists changes, not at every autosave.
+
+### Fixed
+
+- A built-in tool missing from your scripts folder (for example Antoine Hinaut's **Molecule orientation**) is
+  restored at every start, unless you removed it yourself in *Settings › Library*.
+
 ## 0.0.40 — 2026-12-15
 
 - **Fixed: Molecule orientation (idea and method by Antoine Hinaut) was missing from the Tools list** of every

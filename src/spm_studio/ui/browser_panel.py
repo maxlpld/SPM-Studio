@@ -159,7 +159,8 @@ class BrowserPanel(QWidget):
         self.data_files.itemClicked.connect(self._data_clicked)
         self.data_files.currentItemChanged.connect(lambda item,_:self._data_clicked(item))
         self.files.itemSelectionChanged.connect(self._selection_changed)
-        self.tools.currentItemChanged.connect(lambda item,_:self.moduleSelected.emit(item.data(Qt.ItemDataRole.UserRole)) if item else None)
+        self.tools.currentItemChanged.connect(lambda item,_:self.moduleSelected.emit(item.data(Qt.ItemDataRole.UserRole))
+                                              if item and item.data(Qt.ItemDataRole.UserRole) is not None else None)
 
     def _update_navigation(self,index):
         for position,button in enumerate(self.tab_buttons):
@@ -169,11 +170,29 @@ class BrowserPanel(QWidget):
     def show_metadata(self):
         self.tabs.setCurrentWidget(self.metadata_panel)
 
+    def add_tool_heading(self,text):
+        """A category heading of the Tools list: not selectable, hidden when none of its tools match the search."""
+        from PySide6.QtWidgets import QListWidgetItem
+        item=QListWidgetItem(text.upper())
+        item.setFlags(Qt.ItemFlag.NoItemFlags)
+        item.setData(Qt.ItemDataRole.UserRole+1,'heading')
+        font=item.font();font.setBold(True);font.setPointSizeF(max(7.,font.pointSizeF()*0.82))
+        item.setFont(font)
+        self.tools.addItem(item)
+        return item
+
     @staticmethod
     def _filter(widget,text):
+        heading=None;shown=False
         for n in range(widget.count()):
             item=widget.item(n)
+            if item.data(Qt.ItemDataRole.UserRole+1)=='heading':
+                if heading is not None:heading.setHidden(not shown)
+                heading,shown=item,False
+                continue
             item.setHidden(text.lower() not in item.text().lower())
+            shown=shown or not item.isHidden()
+        if heading is not None:heading.setHidden(not shown)
 
     def set_project_tabs(self,tabs):
         self.project_holder.addWidget(tabs)

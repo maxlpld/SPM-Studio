@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushB
 from spm_studio.core import library, paths
 from spm_studio.shared.dialogs import MessageDialog, TextInputDialog
 from spm_studio.shared.ui_strings import ui_label
+from ..shared.color_picker import get_color   # v0.0.41: one colour selector with saved palettes, everywhere
 
 PAGES = (('general', 'General', 'gear'), ('appearance', 'Appearance', 'theme'), ('library', 'Library', 'folder'),
          ('documents', 'Documents', 'latex'),
@@ -294,7 +295,7 @@ class SettingsDialog(QDialog):
 
         def pick():
             start = QColor(cfg['color'] or '#FF6B2C')
-            color = QColorDialog.getColor(start, self, 'Outline colour')
+            color = get_color(start, self, 'Outline colour')
             if color.isValid():
                 cfg['color'] = color.name()
                 self.outline_color.setText(color.name())

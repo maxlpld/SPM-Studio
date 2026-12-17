@@ -19,13 +19,25 @@ import secrets
 from pathlib import Path
 
 PROVIDERS = {
-    'anthropic': {'label': 'Anthropic', 'base': 'https://api.anthropic.com/v1', 'kind': 'api', 'wire': 'anthropic'},
-    'openai': {'label': 'OpenAI', 'base': 'https://api.openai.com/v1', 'kind': 'api', 'wire': 'openai'},
+    'anthropic': {'label': 'Anthropic', 'base': 'https://api.anthropic.com/v1', 'kind': 'api', 'wire': 'anthropic',
+                  'key_url': 'https://console.anthropic.com/settings/keys'},
+    'openai': {'label': 'OpenAI', 'base': 'https://api.openai.com/v1', 'kind': 'api', 'wire': 'openai',
+               'key_url': 'https://platform.openai.com/api-keys'},
     'gemini': {'label': 'Google Gemini', 'base': 'https://generativelanguage.googleapis.com/v1beta', 'kind': 'api',
-               'wire': 'gemini'},
-    'openrouter': {'label': 'OpenRouter', 'base': 'https://openrouter.ai/api/v1', 'kind': 'api', 'wire': 'openai'},
-    'mistral': {'label': 'Mistral', 'base': 'https://api.mistral.ai/v1', 'kind': 'api', 'wire': 'openai'},
-    'deepseek': {'label': 'DeepSeek', 'base': 'https://api.deepseek.com/v1', 'kind': 'api', 'wire': 'openai'},
+               'wire': 'gemini', 'key_url': 'https://aistudio.google.com/apikey', 'browser': True},
+    'mistral': {'label': 'Mistral', 'base': 'https://api.mistral.ai/v1', 'kind': 'api', 'wire': 'openai',
+                'key_url': 'https://console.mistral.ai/api-keys', 'browser': True},
+    'github': {'label': 'GitHub Models', 'base': 'https://models.github.ai/inference', 'kind': 'api', 'wire': 'openai',
+               'key_url': 'https://github.com/settings/personal-access-tokens/new', 'browser': True,
+               'key_hint': 'A fine-grained token with the permission “Models: read” (free with any GitHub account).'},
+    'openrouter': {'label': 'OpenRouter', 'base': 'https://openrouter.ai/api/v1', 'kind': 'api', 'wire': 'openai',
+                   'key_url': 'https://openrouter.ai/keys', 'browser': True},
+    'deepseek': {'label': 'DeepSeek', 'base': 'https://api.deepseek.com/v1', 'kind': 'api', 'wire': 'openai',
+                 'key_url': 'https://platform.deepseek.com/api_keys', 'browser': True},
+    'xai': {'label': 'xAI Grok', 'base': 'https://api.x.ai/v1', 'kind': 'api', 'wire': 'openai',
+            'key_url': 'https://console.x.ai', 'browser': True},
+    'groq': {'label': 'Groq', 'base': 'https://api.groq.com/openai/v1', 'kind': 'api', 'wire': 'openai',
+             'key_url': 'https://console.groq.com/keys', 'browser': True},
     'custom': {'label': 'Other address (OpenAI-compatible)', 'base': '', 'kind': 'api', 'wire': 'openai'},
     'ollama': {'label': 'Ollama', 'base': 'http://127.0.0.1:11434', 'kind': 'local', 'wire': 'ollama'},
     'lmstudio': {'label': 'LM Studio', 'base': 'http://127.0.0.1:1234/v1', 'kind': 'local', 'wire': 'openai'},
@@ -33,6 +45,9 @@ PROVIDERS = {
     'local': {'label': 'Other local address (OpenAI-compatible)', 'base': 'http://127.0.0.1:8000/v1', 'kind': 'local',
               'wire': 'openai'},
 }
+# v0.0.41: providers you connect "with the browser" without a program of theirs on this computer: the browser
+# opens their page, you sign in there and create a key, and paste it here. No terminal, no command line.
+BROWSER_KEY_PROVIDERS = tuple(k for k, v in PROVIDERS.items() if v.get('browser'))
 
 # signed in with the browser: key → the command-line agent (see agents/cli_events.AGENTS)
 BROWSER = {
@@ -166,6 +181,25 @@ def signed_in(agent: str, home=None) -> tuple[bool, str]:
     return True, ''
 
 
+def signin_stamp(agent: str, home=None) -> float:
+    """When the agent's own sign-in files last changed (0 when there are none). Only dates are read, never the
+    files, so a new sign-in is noticed even when an older one existed (v0.0.41)."""
+    import os
+    home = Path(home or Path.home())
+    names = {'claude-code': ('.claude/.credentials.json', '.claude.json'),
+             'codex': ('.codex/auth.json',)}.get(agent, ())
+    paths = [home / n for n in names]
+    if agent == 'codex' and os.environ.get('CODEX_HOME'):
+        paths.append(Path(os.environ['CODEX_HOME']) / 'auth.json')
+    stamps = []
+    for path in paths:
+        try:
+            stamps.append(path.stat().st_mtime)
+        except OSError:
+            pass
+    return max(stamps, default=0.0)
+
+
 def browser_state(key: str) -> dict:
     """{'installed': path or '', 'signed_in': bool, 'note': str} for one browser sign-in (never raises)."""
     meta = BROWSER[key]
@@ -191,7 +225,7 @@ def install_command(key: str) -> str:
 
 
 def signin_argv(key: str, executable: str) -> list[str]:
-    """What is started in a terminal window for the sign-in (the agent then opens the browser)."""
+    """What is started (hidden, v0.0.41) for the sign-in; the agent then opens the browser."""
     from .agents.cli_events import AGENTS
     meta = AGENTS[BROWSER[key]['agent']]
     return [executable, *([] if key == 'claude' else meta.get('login') or []), *(['auth', 'login'] if key == 'claude' else [])]

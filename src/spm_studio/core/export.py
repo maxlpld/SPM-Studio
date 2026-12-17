@@ -39,7 +39,7 @@ def check_writable(dest: Path) -> None:
         folder.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
         raise OSError(f'The folder {folder} cannot be created: {exc.strerror or exc}') from exc
-    if sys.platform == 'win32' and len(str(dest.resolve())) + len('.provenance.json') > 255:
+    if sys.platform == 'win32' and len(str(dest.resolve())) + len('/backup/export/.provenance.json') + len(dest.name) > 255:
         raise OSError(f'The path is too long for Windows ({len(str(dest))} characters): choose a shorter name or a '
                       'folder closer to the drive.')
     try:
@@ -159,9 +159,10 @@ def export_scan(scan:Scan, channel:str, direction:str, data:np.ndarray,
         painter.end()
         if suffix in ('.png','.jpg','.jpeg') and not surface.save(str(dest)):
             raise RuntimeError(f'Unable to write {dest}')
-    metadata_path = dest.with_name(dest.name+'.provenance.json')
-    metadata_path.write_text(json.dumps(provenance(scan,channel,direction,steps,style,preset),
-                                        indent=2,ensure_ascii=False,default=str)+'\n',encoding='utf8')
+    # v0.0.41: the provenance goes to backup/export/ of the export folder, not beside the picture
+    from .backup import write_provenance
+    write_provenance(dest,json.dumps(provenance(scan,channel,direction,steps,style,preset),
+                                     indent=2,ensure_ascii=False,default=str)+'\n')
     return dest
 
 

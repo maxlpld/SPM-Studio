@@ -103,17 +103,39 @@ def _scale_bar_geometry(rect, physical_width_m, position='bottom_right'):
     return distance,width_px,bar_x,top
 
 
+def apply_text_style(font, text_style):
+    """v0.0.41: family, bold, italic and underline of an export element (``text_style`` dict; empty = as before)."""
+    if not text_style:
+        return font
+    if text_style.get('family'):
+        font.setFamily(str(text_style['family']))
+    if 'bold' in text_style:
+        font.setBold(bool(text_style['bold']))
+    if 'italic' in text_style:
+        font.setItalic(bool(text_style['italic']))
+    if 'underline' in text_style:
+        font.setUnderline(bool(text_style['underline']))
+    return font
+
+
 def _draw_gwyddion_scale_bar(painter, imgrect, physical_width_m, *,
-                              color='#111111', font_pt=10, position='bottom_right'):
+                              color='#111111', font_pt=10, position='bottom_right', text_style=None,
+                              label_px=None, label_color=None):
+    """Returns the rectangle it drew in (bar and label), or ``None``.
+
+    v0.0.41: ``text_style`` (family, bold, italic, underline), ``label_px`` (exact label size, no automatic
+    shrinking) and ``label_color`` (a colour for the label different from the bar)."""
     from PySide6.QtCore import QPointF, QRectF, Qt
     from PySide6.QtGui import QColor, QPen, QFont, QFontMetricsF
     if physical_width_m is None or not np.isfinite(physical_width_m) or physical_width_m<=0:
-        return
+        return None
     distance,pixwidth,start_x,is_top=_scale_bar_geometry(imgrect,physical_width_m,position)
-    if distance<=0 or pixwidth<=0:return
+    if distance<=0 or pixwidth<=0:return None
     painter.save()
     font=QFont('DejaVu Sans')
-    font.setPixelSize(max(9,int(min(float(font_pt),imgrect.width()*0.045,imgrect.height()*0.075))))
+    font.setPixelSize(max(4,int(round(label_px))) if label_px else
+                      max(9,int(min(float(font_pt),imgrect.width()*0.045,imgrect.height()*0.075))))
+    apply_text_style(font,text_style)
     painter.setFont(font)
     metrics=QFontMetricsF(font)
     gap=max(4.0,metrics.height()*0.20)
@@ -136,9 +158,13 @@ def _draw_gwyddion_scale_bar(painter, imgrect, physical_width_m, *,
     label_width=min(imgrect.width()-4,label_width)
     label_x=max(imgrect.left()+2,min(start_x+(pixwidth-label_width)/2,imgrect.right()-label_width-2))
     label_y=y+gap+tick/2 if is_top else y-gap-tick/2-metrics.height()
-    painter.drawText(QRectF(label_x,label_y,label_width,metrics.height()+2),
-                     Qt.AlignmentFlag.AlignHCenter|Qt.AlignmentFlag.AlignVCenter,label)
+    label_rect=QRectF(label_x,label_y,label_width,metrics.height()+2)
+    if label_color:
+        painter.setPen(QColor(label_color))
+    painter.drawText(label_rect,Qt.AlignmentFlag.AlignHCenter|Qt.AlignmentFlag.AlignVCenter,label)
     painter.restore()
+    bar=QRectF(start_x,y-tick/2,pixwidth,tick)
+    return bar.united(label_rect)
 
 
 def _draw_gradient(painter, box, colormap, vertical=False):
@@ -163,17 +189,18 @@ def _fit_font_to_width(painter, label, max_width, initial_px):
 
 def draw_colorbar(painter, imgrect, style, lo, hi, name, unit,
                   *, position='below', font_px=12, zero_reference=False, outside_text_color='#222222',
-                  base_unit=None):
+                  base_unit=None, text_style=None, gap_px=None):
     """Title inside the LUT; extrema outside it but in the SAME raster footprint.
 
     ``unit`` is the label the user asked for; ``base_unit`` the unit of the numbers (the channel
     unit). Equal or empty: automatic SI scaling. Different (nm, Å, mV...): converted."""
     from PySide6.QtCore import Qt, QRectF
     from PySide6.QtGui import QColor, QFontMetricsF, QFont
-    if position=='none':return
-    font_px=max(9,int(font_px))
+    if position=='none':return None
+    font_px=max(4 if text_style else 9,int(font_px))
     painter.save()
-    font=QFont('DejaVu Sans');font.setPixelSize(font_px);painter.setFont(font)
+    font=QFont('DejaVu Sans');font.setPixelSize(font_px);apply_text_style(font,text_style);painter.setFont(font)
+    drawn=None
     display_lo,display_hi=(0.0,float(hi)-float(lo)) if zero_reference else (lo,hi)
     text_unit,mult=display_unit_for(unit,base_unit if base_unit is not None else unit,
                                     np.asarray([display_lo,display_hi]))
@@ -189,7 +216,9 @@ def draw_colorbar(painter, imgrect, style, lo, hi, name, unit,
     if position=='below':
         bar_height=max(17.,font_px*1.48)  # slightly thicker than v4
         # The combined LEFT VALUE + GRADIENT + RIGHT VALUE spans exactly image width.
-        overall=QRectF(imgrect.left(),imgrect.bottom()+max(4.,font_px*.28),imgrect.width(),bar_height)
+        overall=QRectF(imgrect.left(),imgrect.bottom()+(gap_px if gap_px is not None else max(4.,font_px*.28)),
+                       imgrect.width(),bar_height)
+        drawn=QRectF(overall)
         number_padding=font_px*.55
         left_label=metrics.horizontalAdvance(low)+number_padding
         right_label=metrics.horizontalAdvance(high)+number_padding
@@ -206,7 +235,7 @@ def draw_colorbar(painter, imgrect, style, lo, hi, name, unit,
                          Qt.AlignmentFlag.AlignVCenter|Qt.AlignmentFlag.AlignRight,high)
         draw_label(painter,gradient,label,_text_color_for_rgb(_sample_palette_color(style.colormap,.5)),font_px)
     elif position in ('right','left'):
-        gap=max(5.,font_px*.40)
+        gap=gap_px if gap_px is not None else max(5.,font_px*.40)
         thick=max(18.,font_px*1.48)
         x=imgrect.right()+gap if position=='right' else imgrect.left()-gap-thick
         top_h=max(14.,font_px*1.4); bottom_h=top_h
@@ -215,6 +244,7 @@ def draw_colorbar(painter, imgrect, style, lo, hi, name, unit,
         painter.setPen(QColor(outside_text_color))
         painter.drawText(QRectF(x-32,imgrect.top(),thick+64,top_h),Qt.AlignmentFlag.AlignCenter,high)
         painter.drawText(QRectF(x-32,bar.bottom(),thick+64,bottom_h),Qt.AlignmentFlag.AlignCenter,low)
+        drawn=QRectF(x-6,imgrect.top(),thick+12,imgrect.height())
         painter.save(); painter.translate(bar.center());painter.rotate(-90 if position=='right' else 90)
         draw_label(painter,QRectF(-bar.height()/2,-thick/2,bar.height(),thick),label,
                    _text_color_for_rgb(_sample_palette_color(style.colormap,.5)),font_px)
@@ -222,6 +252,7 @@ def draw_colorbar(painter, imgrect, style, lo, hi, name, unit,
     else:
         painter.restore();raise ValueError(f'Unknown colourbar position {position!r}')
     painter.restore()
+    return drawn
 
 
 def paint_frame(painter, rgb_image, bounds, name, unit, geometry, style,

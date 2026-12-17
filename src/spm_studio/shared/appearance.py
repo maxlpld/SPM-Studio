@@ -237,6 +237,9 @@ ICONS = {
     'send-to': '<path d="M4 12h12"/><path d="M12 7l5 5-5 5"/><path d="M20 5v14"/>',
     # v0.0.39: figure editor
     'cursor': '<path d="M6 4l11.5 9-5.2.8 3 5.6-1.9 1-3-5.6L6 18.5z"/>',
+    # v0.0.41: Hand tool (move lines and regions), paste
+    'hand': '<path d="M8 12.5V6.2a1.4 1.4 0 0 1 2.8 0v5.3M10.8 11V4.8a1.4 1.4 0 0 1 2.8 0V11M13.6 11V5.9a1.4 1.4 0 0 1 2.8 0V12M16.4 11.2V8.4a1.4 1.4 0 0 1 2.8 0v5.4c0 3.9-2.6 6.7-6.3 6.7h-.8c-2.1 0-3.6-.9-4.8-2.6L5 14.2a1.4 1.4 0 0 1 2.3-1.6L8 13.6"/>',
+    'paste': '<rect x="6" y="5" width="12" height="15" rx="1.6"/><path d="M9.2 5V3.8h5.6V5M9 10.5h6M9 13.5h6M9 16.5h4"/>',
     'arrow-tool': '<path d="M5 19 19 5"/><path d="M11 5h8v8"/>',
     'curve-tool': '<path d="M4.5 18C6 8.5 13 5.5 19.5 7.5"/><circle cx="4.5" cy="18" r="1.6"/><circle cx="19.5" cy="7.5" r="1.6"/>',
     'box': '<rect x="4" y="5.5" width="16" height="13" rx="1.2"/>',
@@ -821,6 +824,18 @@ def tool_button(text='', icon_name=None, tooltip='', *, checkable=False, icon_on
         b.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
     b.setCursor(Qt.CursorShape.PointingHandCursor)
     return b
+
+
+def caption_label(text, buddy=None):
+    """A small grey caption in front of a list of a toolbar, saying what the list chooses (v0.0.41)."""
+    from PySide6.QtWidgets import QLabel
+    label = QLabel(text)
+    label.setObjectName('hint')
+    label.setProperty('caption', True)
+    if buddy is not None:
+        label.setBuddy(buddy)
+        label.setToolTip(buddy.toolTip())
+    return label
 
 
 def scroll_toolbar(layout, parent_layout, height=46):
