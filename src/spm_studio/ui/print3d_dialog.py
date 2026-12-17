@@ -18,6 +18,7 @@ from PySide6.QtGui import QColor
 from ..core import print3d as P
 from ..core import print3d_plate as Q
 from ..core import print3d_bambu as B
+from ..shared.color_picker import get_color   # v0.0.41: one colour selector with saved palettes, everywhere
 
 PREVIEW_MAX_CELLS = 80_000       # 3D preview grid (≈ 280 × 280)
 
@@ -44,7 +45,7 @@ class ColorButton(QPushButton):
         self.setStyleSheet(f'background:{self._color}; min-height:18px; border:1px solid #888; border-radius:3px;')
 
     def _pick(self):
-        chosen = QColorDialog.getColor(QColor(self._color), self, 'Filament colour')
+        chosen = get_color(QColor(self._color), self, 'Filament colour')
         if chosen.isValid():
             self.set_color(chosen.name())
             if self._on_change:

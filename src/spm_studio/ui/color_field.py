@@ -2,6 +2,7 @@
 from PySide6.QtCore import Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QWidget, QHBoxLayout, QLineEdit, QPushButton, QColorDialog
+from ..shared.color_picker import get_color   # v0.0.41: one colour selector with saved palettes, everywhere
 
 
 class ColorField(QWidget):
@@ -42,6 +43,6 @@ class ColorField(QWidget):
 
     def pick(self):
         start = QColor(self.text())
-        picked = QColorDialog.getColor(start if start.isValid() else QColor('#111111'), self, self._title)
+        picked = get_color(start if start.isValid() else QColor('#111111'), self, self._title)
         if picked.isValid():
             self.setText(picked.name())

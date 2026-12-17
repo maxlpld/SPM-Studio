@@ -219,7 +219,9 @@ def test_paper_style_titles_left_palette_no_offsets(tmp_path):
         import matplotlib as mpl
         assert mpl.rcParams['axes.titlelocation'] == 'left'
         assert mpl.rcParams['axes.formatter.useoffset'] is False
-        assert mpl.rcParams['axes.prop_cycle'].by_key()['color'][0] == PAPER['new']
+        # v0.0.41: curves take the colours of the default palette (built in: fading blue, then red …)
+        from spm_studio.core import palettes
+        assert mpl.rcParams['axes.prop_cycle'].by_key()['color'][:5] == palettes.default_colors()[:5]
     assert si_scale([1e-10, 3e-10], 'm') == (1e12, 'pm')
     assert si_scale([0, 120e-9], 'm') == (1e9, 'nm')
     assert si_scale([0.01, 0.05], 'V', basis='max') == (1e3, 'mV')

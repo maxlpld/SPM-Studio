@@ -7,6 +7,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QThread, Signal, QSize, QSizeF, QRectF, QUrl
 from PySide6.QtGui import QImage, QPainter, QColor, QPixmap, QDesktopServices
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QWidget, QVBoxLayout
+from ...shared.color_picker import get_color   # v0.0.41: one colour selector with saved palettes, everywhere
 
 
 class Worker(QThread):
@@ -323,7 +324,7 @@ def color_button(color: str, tooltip: str, on_pick, allow_none: bool = False):
 
     def pick():
         start = QColor(b.property('color') or '#000000')
-        chosen = QColorDialog.getColor(start, b.window(), tooltip, QColorDialog.ColorDialogOption.ShowAlphaChannel)
+        chosen = get_color(start, b.window(), tooltip, QColorDialog.ColorDialogOption.ShowAlphaChannel)
         if chosen.isValid():
             value = chosen.name(QColor.NameFormat.HexArgb) if chosen.alpha() < 255 else chosen.name()
             paint(value)

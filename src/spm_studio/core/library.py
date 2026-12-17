@@ -71,6 +71,10 @@ KINDS = {
     # v0.0.39: looks applied to the figures of scripts (Figures row of the script panel, Figure editor).
     'figure_presets': Kind('figure_presets', 'Figure presets', 'figure preset', 'figure_presets', ('.json',),
                            'Named looks for script figures: fonts, frame, ticks, lines, colours, legend, export.'),
+    # v0.0.41: saved colour palettes, offered in every colour selector; one can be the default of the app.
+    'palettes': Kind('palettes', 'Colour palettes', 'colour palette', 'color_palettes', ('.json',),
+                     'Saved sets of colours, in every colour selector. The default palette colours curves, profile '
+                     'lines and drawn elements in turn.'),
     # v0.0.8: templates of the LaTeX and presentation editors.
     'latex_templates': Kind('latex_templates', 'LaTeX templates', 'LaTeX template', 'latex_templates', ('.tex',),
                             'Starting points for new LaTeX projects: a folder with template.json and its files, '
@@ -306,8 +310,7 @@ def _place(kind: str, source: Path, name: str, on_conflict: str) -> Path:
         (target / TEMPLATE_MARKER).write_text(json.dumps(
             {'name': target.name.replace('_', ' '), 'description': 'Imported LaTeX project',
              'main': meta.get('main', 'main.tex'), 'category': 'Imported'}, indent=2) + '\n', encoding='utf-8')
-    if kind != 'scripts':
-        paths.mark_factory_item_removed(f'{KINDS[kind].folder}/{target.name}', False)
+    paths.mark_factory_item_removed(_removal_key(kind, target.name), False)
     return target
 
 
@@ -534,10 +537,15 @@ def remove_item(kind: str, name: str) -> Path:
     if not target.exists():
         raise LibraryError(f'Not found: {name}')
     moved = _to_trash(kind, target)
-    if kind != 'scripts':
-        # Factory examples are re-installed when missing; remember that this one was removed.
-        paths.mark_factory_item_removed(f'{KINDS[kind].folder}/{target.name}', True)
+    # Factory items (built-in tools included, v0.0.41) are re-installed when missing; remember that this one was
+    # removed on purpose so that it stays away.
+    paths.mark_factory_item_removed(_removal_key(kind, target.name), True)
     return moved
+
+
+def _removal_key(kind: str, name: str) -> str:
+    """How a removed factory item is recorded: ``<folder>/<name>``; tools as ``scripts/<folder>``."""
+    return f'scripts/{name}' if kind == 'scripts' else f'{KINDS[kind].folder}/{name}'
 
 
 # ---------------------------------------------------------------------------- edit

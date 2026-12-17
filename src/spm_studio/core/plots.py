@@ -2,6 +2,16 @@
 from contextlib import contextmanager
 from .plot_settings import validate_plot, DEFAULT_PLOT, display_cmap
 
+def _default_cycle() -> list:
+    """v0.0.41: curves take the default colours of the app (core/palettes): the default palette, else blue in five
+    fading steps, then the next base colour. A figure preset with its own colours still overrides them."""
+    try:
+        from .palettes import default_colors
+        return default_colors()
+    except Exception:
+        return list(PAPER['cycle'])
+
+
 def style_rc(preset=None) -> dict:
     """The Matplotlib settings of the shared figure look (no backend is touched: usable in the app itself)."""
     p=validate_plot(preset or DEFAULT_PLOT)
@@ -31,7 +41,7 @@ def style_rc(preset=None) -> dict:
     # lines, and no "×10⁻⁷ + offset" axis text (scripts show values in nm / pm / mV instead).
     from cycler import cycler
     rc.update({'axes.titlelocation':'left','axes.titlepad':5.0,'axes.titleweight':'normal',
-               'axes.prop_cycle':cycler(color=list(PAPER['cycle'])),
+               'axes.prop_cycle':cycler(color=_default_cycle()),
                'axes.formatter.useoffset':False,'axes.formatter.limits':(-3,4),
                'legend.frameon':True,'legend.framealpha':0.9,'legend.edgecolor':'none',
                'legend.facecolor':'white','legend.fancybox':False,'legend.borderaxespad':0.4,

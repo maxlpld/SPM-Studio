@@ -34,6 +34,7 @@ from ..core.io import read_scan
 from ..core.display import PALETTES
 from ..core import paths
 from dataclasses import asdict
+from ..shared.color_picker import get_color   # v0.0.41: one colour selector with saved palettes, everywhere
 
 def list_available_colormaps():
     folder=paths.customization_dir()/'colormaps'
@@ -838,7 +839,7 @@ class Composer(QDialog):
     def choose_color(self):
         tr=self._current_trace()
         if not tr:return
-        chosen=QColorDialog.getColor(QColor(tr.get('color','#C8102E')),self,'Spectrum forward colour')
+        chosen=get_color(QColor(tr.get('color','#C8102E')),self,'Spectrum forward colour')
         if chosen.isValid():
             tr['color']=chosen.name();self.t_color.setStyleSheet(f'background: {tr["color"]};color:white;')
             self.schedule()

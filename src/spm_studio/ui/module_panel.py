@@ -9,6 +9,7 @@ from pathlib import Path
 from PySide6.QtGui import QImage, QPixmap, QPainter
 from .live_analysis import LivePlot
 from spm_studio.shared.ui_strings import ui_label, add_key_items, combo_key, set_combo_key
+from ..shared.color_picker import get_color   # v0.0.41: one colour selector with saved palettes, everywhere
 
 def _wants(mod, panel, *legacy_ids):
     """v0.0.35: the manifest asks for an app panel (``panels``); older manifests and stand-ins: by id."""
@@ -728,7 +729,7 @@ class ModulePanel(QWidget):
     @staticmethod
     def _pick_parameter_color(field):
         from PySide6.QtGui import QColor
-        picked=QColorDialog.getColor(QColor(field.text()),None,'Choose vector/legend color')
+        picked=get_color(QColor(field.text()),None,'Choose vector/legend color')
         if picked.isValid():field.setText(picked.name())
 
     def _pick_molecule_artwork(self):
@@ -959,7 +960,7 @@ class ModulePanel(QWidget):
         row=self.mask_list.currentRow()
         if row<0:return
         from PySide6.QtGui import QColor
-        color=QColorDialog.getColor(QColor(self.masks[row]['color']),self)
+        color=get_color(QColor(self.masks[row]['color']),self)
         if color.isValid():
             self._remember_masks()
             self.masks[row]['color']=color.name()

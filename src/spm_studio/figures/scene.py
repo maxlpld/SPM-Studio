@@ -732,6 +732,12 @@ class FigureScene(QGraphicsScene):
         self._refresh_moved(item)
 
     # ---- creating
+    def _next_color(self, kinds) -> str:
+        """The next default colour for a drawn object: the default palette of the app (else the built-in fading
+        colours), counted over the objects of the same kind already on the page."""
+        from ..core.palettes import color
+        return color(len([i for i in self.doc['items'] if i['type'] in kinds]))
+
     def _create(self, a: QPointF, b: QPointF, band, mods):
         tool = self.tool
         dragged = band is not None and (band.width() > 3 or band.height() > 3)
@@ -759,6 +765,7 @@ class FigureScene(QGraphicsScene):
                     item['pts'] = [[a.x() / MM, a.y() / MM], [end.x() / MM, end.y() / MM]]
                 if tool == 'arrow':
                     item.update(end='arrow', name='Arrow')
+                item['color'] = self._next_color(('line', 'curve'))      # v0.0.41: default colours, in turn
             elif tool in ('rect', 'ellipse'):
                 item = model.item_defaults(tool)
                 box = band if dragged else QRectF(a.x() - 15 * MM, a.y() - 10 * MM, 30 * MM, 20 * MM)
@@ -766,6 +773,7 @@ class FigureScene(QGraphicsScene):
                     side = max(box.width(), box.height())
                     box = QRectF(box.x(), box.y(), side, side)
                 item.update(x=box.x() / MM, y=box.y() / MM, w=box.width() / MM, h=box.height() / MM)
+                item['edge'] = self._next_color(('rect', 'ellipse'))
             elif tool == 'callout':
                 item = model.item_defaults('callout')
                 item.update(text='Note', tip=[a.x() / MM, a.y() / MM])
