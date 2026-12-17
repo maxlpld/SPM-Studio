@@ -4,23 +4,26 @@ A one-page map of the window. Every button also says what it does when you rest 
 
 ## The window
 
+Buttons show icons only; rest the mouse on one to read its name. The window has no system title bar: drag the top
+bar to move it, double-click it to maximise, use the three buttons at its right end to minimise, maximise or close,
+and drag any edge to resize. Every other window works the same way.
+
 ```
 ┌ Top bar ─────────────────────────────────────────────────────────────────────────────────────┐
-│ Open project · New project · Import │ Profile [list] Apply │ Figure [list] Export │ Resume  │
-│ Figures · Compare · Logs · AI │ Settings                                                     │
+│ Open project · New project · Import        Export · Resume · Figures · Compare · Logs · AI · │
+│                                            Settings · minimise · maximise · close            │
 ├ Left ──────────┬ Image toolbar ─────────────────────────────────────┬ Right ──────────────────┤
-│ Files          │ Fit · Line · Region · Hand · Keep lines · Crop ·    │ Inspector               │
-│ Tools          │ Profiles · Molecules · Back to scan                 │ Image tools             │
-│ Metadata       │                                                     │ Analysis                │
-│                │                  the scan                           │                         │
+│ Files          │ [Profile ✓] · Fit · Crop          Back to scan      │ Inspector               │
+│ Tools          │                                                     │ Image tools             │
+│ Metadata       │                  the scan                           │ Analysis                │
 └────────────────┴─────────────────────────────────────────────────────┴─────────────────────────┘
 ```
 
 | Where | What you do there |
 |---|---|
 | **Top bar · Open project / New project / Import** | Open a folder of measurements, start a project, bring in scans and data files (CSV, Excel, NumPy …). |
-| **Top bar · Profile + Apply** | A *profile* is a set of processing steps and display settings (STM, AFM, KPFM …). *Apply* puts it on this scan; the arrow of *Apply* puts it on every listed scan. |
-| **Top bar · Figure + Export** | *Figure* chooses the size of exported figures (single column, double column, square, your saved export profiles, and the journal profiles at the end of the list). *Export* opens the export window. |
+| **Image toolbar · Profile ✓** | A *profile* is a set of processing steps and display settings (STM, AFM, KPFM …). Choose it in the list; the green tick applies it to this scan; its arrow applies it to every listed scan. |
+| **Top bar · Export** | Opens the export window, where the export profile is chosen (page sizes, your saved profiles, the journal profiles). |
 | **Top bar · Resume** | Everything you made or changed, to open it again where you left it. |
 | **Top bar · Figures** | The Figure editor: change any figure, put plots and scans on one page, export. |
 | **Top bar · Compare / Logs / AI** | Compare measured values; the run output of the tools; your own AI (optional). |
@@ -29,19 +32,23 @@ A one-page map of the window. Every button also says what it does when you rest 
 | **Left · Tools** | The analysis tools, grouped by subject (KPFM, Lattice and calibration, Molecules …). Choosing one opens its options on the right. |
 | **Left · Metadata** | Every value of the scan header, searchable. |
 | **Right · Inspector** | Channel and trace, display (colour map, contrast), processing steps with their names, previews. |
-| **Right · Image tools / Analysis** | Selections and measurements on the image; results of the tools. |
+| **Right · Image tools** | The tools that act on the image, each a drawn icon: Move, Hand, Region, **Profiles** (draw lines; their plot is here and follows every line live, with all its options), **Molecules** (place molecules; its settings appear here), measurements, levelling, masks … |
+| **Right · Analysis** | Settings and results of the analysis tool chosen in *Tools*. |
 
 ## Drawing and moving lines
 
+Choose **Profiles** in *Image tools*, then draw on the scan. Every new line is added (select one and press Delete
+to remove it).
+
 | Do | Result |
 |---|---|
-| **Line**, drag | A profile line. |
+| Drag | A profile line; the plot follows it while you draw. |
 | **Shift** (Maj on a French keyboard) while dragging | The line is exactly along the scan lines (0°) or exactly across them (90°). |
 | **Ctrl** while dragging | The new line is exactly as long as the previous line. **Shift + Ctrl**: both. |
-| **Shift**, click | Adds a segment to the line (as before). |
-| **Hand**, drag a line or a region | Moves it. Drag on an empty place to select several (Ctrl or Shift adds to the selection); drag one of them to move them all. |
-| **Ctrl+C / Ctrl+V**, or right-click | Copy and paste lines. Paste on another channel: the same lines there, and SPM Studio asks whether to plot them in the **same plot** or a **new plot next to it**. |
-| Change channel | Each channel keeps its own lines. |
+| **Shift**, click | Adds a segment to the line. |
+| **Hand** (Image tools), drag a line or a region | Moves it. Drag on an empty place to select several (Ctrl or Shift adds to the selection); drag one of them to move them all. |
+| **Ctrl+C / Ctrl+V**, or right-click | Copy and paste lines, wherever the keyboard focus is (not in a text field). Paste on another channel: the same lines there, and SPM Studio asks whether to plot them in the **same plot** or a **new plot next to it**. |
+| Change channel | Each channel keeps its own lines; the lines of the other channels stay on screen, dashed, with their channel's name. |
 
 ## Colours
 

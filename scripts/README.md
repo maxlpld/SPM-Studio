@@ -389,7 +389,7 @@ profile uses a colormap file, export that colormap too.
 
 An export profile is one `.json` file here. It sets the page of a figure (size, resolution, font,
 margin) and, optionally, the whole figure: how many images, their arrangement, what each one shows
-and its options. It is chosen in the figure list of the top bar and in **Export**.
+and its options. It is chosen in the **Profile** list of **Export**.
 
 The easy way to make one: open **Export**, choose *Custom*, set everything up, and click
 **Save as export profile…**. It is usable at once, without restarting. Edit the saved file only
@@ -480,8 +480,8 @@ scan (apply a profile first). Do not add other keys: unknown keys are dropped wh
 python -m json.tool kpfm_2x2.json
 ```
 
-Then **Settings › Library › Export profiles**: listed without “invalid”. Choose it in the top bar,
-click **Export**: the dialog opens with the saved figure.
+Then **Settings › Library › Export profiles**: listed without “invalid”. Click **Export** and choose it in the
+**Profile** list: the dialog shows the saved figure.
 
 #### Share
 
@@ -489,7 +489,7 @@ click **Export**: the dialog opens with the saved figure.
 
 #### Journal profiles (built in)
 
-The *Figure* list of the top bar ends with four profiles per journal — *Single column — scan*, *Square — scan*,
+The **Profile** list of Export ends with four profiles per journal — *Single column — scan*, *Square — scan*,
 *Scan + plot — double column*, *Multi-panel — double column* — for ACS, Nature, Science, Beilstein J.
 Nanotechnol., Wiley and Small. They are built into SPM Studio (no file needed) and follow each publisher's published
 figure rules (widths, smallest and largest text, panel letters, resolution; see `spm_studio/core/journals.py` for

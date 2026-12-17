@@ -92,7 +92,12 @@ def test_molecule_is_placed_on_duplicate_with_physical_scale(tmp_path):
     ctx2=SimpleNamespace(scan_path=ctx.scan_path,parameters=params,output_dir=out,plot_formats=('png','pdf'),
                          progress=lambda *a,**k:None,log=lambda *a,**k:None,
                          result_file=lambda *a,**k:None,result_table=lambda *a,**k:None)
-    placement.run(ctx2)
+    # The app runs a tool with its folder on the import path (the tool imports its helpers while running).
+    sys.path.insert(0,str(MOLECULE))
+    try:
+        placement.run(ctx2)
+    finally:
+        sys.path.remove(str(MOLECULE))
     assert Path(doc['cropped_scan_npy']).read_bytes()==original
     assert (out/'lattice_plus_molecules.png').is_file()
     assert (out/'lattice_plus_molecules.pdf').is_file()
