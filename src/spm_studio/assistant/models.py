@@ -184,8 +184,12 @@ def api_models(account: dict, timeout: float = 10.0) -> list[dict]:
     wire = account.get('wire', 'openai')
     base = endpoint('ollama' if wire == 'ollama' else 'openai', account.get('base') or '')
     key = accounts.api_key(account.get('connection') or {})
+    github = account.get('provider') == 'github'
     if wire == 'ollama':
         url, headers = base + '/api/tags', {}
+    elif github:                                   # v0.0.41: GitHub Models lists its catalogue elsewhere
+        url, headers = 'https://models.github.ai/catalog/models', {'Authorization': 'Bearer ' + key,
+                                                                   'Accept': 'application/vnd.github+json'}
     elif wire == 'anthropic':
         url, headers = base + '/models?limit=200', {'x-api-key': key, 'anthropic-version': '2023-06-01'}
     elif wire == 'gemini':
@@ -199,6 +203,11 @@ def api_models(account: dict, timeout: float = 10.0) -> list[dict]:
         for m in data.get('models', []):
             if m.get('name') and 'embed' not in m['name']:
                 out.append(model(m['name'], m['name'], 'runs on this computer'))
+    elif github:
+        for m in data if isinstance(data, list) else data.get('data', []):
+            mid = m.get('id', '')
+            if mid and 'embedding' not in mid:
+                out.append(model(mid, m.get('name') or mid, (m.get('summary') or '')[:120]))
     elif wire == 'gemini':
         for m in data.get('models', []):
             if 'generateContent' in (m.get('supportedGenerationMethods') or ['generateContent']):

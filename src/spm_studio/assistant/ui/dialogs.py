@@ -28,6 +28,45 @@ def _hint(text: str) -> QLabel:
     return label
 
 
+class KeyPageDialog(QDialog):
+    """Two steps, no terminal: the provider's page opens in the browser (sign in, create a key), then paste."""
+
+    def __init__(self, provider: str, parent=None):
+        super().__init__(parent)
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        meta = accounts.PROVIDERS[provider]
+        self.setWindowTitle(f'Connect {meta["label"]}')
+        self.resize(500, 220)
+        url = meta.get('key_url', '')
+        box = QVBoxLayout(self)
+        steps = QLabel(f'1. Your browser opens {meta["label"]}’s page. Sign in and create a key.'
+                       + (f' {meta["key_hint"]}' if meta.get('key_hint') else '') +
+                       '<br>2. Copy the key and paste it below.'
+                       f'<br><br>The page did not open? <a href="{url}">Open it</a>.')
+        steps.setWordWrap(True)
+        steps.setTextFormat(Qt.TextFormat.RichText)
+        steps.setOpenExternalLinks(True)
+        box.addWidget(steps)
+        self.field = QLineEdit()
+        self.field.setEchoMode(QLineEdit.EchoMode.Password)
+        self.field.setPlaceholderText('paste the key')
+        self.field.setAccessibleName(f'{meta["label"]} key')
+        box.addWidget(self.field)
+        note = _hint('The key is kept in the system keyring, never in a settings file.')
+        box.addWidget(note)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText('Connect')
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        box.addWidget(buttons)
+        if url:
+            QTimer.singleShot(0, lambda: QDesktopServices.openUrl(QUrl(url)))
+
+    def key(self) -> str:
+        return self.field.text().strip()
+
+
 def _line() -> QFrame:
     line = QFrame()
     line.setFrameShape(QFrame.Shape.HLine)
@@ -64,9 +103,11 @@ class ConnectionsDialog(QDialog):
 
         # ---- 1. signed in with the browser
         self.lay.addWidget(_title('Sign in with your browser'))
-        self.lay.addWidget(_hint('Uses your own account (your subscription). The provider’s command-line program '
-                                 'on this computer does the sign-in and keeps it; SPM Studio never sees it. This AI '
-                                 'can read and change the files of the project a chat is in.'))
+        self.lay.addWidget(_hint('Only your browser opens — no terminal window. Claude and ChatGPT use your own '
+                                 'subscription through their program on this computer, which keeps the sign-in (SPM '
+                                 'Studio never sees it) and can read and change the files of the chat’s project. '
+                                 'For the others, you sign in on their page, create a key there and paste it here; '
+                                 'it is kept in the system keyring.'))
         self.browser_rows = {}
         for key, meta in accounts.BROWSER.items():
             row = QHBoxLayout()
@@ -83,8 +124,26 @@ class ConnectionsDialog(QDialog):
             row.addWidget(button)
             self.lay.addLayout(row)
             self.browser_rows[key] = (status, button)
+        # v0.0.41: providers connected through their web page (a key created there), no program needed
+        self.browser_key_rows = {}
+        for pid in accounts.BROWSER_KEY_PROVIDERS:
+            meta = accounts.PROVIDERS[pid]
+            row = QHBoxLayout()
+            name = QLabel(meta['label'])
+            name.setMinimumWidth(90)
+            status = QLabel('Sign in on its page, create a key, paste it.')
+            status.setObjectName('aiMeta')
+            status.setWordWrap(True)
+            button = QPushButton('Connect…')
+            button.setAccessibleName(f'Connect {meta["label"]} with the browser')
+            button.clicked.connect(lambda _=False, k=pid: self.connect_with_key_page(k))
+            row.addWidget(name)
+            row.addWidget(status, 1)
+            row.addWidget(button)
+            self.lay.addLayout(row)
+            self.browser_key_rows[pid] = status
         again = QPushButton('Check again')
-        again.setToolTip('After the sign-in in the terminal window: look again')
+        again.setToolTip('Look again at what is installed and signed in on this computer')
         again.clicked.connect(self.refresh)
         row = QHBoxLayout()
         row.addStretch(1)
@@ -252,37 +311,66 @@ class ConnectionsDialog(QDialog):
         state = accounts.browser_state(key)
         conf = dict(self.core.conf)
         browser = dict(conf.get('browser') or {})
+        from .signin import RunWindow, shell_argv
         if not state['installed']:
             command = accounts.install_command(key)
             answer = QMessageBox.question(
                 self, f'Connect {meta["label"]}',
-                f'{meta["label"]} is used through its provider’s own command-line program, which is not on this '
-                f'computer yet.\n\nInstall it now? A terminal window opens and runs the provider’s installer:\n\n'
-                f'{command}\n\nWhen it has finished, click Connect again.')
+                f'{meta["label"]} is used through its provider’s own program, which is not on this computer yet.'
+                f'\n\nInstall it now? SPM Studio runs the provider’s installer for you (no terminal window):\n\n'
+                f'{command}')
             if answer != QMessageBox.StandardButton.Yes:
                 return
-            failed = accounts.open_in_terminal('install-' + key, [], f'Installing the {meta["label"]} program',
-                                               shell_line=command)
-            self.say(f'Run this in a terminal: {failed}' if failed else
-                     'The installer runs in the terminal window. When it has finished, click Connect again.')
-            return
+            window = RunWindow(f'Installing the {meta["label"]} program',
+                               'The provider’s installer runs in the background. This takes a minute.',
+                               shell_argv(command), self,
+                               finished_when=lambda: bool(accounts.browser_state(key)['installed']),
+                               success='Installed. Signing in next…')
+            window.start()
+            window.exec()
+            installed = window.succeeded()
+            window.deleteLater()
+            self.refresh()
+            if not installed:
+                self.say('The installer did not finish. Open Details in its window to see why.')
+                return
+            state = accounts.browser_state(key)
         if not state['signed_in'] or accounts.find(self.core.backends, key) is not None:
             argv = accounts.signin_argv(key, state['installed'])
-            failed = accounts.open_in_terminal('sign-in-' + key, argv,
-                                               f'Sign in to {meta["label"]}: your browser opens. Come back here '
-                                               'when it says you are signed in.')
-            browser[key] = True
-            conf['browser'] = browser
-            self.core.save_settings(conf)
-            self.say(f'Run this in a terminal: {failed}' if failed else
-                     'Finish the sign-in in the terminal window and your browser, then click “Check again”.')
-            QTimer.singleShot(4000, self.refresh)
+            agent = meta['agent']
+            before = accounts.signin_stamp(agent)       # an existing sign-in must not end a new one at once
+            window = RunWindow(f'Sign in to {meta["label"]}',
+                               'Your browser opens: sign in there with your account. This window closes by itself '
+                               'when the sign-in is done. No password passes through SPM Studio.',
+                               argv, self,
+                               finished_when=lambda: accounts.signed_in(agent)[0] and
+                               accounts.signin_stamp(agent) > before,
+                               success='Signed in.')
+            window.start()
+            window.exec()
+            ok = window.succeeded() or accounts.signed_in(agent)[0]
+            window.deleteLater()
+            if ok:
+                browser[key] = True
+                conf['browser'] = browser
+                self.core.save_settings(conf)
+            self.refresh()
+            self.say(f'{meta["label"]} is connected. Its models are being read.' if ok else
+                     'Not signed in. Try again, or open Details in the sign-in window to see why.')
             return
         browser[key] = True
         conf['browser'] = browser
         self.core.save_settings(conf)
         self.refresh()
         self.say(f'{meta["label"]} is connected. Its models are being read.')
+
+    def connect_with_key_page(self, provider: str):
+        """v0.0.41: connect a cloud AI through its web page: the page opens in the browser, the key is pasted."""
+        meta = accounts.PROVIDERS[provider]
+        dialog = KeyPageDialog(provider, self)
+        if dialog.exec() == QDialog.DialogCode.Accepted and dialog.key():
+            self.add_connection(provider, meta['base'], dialog.key())
+        dialog.deleteLater()
 
     def add_connection(self, provider: str, base: str, key: str):
         conf = dict(self.core.conf)
