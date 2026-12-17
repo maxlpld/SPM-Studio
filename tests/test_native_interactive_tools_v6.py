@@ -44,9 +44,7 @@ def test_point_crosshair_readout():
     a,g=image()
     roi=ROI('point',((10,12),))
     assert any('Signal' in x for x in measure('read_value',a,g,roi)['lines'])
-    out=measure('axes_profile',a,g,roi)
-    assert len(out['series'])==2
-    assert len(out['series'][0][1])==40
+    # v0.0.42: "Profiles along axes" was removed (Shift draws lines exactly along or across the scan lines)
 
 
 def test_live_histogram_stats_mask():
