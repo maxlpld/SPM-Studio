@@ -15,7 +15,8 @@ def test_tools_can_be_selected_and_update_live_widget():
     panel=InteractiveToolPalette()
     panel.resize(450,650)
     panel.show();app.processEvents()
-    assert set(panel.buttons)==set(TOOL_BY_ID)
+    from spm_studio.ui.interactive_tool_palette import EXTRA_TOOLS
+    assert set(panel.buttons)==set(TOOL_BY_ID)|set(EXTRA_TOOLS)          # v0.0.42: Hand, Region, Molecules too
     changes=[]
     panel.toolSelected.connect(changes.append)
     QTest.mouseClick(panel.buttons['distance'],Qt.MouseButton.LeftButton)

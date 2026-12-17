@@ -7,6 +7,50 @@ so write it for users. Add new versions **at the top**.
 The internal builds that preceded the GitHub project (0.7.0 – 0.8.3) are documented in
 [`docs/DEVELOPMENT_HISTORY.md`](docs/DEVELOPMENT_HISTORY.md).
 
+## 0.0.42 — 2026-12-17
+
+### A cleaner, more premium window
+
+- **No system title bar** on Linux, Windows and macOS. The main window's minimise, maximise and close buttons are at
+  the right end of its top bar; drag the top bar to move the window, double-click it to maximise, drag an edge to
+  resize. Every other window and pop-up (Settings, Export, the Figure editor …) has its title and buttons inside it
+  the same way. (`SPM_STUDIO_SYSTEM_FRAMES=1` brings the system frames back for a window manager that needs them.)
+- **Icons only in the top bar**: Open project, New project, Import, Export, Resume, Figures, Compare, Logs, AI and
+  Settings show their icon; the name is in the tooltip.
+- **The profile next to the scan**: the processing profile and its Apply are one rounded control at the start of the
+  image toolbar (its icon, the list, a green tick that applies it; the arrow for every listed scan, saving a profile
+  and auto-crop).
+- The image toolbar keeps only **Fit** and **Crop**, as icons. **Keep lines** is gone: every new line is added
+  (select a line and press Delete to remove it).
+- The **Figure** list of the top bar is gone: export profiles (page sizes, yours, the journal profiles) are chosen
+  in the new **Profile** list of Export.
+- **AI panel**: the title bar with its two buttons is gone; the stars of the top bar open and close the panel, the
+  panel's own button still opens it in its own window.
+- **Lists change only when clicked**: the mouse wheel over a closed drop-down list scrolls the page instead of
+  changing the entry, everywhere in the app.
+- Settings: the AI connection is in its own card like the other settings.
+
+### Image tools: new icons, Profiles and Molecules inside the panel
+
+- **New drawn icons** for every image tool and every processing step (a crosshair reads a value, bars are a
+  histogram, a bell curve is a Gaussian smoothing …), with the tool's short name under it.
+- **Profiles** (the icon of the former toolbar button) is now an image tool: its plot and all its options (lines,
+  colours, channels, graphs, insets, exports) are shown in the Image tools panel instead of a separate window, and
+  the plot **follows the lines live**: while a line is drawn, moved with the Hand or its ends are dragged.
+- **Molecules** is an image tool too: its settings appear in the panel and a click places a molecule.
+- **Hand** and **Region** moved from the image toolbar to the Image tools panel.
+- **Profiles along axes** was removed: Shift draws lines exactly along or across the scan lines.
+- The hint text written next to a line while it is drawn is gone.
+
+### Fixed
+
+- **Ctrl+C / Ctrl+V of lines** work wherever the keyboard focus is (after choosing another channel, for example),
+  not only from the right-click menu. In text fields they still copy and paste text.
+- **Lines no longer disappear** when another channel is shown: the lines of the other channels stay on the scan,
+  dashed, with their channel's name (each channel still keeps and edits its own lines).
+- The molecule placement test failed because it ran the tool without its folder on the import path, as the app
+  does; the test now runs it like the app.
+
 ## 0.0.41 — 2026-12-17
 
 ### A clearer window: every control says what it is

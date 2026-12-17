@@ -19,7 +19,8 @@ def configure_dialog(dialog: QDialog, *, minimum_width: int = 360) -> QDialog:
     screen = dialog.screen() or QApplication.primaryScreen()
     available = screen.availableGeometry().width() - 48 if screen else 900
     dialog.setMinimumWidth(min(max(minimum_width, dialog.minimumWidth()), max(240, available)))
-    layout = dialog.layout()
+    from .frameless import content_layout
+    layout = content_layout(dialog)
     if layout:
         titled = dialog.property('spmRounded') and dialog.findChild(QLabel, 'popupTitle') is not None
         layout.setContentsMargins(24, 42 if titled else 20, 24, 20)
@@ -172,7 +173,7 @@ def _paint_rounded(dialog) -> None:
 class _DialogStyle(QObject):
     def eventFilter(self, watched, event):
         kind = event.type()
-        if kind == QEvent.Type.Show and isinstance(watched, QDialog):
+        if kind == QEvent.Type.Show and isinstance(watched, QDialog) and watched.isWindow():
             configure_dialog(watched)
             if not isinstance(watched, QFileDialog):
                 size_to_content(watched)
@@ -182,6 +183,16 @@ class _DialogStyle(QObject):
             try:
                 if rounded_popups_enabled():
                     make_rounded(watched)
+            except Exception:
+                pass
+        elif (kind == QEvent.Type.Polish and getattr(watched, 'isWindow', None) is not None and watched.isWindow()
+              and not watched.isVisible() and watched.property('spmFramed') is None):
+            # v0.0.42: every window and dialog gets its title and buttons inside it (no system title bar)
+            watched.setProperty('spmFramed', False)
+            try:
+                from .frameless import frame_window
+                if frame_window(watched):
+                    watched.setProperty('spmFramed', True)
             except Exception:
                 pass
         elif kind == QEvent.Type.Paint and isinstance(watched, QDialog) and watched.property('spmRounded'):

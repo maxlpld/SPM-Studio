@@ -262,10 +262,20 @@ ICONS = {
     # v0.0.21: calendar
     'calendar': '<rect x="3.5" y="5" width="17" height="15" rx="1.5"/><path d="M3.5 9.5h17"/><path d="M8 3.5v3M16 3.5v3"/>',
 }
+ICONS.update({                                                # v0.0.42: window buttons drawn by the app
+    'win-min': '<path d="M6 12h12"/>',
+    'win-max': '<rect x="6" y="6" width="12" height="12" rx="1.5"/>',
+    'win-restore': '<rect x="5" y="8.5" width="10.5" height="10.5" rx="1.5"/><path d="M8.5 8.5V6.5A1.5 1.5 0 0 1 10 5h7.5A1.5 1.5 0 0 1 19 6.5V14a1.5 1.5 0 0 1-1.5 1.5h-2"/>',
+    'apply-profile': '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+    'profile-stack': '<path d="M12 4 3.5 8.5 12 13l8.5-4.5z"/><path d="M3.5 12.5 12 17l8.5-4.5"/>',
+})
+from .tool_icons import register as _register_tool_icons   # v0.0.42: image tools and processing steps
+_register_tool_icons()
 
 
 def _svg(name, color):
-    return _I.format(c=color, d=ICONS.get(name, ICONS['more']))
+    # v0.0.42: icons may fill small dots with the icon colour ("currentColor")
+    return _I.format(c=color, d=ICONS.get(name, ICONS['more'])).replace('currentColor', color)
 
 
 def _asset_dir(tokens):
@@ -455,6 +465,28 @@ QPushButton[flat="true"]:hover, QToolButton[flat="true"]:hover, QToolButton[auto
 QPushButton[flat="true"]:checked, QToolButton[flat="true"]:checked {{ background: @accent_soft; border-color: transparent; color: @fg; }}
 QPushButton[flat="true"]:disabled, QToolButton[flat="true"]:disabled {{ background: transparent; border-color: transparent; }}
 QToolButton[iconOnly="true"] {{ padding: 4px; min-width: 22px; }}
+/* ---------- v0.0.42: windows drawn by the app, tool tiles, the profile pill ---------- */
+QFrame#WindowTitleBarV0042 {{ background: @sidebar; border: 0; border-bottom: 1px solid @border; }}
+QDialog[spmFrameless="true"], QMainWindow[spmFrameless="true"] {{ border: 1px solid @border_strong; }}
+QLabel#WindowTitleV0042 {{ font-weight: 600; color: @fg; }}
+QToolButton[windowControl="true"] {{ background: transparent; border: 0; border-radius: {rs}px; padding: 0; }}
+QToolButton[windowControl="true"]:hover {{ background: @hover; }}
+QToolButton#WindowCloseV0042:hover {{ background: @danger; }}
+QToolButton[toolTile="true"] {{ background: transparent; border: 1px solid transparent; border-radius: {r + 2}px;
+    padding: 6px 2px 4px 2px; color: @muted; }}
+QToolButton[toolTile="true"]:hover {{ background: @hover; color: @fg; }}
+QToolButton[toolTile="true"]:checked {{ background: @accent_soft; border-color: @accent; color: @fg; }}
+QToolButton[procIcon="true"] {{ background: @raised; border: 1px solid @border; border-radius: {rs}px; padding: 3px; }}
+QToolButton[procIcon="true"]:hover {{ border-color: @accent; background: @hover; }}
+QFrame#ProfilePillV0042 {{ background: @raised; border: 1px solid @border; border-radius: {r + 6}px; }}
+QFrame#ProfilePillV0042:hover {{ border-color: @border_strong; }}
+QFrame#ProfilePillV0042 QComboBox {{ background: transparent; border: 0; padding: 2px 4px; min-height: 22px;
+    font-weight: 600; }}
+QFrame#ProfilePillV0042 QLabel#ProfilePillIconV0042 {{ padding-left: 8px; }}
+QToolButton#ApplyProfileSplitV08 {{ background: @accent; color: @accent_fg; border: 0; border-radius: {r + 3}px;
+    padding: 3px 24px 3px 8px; min-height: 22px; }}
+QToolButton#ApplyProfileSplitV08:hover {{ background: @accent_hover; }}
+QToolButton#ApplyProfileSplitV08::menu-button {{ border: 0; border-left: 1px solid @accent_hover; width: 18px; }}
 QToolButton::menu-indicator {{ image: {url('arrow-down.svg')}; subcontrol-origin: padding; subcontrol-position: center right; width: 10px; height: 10px; right: 5px; }}
 QToolButton[popupMode="1"] {{ padding-right: 22px; }}
 QToolButton[popupMode="2"] {{ padding-right: 20px; }}

@@ -83,6 +83,8 @@ def main():
         app.setWindowIcon(QIcon(str(icon_path)))
     if sys.platform.startswith('linux'):
         app.setDesktopFileName('org.spmstudio.SPMStudio')
+    from .shared import app_behaviour
+    app_behaviour.install(app)          # v0.0.42: closed lists ignore the wheel; Ctrl+C / Ctrl+V on lines
     win = MainWindow()
     win.show()
     if smoke_test:

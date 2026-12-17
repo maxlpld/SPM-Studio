@@ -29,10 +29,12 @@ def test_pictograms_have_hover_names_and_keep_processing_pipeline():
     from spm_studio.ui.inspector_panel import InspectorPanel,PROCESSING_PICTOGRAMS
     app=QApplication.instance() or QApplication([])
     palette=InteractiveToolPalette()
-    assert len(palette.buttons)==len(TOOLS)
+    from spm_studio.ui.interactive_tool_palette import EXTRA_TOOLS
+    assert len(palette.buttons)==len(TOOLS)+len(EXTRA_TOOLS)
     for tool in TOOLS:
         button=palette.buttons[tool.identifier]
-        assert button.text()==tool.symbol
+        # v0.0.42: a drawn icon with a short name under it (no text pictogram)
+        assert not button.icon().isNull() and button.text()
         assert '\n' not in button.text()
         assert button.accessibleName()==tool.label
         assert tool.label in button.toolTip()
@@ -44,7 +46,7 @@ def test_pictograms_have_hover_names_and_keep_processing_pipeline():
     assert set(inspector.processing_buttons)==set(PROCESSING_PICTOGRAMS)
     for op,button in inspector.processing_buttons.items():
         assert isinstance(button,QToolButton)
-        assert button.text()==PROCESSING_PICTOGRAMS[op]
+        assert not button.icon().isNull()          # v0.0.42: drawn icon, the name beside it
         assert button.accessibleName()==names[op]
         assert names[op] in button.toolTip()
     inspector.processing_buttons['gaussian'].click()

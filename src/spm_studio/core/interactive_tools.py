@@ -23,7 +23,6 @@ TOOLS = (
     Tool('navigate','Navigate / move','↖','pan','Drag the scan to move it; scroll to zoom.'),
     Tool('read_value','Read value','⌖','point','Click a pixel to read its calibrated position and value.'),
     Tool('distance','Distance / angle','↗','line','Draw a line to read Δx, Δy, distance, angle and Δz.'),
-    Tool('axes_profile','Profiles along axes','╋','point','Click to display the horizontal and vertical profiles.'),
     Tool('profile','Line profile','〽','line','Draw or adjust a line; the profile updates live.'),
     Tool('radial','Radial profile','◎','line','Draw a radius from the centre; radial averages update live.'),
     Tool('channel_values','Channel values','⊙','point','Read the same pixel across available channels (not a spectroscopy curve).'),

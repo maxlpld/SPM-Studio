@@ -154,11 +154,16 @@ class InspectorPanel(QWidget):
                 grid.setColumnStretch(column,1 if column%2 else 0)
             for i,(name, operation) in enumerate(commands):
                 button=QToolButton(section)
-                button.setText(PROCESSING_PICTOGRAMS[operation])
-                button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
-                button.setMinimumSize(34,30)
+                # v0.0.42: a drawn icon of the step (the old text pictogram stays as its accessible description)
+                from spm_studio.shared.appearance import set_icon
+                from spm_studio.shared.tool_icons import process_icon_name
+                from PySide6.QtCore import QSize as _QSize
+                set_icon(button,process_icon_name(operation))
+                button.setIconSize(_QSize(20,20))
+                button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+                button.setProperty('procIcon',True)
+                button.setFixedSize(34,32)
                 button.setSizePolicy(QSizePolicy.Policy.Fixed,QSizePolicy.Policy.Fixed)
-                font=button.font();font.setPointSize(14);button.setFont(font)
                 button.setToolTip(name)
                 button.setAccessibleName(name)
                 button.setObjectName(f'ProcessingIcon_{operation}')
