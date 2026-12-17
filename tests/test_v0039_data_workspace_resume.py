@@ -293,7 +293,7 @@ def test_the_archive_opens_on_another_computer(tmp_path):
     text = json.dumps(got) + (unpacked / 'Workspace' / 'index.json').read_text()
     assert str(tmp_path / 'elsewhere') not in text and str(project) not in text, 'no path of the first computer'
     with_history = ws.export_archive(project, doc, tmp_path / 'out' / 'h.zip', history=True)
-    assert any('/History/' in n for n in zipfile.ZipFile(with_history['path']).namelist())
+    assert any('/backup/graph/' in n for n in zipfile.ZipFile(with_history['path']).namelist())
 
 
 def test_an_archive_cannot_write_outside_its_folder(tmp_path):

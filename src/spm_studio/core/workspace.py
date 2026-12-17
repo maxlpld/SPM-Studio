@@ -8,8 +8,10 @@ that is changed, so that a crash, a closed window or a wrong edit never costs mo
         index.json                   what is here: id, kind, name, file, where it came from, when it changed
         Figures/<name>.spmfig        figures made in the Figure editor (pages, combined figures, plots of tables)
         Tables/<name>.spmtable       data tables that were changed (the imported file is never touched)
-        History/<id>/<time>_<why>.<ext>      earlier states of one item
-        History/project/<time>_<why>.json    earlier states of the project (scan display, processing, selections)
+    <project folder>/backup/             (v0.0.41: every backup of the project in one place, see core/backup.py)
+        graph/<id>/<time>_<why>.spmfig       earlier states of a figure (and graph/file-<hash>/ of a script figure)
+        table/<id>/<time>_<why>.spmtable     earlier states of a data table
+        scan/project/<time>_<why>.json       earlier states of the project (scan display, processing, selections)
 
 Without a project (the unsaved session) the same folder lives in the recovery folder of the account, and moves
 into the project when the session becomes one.
@@ -37,7 +39,7 @@ FOLDER = 'Workspace'
 INDEX = 'index.json'
 FORMAT = 'spm-studio-workspace'
 VERSION = 1
-HISTORY = 'History'
+HISTORY = 'History'               # before 0.0.41 the earlier states were in Workspace/History (moved on first use)
 PROJECT_HISTORY = 'project'
 KINDS = {'figure': ('Figures', '.spmfig'), 'table': ('Tables', '.spmtable')}
 REASONS = {'opened': 'When it was opened', 'auto': 'Saved while editing', 'restore': 'Before going back',
@@ -210,8 +212,15 @@ class Store:
             if kind and item.get('kind') != kind:
                 continue
             path = self.root / item['file']
-            if path.is_file() or _WRITER.pending(path) is not None:
+            if _WRITER.pending(path) is not None:
                 out.append(dict(item))
+            elif path.is_file():
+                entry = dict(item)
+                try:
+                    entry['modified'] = max(float(entry.get('modified') or 0), path.stat().st_mtime)
+                except OSError:
+                    pass
+                out.append(entry)
         return sorted(out, key=lambda i: -float(i.get('modified') or 0))
 
     def get(self, item_id: str) -> dict | None:
@@ -266,12 +275,18 @@ class Store:
         if last is None or time.monotonic() - last >= SNAPSHOT_SECONDS:
             self.snapshot(item_id, 'opened' if last is None else 'auto')
         _WRITER.submit(path, text)
+        # v0.0.41: the index is written only when what it says changes (name, details), not at every save: the
+        # date of the last change is the date of the file itself
         item['modified'] = time.time()
-        if name is not None:
+        changed = False
+        if name is not None and str(name) != item.get('name'):
             item['name'] = str(name)
-        if meta is not None:
+            changed = True
+        if meta is not None and {**(item.get('meta') or {}), **meta} != (item.get('meta') or {}):
             item['meta'] = {**(item.get('meta') or {}), **meta}
-        self._save_index()
+            changed = True
+        if changed:
+            self._save_index()
 
     def read(self, item_id: str) -> str | None:
         path = self.path(item_id)
@@ -314,8 +329,60 @@ class Store:
         self._save_index()
 
     # ---- earlier states
+    def _backup_home(self) -> Path:
+        """The working folder whose ``backup/`` holds the earlier states: the project folder (for the unsaved
+        session: the recovery folder of the account)."""
+        return self.root.parent
+
+    def _category(self, key: str) -> str:
+        if key == PROJECT_HISTORY:
+            return 'scan'
+        if key.startswith('file-'):
+            return 'graph'
+        known = self.__dict__.setdefault('_categories', {})
+        if key in known:
+            return known[key]
+        item = None
+        if self._index is not None or (self.root / INDEX).is_file():
+            item = self.get(key)
+        if item is None:                         # an item taken off the list: its states stay where they were
+            from . import backup
+            if (backup.folder(self._backup_home(), 'table') / key).is_dir():
+                return 'table'
+            return 'graph'
+        known[key] = 'table' if item.get('kind') == 'table' else 'graph'
+        return known[key]
+
     def _history_dir(self, key: str) -> Path:
-        return self.root / HISTORY / key
+        from . import backup
+        self._migrate_history()
+        return backup.folder(self._backup_home(), self._category(key)) / key
+
+    def _migrate_history(self):
+        """Earlier states written by 0.0.39/0.0.40 in ``Workspace/History`` move to ``backup/`` once."""
+        old = self.root / HISTORY
+        if getattr(self, '_migrated', False) or not old.is_dir():
+            self._migrated = True
+            return
+        self._migrated = True
+        from . import backup
+        for entry in list(old.iterdir()):
+            if not entry.is_dir():
+                continue
+            target = backup.ensure(self._backup_home(), self._category(entry.name)) / entry.name
+            try:
+                if target.exists():
+                    for file in entry.iterdir():
+                        shutil.move(str(file), str(target / file.name))
+                    entry.rmdir()
+                else:
+                    shutil.move(str(entry), str(target))
+            except OSError:
+                continue
+        try:
+            old.rmdir()
+        except OSError:
+            pass
 
     @staticmethod
     def file_key(path) -> str:
@@ -334,6 +401,8 @@ class Store:
                 pass
         stamp = datetime.now().strftime('%Y%m%d-%H%M%S')
         reason = reason if reason in REASONS else 'auto'
+        from . import backup
+        backup.ensure(self._backup_home(), self._category(key))
         n = max((v['order'][1] for v in existing if v['order'][0] == stamp), default=0) + 1   # order within a second
         target = directory / (f'{stamp}_{reason}{suffix}' if n == 1 else f'{stamp}-{n}_{reason}{suffix}')
         try:
@@ -457,7 +526,8 @@ class Store:
 
     # ---- the whole folder
     def is_empty(self) -> bool:
-        return not self.items() and not (self.root / HISTORY).is_dir()
+        from . import backup
+        return not self.items() and not backup.root(self._backup_home()).is_dir()
 
     def move_to(self, new_root) -> bool:
         """Carry everything into another workspace folder (the unsaved session became a project).  Items already
@@ -490,9 +560,11 @@ class Store:
             target._index['items'].append(entry)
             history = self._history_dir(item['id'])
             if history.is_dir():
+                from . import backup
                 try:
-                    (new_root / HISTORY).mkdir(parents=True, exist_ok=True)
-                    shutil.move(str(history), str(new_root / HISTORY / item['id']))
+                    destination_history = backup.ensure(new_root.parent, self._category(item['id'])) / item['id']
+                    if not destination_history.exists():
+                        shutil.move(str(history), str(destination_history))
                 except OSError:
                     pass
             moved = True
@@ -582,8 +654,9 @@ def export_archive(folder, document: dict, destination, *, history: bool = False
             files.append((path, path.resolve().relative_to(folder.resolve()).as_posix()))
     for source, name in external.items():
         files.append((Path(source), name))
-    skip_history = (folder / FOLDER / HISTORY).resolve()
-    for top in ([FOLDER] + (['Script results'] if results else [])):
+    from . import backup as _backup
+    skip_history = _backup.root(folder).resolve()
+    for top in ([FOLDER] + (['Script results'] if results else []) + ([_backup.FOLDER] if history else [])):
         base = folder / top
         if not base.is_dir():
             continue

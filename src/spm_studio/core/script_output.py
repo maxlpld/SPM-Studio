@@ -97,6 +97,8 @@ def script_folder(work, script_name: str) -> Path:
 # ------------------------------------------------------------------ publishing
 def _internal(path: Path) -> bool:
     name = path.name.lower()
+    if 'backup' in path.parts[:-1] or (name == 'readme.txt' and path.parent.name == 'backup'):
+        return True                                   # v0.0.41: backup/ (provenance of exports) is never published
     return name in INTERNAL_NAMES or name.endswith(INTERNAL_SUFFIXES)
 
 

@@ -82,7 +82,8 @@ def test_transparent_export_leaves_the_page_unpainted(tmp_path):
     assert a.pixelColor(2, 2).alpha() == 255 and a.pixelColor(2, 2).red() == 255
     assert b.pixelColor(2, 2).alpha() == 0, 'the page corner is transparent'
     assert b.hasAlphaChannel()
-    provenance = json.loads((clear.with_name(clear.name + '.provenance.json')).read_text())
+    from spm_studio.core.backup import find_provenance
+    provenance = json.loads(find_provenance(clear).read_text())   # v0.0.41: in backup/export/
     assert provenance['transparent_background'] is True and provenance['panels'][0]['unit'] == 'nm'
     jpeg = export_publication(scan, [dict(spec)], tmp_path / 'clear.jpg', preset, transparent=True)
     assert QImage(str(jpeg)).pixelColor(2, 2).red() == 255, 'JPEG has no alpha and stays white'

@@ -49,7 +49,9 @@ def test_project_file_is_atomic_with_backup(tmp_path, monkeypatch):
     assert proj.is_project_folder(folder) and proj.load_project(folder)['name'] == 'My project'
     doc['name'] = 'Second'
     proj.save_project(folder, doc)
-    assert (folder / (proj.PROJECT_FILE + '.bak')).is_file()
+    # v0.0.41: the previous state is kept in backup/project/ of the project folder, not beside the file
+    assert (folder / 'backup' / 'project' / (proj.PROJECT_FILE + '.bak')).is_file()
+    assert not (folder / (proj.PROJECT_FILE + '.bak')).exists()
     # a damaged file (power cut while writing) falls back to the previous version
     (folder / proj.PROJECT_FILE).write_text('{ broken', encoding='utf8')
     assert proj.load_project(folder)['name'] == 'My project'

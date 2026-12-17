@@ -54,7 +54,8 @@ def estimate_publication_sizes(scan, panels, preset, formats, **kwargs) -> dict:
                 continue
             out['sizes'][path.suffix.lower().lstrip('.')] = path.stat().st_size
             try:
-                info = json.loads(Path(str(path) + '.provenance.json').read_text(encoding='utf-8'))
+                from .backup import find_provenance
+                info = json.loads(find_provenance(path).read_text(encoding='utf-8'))
                 crop = info.get('tight_crop') or {}
                 if crop.get('size_px'):
                     out['size_px'] = list(crop['size_px'])
