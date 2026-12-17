@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QGridLayout, Q
 from spm_studio.shared.dialogs import MessageDialog as QMessageBox
 
 from ..core.multi_profiles import LineSpec, compute_profiles, build_figure, write_csv, write_wide_csv, line_color
+from ..shared.color_picker import get_color   # v0.0.41: one colour selector with saved palettes, everywhere
 
 
 class MultiProfileDialog(QDialog):
@@ -129,7 +130,7 @@ class MultiProfileDialog(QDialog):
         except Exception:
             pass
         title = self.mw.channel_title(name)
-        return {'name': title, 'data': data, 'unit': obj.unit, 'size_m': obj.geometry.size_m}
+        return {'name': title, 'channel': name, 'data': data, 'unit': obj.unit, 'size_m': obj.geometry.size_m}
 
     def import_from_scan(self):
         v = self.mw.viewer
@@ -142,8 +143,9 @@ class MultiProfileDialog(QDialog):
         current = {tuple(tuple(map(float, p)) for p in r.points_px) for r in rois}
         # A line that was extended (Shift+click) or whose vertex was dragged keeps its
         # name, colour and graph: the stale entry is updated instead of adding a new line.
+        here = getattr(self.mw, '_current_channel', '') or ''
         stale = [l for l in self.lines if tuple(map(tuple, l.points_px)) not in current
-                 and tuple(l.reference_shape) == shape]
+                 and tuple(l.reference_shape) == shape and getattr(l, 'channel', '') in ('', here)]
         for roi in rois:
             pts = tuple(tuple(map(float, p)) for p in roi.points_px)
             if pts in known:
@@ -163,6 +165,52 @@ class MultiProfileDialog(QDialog):
         self.refresh()
         if not rois:
             self.status.setText('No line on the scan yet: use Line ROI (tick Keep lines to draw several).')
+
+    def add_channel_lines(self, payload, pasted, target_channel, choice):
+        """v0.0.41: lines copied on one channel and pasted on another. The copied lines are plotted on their channel,
+        the pasted ones on theirs; ``choice`` 'same' puts each pasted line in the plot of the line it was copied from,
+        'new' puts all of them in a new plot next to it."""
+        source = payload.get('channel') or ''
+        shape = tuple(payload.get('shape') or self.mw.viewer.geometry.shape)
+        target_shape = tuple(self.mw.viewer.geometry.shape)
+        for name in (source, target_channel):           # both channels are plotted
+            for i in range(self.channels.count()):
+                item = self.channels.item(i)
+                if item.text() == name:
+                    item.setCheckState(Qt.CheckState.Checked)
+        copied = []
+        for entry in payload.get('items') or []:
+            roi = entry.get('roi') or {}
+            if roi.get('kind') != 'line':
+                continue
+            pts = tuple(tuple(map(float, p)) for p in roi.get('points_px') or ())
+            found = next((l for l in self.lines if tuple(map(tuple, l.points_px)) == pts), None)
+            if found is None:
+                found = LineSpec(pts, shape, entry.get('name') or f'L{len(self.lines) + 1}',
+                                 entry.get('color') or line_color(len(self.lines)), graph=1)
+                self.lines.append(found)
+            if not found.channel:
+                found.channel = source                   # the copied line stays on its own channel
+            copied.append(found)
+        new_graph = None
+        if choice == 'new':
+            new_graph = min(self.n_graphs.value() + 1, self.n_graphs.maximum())
+            self.n_graphs.setValue(new_graph)
+        for k, roi in enumerate(pasted):
+            pts = tuple(tuple(map(float, p)) for p in roi.points_px)
+            original = copied[k] if k < len(copied) else None
+            graph = new_graph if new_graph else (original.graph if original else 1)
+            name = (original.name if original else f'L{len(self.lines) + 1}')
+            colour = original.color if original else line_color(len(self.lines))
+            label = name
+            existing = next((l for l in self.lines if tuple(map(tuple, l.points_px)) == pts and
+                             getattr(l, 'channel', '') in ('', target_channel) and l not in copied), None)
+            if existing is not None:                     # already imported from the scan: it becomes this line
+                existing.name, existing.color, existing.graph, existing.channel = label, colour, graph, target_channel
+            else:
+                self.lines.append(LineSpec(pts, target_shape, label, colour, graph=graph, channel=target_channel))
+        self._rebuild_table()
+        self.refresh()
 
     def _rebuild_table(self):
         self._building = True
@@ -186,7 +234,10 @@ class MultiProfileDialog(QDialog):
             ins = QCheckBox(); ins.setChecked(line.inset)
             ins.toggled.connect(lambda v, i=r: self._set(i, 'inset', v))
             self.table.setCellWidget(r, 5, ins)
-            coord = QTableWidgetItem(' → '.join(f'({c:.0f}, {r:.0f})' for c, r in line.points_px))
+            where = f'[{self.mw.channel_title(line.channel)}]  ' if line.channel else ''
+            coord = QTableWidgetItem(where + ' → '.join(f'({c:.0f}, {r:.0f})' for c, r in line.points_px))
+            if line.channel:
+                coord.setToolTip(f'Plotted on {self.mw.channel_title(line.channel)} only (pasted onto that channel)')
             coord.setFlags(coord.flags() & ~Qt.ItemFlag.ItemIsEditable)
             self.table.setItem(r, 6, coord)
         self._building = False
@@ -196,7 +247,7 @@ class MultiProfileDialog(QDialog):
         self.refresh()
 
     def _pick_color(self, i):
-        c = QColorDialog.getColor(QColor(self.lines[i].color), self, f'Colour of {self.lines[i].name}')
+        c = get_color(QColor(self.lines[i].color), self, f'Colour of {self.lines[i].name}')
         if c.isValid():
             self.lines[i].color = c.name()
             self._rebuild_table(); self.refresh()
@@ -238,9 +289,10 @@ class MultiProfileDialog(QDialog):
 
     def send_to_scan(self):
         """Push names/colours to the viewer so the scan shows the same colours."""
-        self.mw.viewer.line_styles = {
+        here = getattr(self.mw, '_current_channel', '') or ''
+        self.mw.viewer.line_styles = {               # v0.0.41: only the lines of the channel shown
             tuple(map(tuple, l.points_px)): (l.color, l.name, float(l.scan_width))
-            for l in self.lines
+            for l in self.lines if getattr(l, 'channel', '') in ('', here)
         }
         self.mw.viewer.update()
 

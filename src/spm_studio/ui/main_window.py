@@ -109,6 +109,16 @@ def make_snapshot(run_dir, scan, channel, direction, selected_data, parameters, 
     context.write_text(json.dumps(info,ensure_ascii=False,default=str,indent=2),encoding='utf8')
     return context
 
+TOOL_GROUPS={'KPFM':'KPFM','Topography':'Topography','Lattice':'Lattice and calibration',
+             'Molecules':'Molecules','Overlays':'Overlays and placement','MultiFrame':'Stacks (MultiFrame)'}
+
+
+def tool_group(category) -> str:
+    """Heading of a tool's category in the Tools list (v0.0.41); unknown categories keep their own name."""
+    text=str(category or '').strip()
+    return TOOL_GROUPS.get(text,text or 'Other tools')
+
+
 class MainWindow(QMainWindow):
     themeApplied = Signal(str)          # v0.0.24 hook: the name of the theme just applied (extension themes)
 
@@ -196,6 +206,7 @@ class MainWindow(QMainWindow):
         self._record_cache={}
         self._pending_tool_restore=None
         self._pending_roi_restore=None
+        self._channel_rois={}      # v0.0.41: (scan path, channel) → its own lines and regions
         self._viewer_shows=None
         self._active_scan_key=None
         self.modules={}
@@ -215,6 +226,7 @@ class MainWindow(QMainWindow):
         self._module_upgrade_messages+=paths.upgrade_factory_modules_v050()
         self._module_upgrade_messages+=paths.upgrade_factory_modules_v055()
         self._module_upgrade_messages+=paths.install_new_factory_modules()
+        self._module_upgrade_messages+=paths.heal_missing_factory_modules()   # v0.0.41
         self._module_upgrade_messages += paths.upgrade_factory_lattice_20261108()
         self._module_upgrade_messages += paths.upgrade_factory_lattice_v5()
         # Always heal absent factory helper files even on existing installations
@@ -288,8 +300,12 @@ class MainWindow(QMainWindow):
         self.viewer.roiChanged.connect(self._on_roi)
         self.viewer.roiPreview.connect(self._preview_roi)
         self.viewer.roiEdited.connect(self._on_roi_edited)
-        self.viewer.deleteSelectedRequested.connect(
-            lambda:self._delete_selection(self.viewer.selected_roi_index))
+        self.viewer.deleteSelectedRequested.connect(self._delete_selected_items)
+        # v0.0.41: several selected lines and regions, copy and paste (also onto another channel)
+        self.viewer.copyRequested.connect(self.copy_lines)
+        self.viewer.pasteRequested.connect(self.paste_lines)
+        self.viewer.selectAllRequested.connect(self.select_all_lines)
+        self.viewer.selectionChanged.connect(self._items_selected)
         self.viewer.roiSelected.connect(self._roi_clicked)
         self.viewer.cursorPixelChanged.connect(self._interactive_cursor_move)
         self.interactive_palette.toolSelected.connect(self._interactive_select)
@@ -369,7 +385,7 @@ class MainWindow(QMainWindow):
             self.projects.ensure_session()
 
     def _setup_ui(self):
-        from spm_studio.shared.appearance import tool_button, separator, set_icon
+        from spm_studio.shared.appearance import tool_button, separator, set_icon, caption_label
         from PySide6.QtWidgets import QFrame, QToolButton, QMenu
         central=QWidget()
         central.setObjectName('workbenchRoot')
@@ -527,9 +543,11 @@ class MainWindow(QMainWindow):
         for w in (self.folder_button,self.new_project_button,self.open_button):self.topbar.addWidget(w)
         self.topbar.addStretch(1)
         self.topbar.addWidget(self.scan_profile_label)
+        self.topbar.addWidget(caption_label('Profile',self.profile_combo))     # v0.0.41: what each list is
         self.topbar.addWidget(self.profile_combo)
         self.topbar.addWidget(self.apply_profile_tool)
         self.topbar.addWidget(separator())
+        self.topbar.addWidget(caption_label('Figure',self.export_preset_combo))
         self.topbar.addWidget(self.export_preset_combo)
         self.topbar.addWidget(self.export_tool)
         self.topbar.addWidget(separator())
@@ -569,14 +587,22 @@ class MainWindow(QMainWindow):
         buttons=QHBoxLayout()
         buttons.setContentsMargins(0,0,0,0)
         buttons.setSpacing(2)
-        self.fit_button=tool_button('','fit','Fit all previews',icon_only=True)
+        self.fit_button=tool_button('Fit','fit','Fit all previews in the window')
         self.fit_button.clicked.connect(self.fit_all_views)
-        self.line_button=tool_button('Line','line','Draw a line selection')
+        self.line_button=tool_button('Line','line','Draw a line (profile).\n'
+                                     'Shift while dragging: exactly along (0°) or across (90°) the scan lines.\n'
+                                     'Ctrl while dragging: exactly as long as the last line. Both can be combined.\n'
+                                     'Shift+click after a line: add a segment to it.')
         self.rect_button=tool_button('Region','rect','Draw a rectangular region')
-        for button,tool in ((self.line_button,'line'),(self.rect_button,'rectangle')):
+        # v0.0.41: move lines and regions, select several (drag a box), copy and paste them (also to another channel)
+        self.hand_button=tool_button('Hand','hand','Hand: drag a line or a region to move it. Drag on an empty place to '
+                                     'select several with a box (Ctrl or Shift adds to the selection).\n'
+                                     'Ctrl+C / Ctrl+V copy and paste the selected ones, also onto another channel.')
+        self.hand_button.setObjectName('HandToolV0041')
+        for button,tool in ((self.line_button,'line'),(self.rect_button,'rectangle'),(self.hand_button,'hand')):
             button.clicked.connect(lambda _=False,name=tool:self.viewer.set_roi_tool(name))
-        self.keep_lines=tool_button('','keep','Keep lines: each new line is added instead of replacing the last one',
-                                    checkable=True,icon_only=True)
+        self.keep_lines=tool_button('Keep lines','keep','Keep lines: each new line is added instead of replacing the last one',
+                                    checkable=True)
         self.keep_lines.setObjectName('KeepLinesMultiLineV32')
         self.keep_lines.setChecked(True)
         self.line_profiles_button=tool_button('Profiles','profile','Line profiles of every drawn line, on one or more channels')
@@ -619,7 +645,7 @@ class MainWindow(QMainWindow):
         self.next_channel_button.clicked.connect(lambda:self._scroll_channels(1))
         self.back_to_scan_button=tool_button('Back to scan','back','Leave the result view')
         self.back_to_scan_button.clicked.connect(self._back_to_scan)
-        for w in (self.fit_button,separator(),self.line_button,self.rect_button,self.keep_lines,separator(),
+        for w in (self.fit_button,separator(),self.line_button,self.rect_button,self.hand_button,self.keep_lines,separator(),
                   self.crop_tool,separator(),self.line_profiles_button,self.manual_molecules_button):
             buttons.addWidget(w)
         buttons.addStretch(1)
@@ -1353,15 +1379,21 @@ class MainWindow(QMainWindow):
         self.log_dock.show()
         self.logs.tabs.setCurrentIndex(0)
 
+    def _tool_rows(self):
+        """Rows of the Tools list that are tools (v0.0.41: the list also has category headings)."""
+        tools=self.browser.tools
+        return [i for i in range(tools.count()) if tools.item(i).data(Qt.ItemDataRole.UserRole) is not None]
+
     def _select_tool_slot(self,index):
-        if 0<=index-1<self.browser.tools.count():
+        rows=self._tool_rows()
+        if 0<=index-1<len(rows):
             self.browser.tabs.setCurrentIndex(1)
-            self.browser.tools.setCurrentRow(index-1)
+            self.browser.tools.setCurrentRow(rows[index-1])
             self.browser.tools.scrollToItem(self.browser.tools.currentItem())
 
     def _select_relative_tool(self,delta):
         tools=self.browser.tools
-        visible=[i for i in range(tools.count()) if not tools.item(i).isHidden()]
+        visible=[i for i in self._tool_rows() if not tools.item(i).isHidden()]
         if not visible:return
         row=tools.currentRow()
         if row not in visible:chosen=visible[0 if delta>0 else -1]
@@ -1628,6 +1660,10 @@ class MainWindow(QMainWindow):
                  'square': {**DEFAULT_EXPORT,'name':'square','width_mm':100.,'height_mm':100.},
                  'triple': {**DEFAULT_EXPORT,'name':'triple','width_mm':178.,'height_mm':168.},
                  'custom': {**DEFAULT_EXPORT,'name':'custom','width_mm':140.,'height_mm':110.,'dpi':600}}
+        # v0.0.41: four journal profiles (the journal is chosen in Export; every publisher's rules are built in)
+        from ..core import journals
+        for key,profile in journals.all_profiles().items():
+            presets[key]=validate_export(profile)
         folder=paths.customization_dir()/'export_presets'
         folder.mkdir(parents=True,exist_ok=True)
         for p in sorted(folder.glob('*.json')):
@@ -1635,7 +1671,14 @@ class MainWindow(QMainWindow):
             except Exception as exc:self._log(f'Invalid export preset {p.name}: {exc}')
         self.export_presets=presets
         self.export_preset_combo.clear()
-        add_key_items(self.export_preset_combo,presets)
+        # v0.0.41: the journal profiles come last, under a separator, with readable names
+        add_key_items(self.export_preset_combo,[k for k in presets if not journals.parse(k)])
+        self.export_preset_combo.insertSeparator(self.export_preset_combo.count())
+        for key in presets:
+            if journals.parse(key):
+                self.export_preset_combo.addItem(journals.label(key),key)
+                self.export_preset_combo.setItemData(self.export_preset_combo.count()-1,
+                    journals.PUBLISHERS[journals.parse(key)[0]]['note'],Qt.ItemDataRole.ToolTipRole)
         self._fit_combo(self.export_preset_combo)
 
     def import_export_preset(self):
@@ -1760,6 +1803,7 @@ class MainWindow(QMainWindow):
         self._session_folder=None
         self._followup_view=None;self._pending_view_request=None
         self._pending_tool_restore=None;self._pending_roi_restore=None
+        self._channel_rois={}
         self._preview_cache.clear();self._thumb_cache.clear()
         if getattr(self,'workbench',None) is not None:
             self.workbench.reset()
@@ -2195,6 +2239,8 @@ class MainWindow(QMainWindow):
             self.channel_content.setUpdatesEnabled(was)
 
     def _loaded_inner(self,token,scan):
+        if self.scan is not None:
+            self._store_channel_rois()          # v0.0.41: the lines of the scan you leave stay with it
         self._active_scan_key=getattr(self,'_loading_key',None) or (str(scan.path),0,0)
         # A cached scan is immutable input. Session cropping must never mutate
         # that object or leak into another visit to the same file.
@@ -2253,6 +2299,10 @@ class MainWindow(QMainWindow):
         self._pending_view_request=None
         self._current_channel=(request.get('channel') if request.get('channel') in scan.channels
                                else scan.preferred_channel())
+        entry=self._channel_rois.get((str(scan.path),self._current_channel))   # v0.0.41: back on a scan you drew on
+        if entry:
+            self.viewer.roi=entry['roi'];self.viewer.extra_rois[:]=list(entry['extra'])
+            self.viewer.line_styles=dict(entry.get('styles') or {});self.viewer.line_colors=dict(entry.get('colors') or {})
         self.channel_scroll.horizontalScrollBar().setValue(0)
         self._syncing=True
         self.inspector.set_channels(self.scan,self._current_channel,request.get('trace'))
@@ -2620,9 +2670,11 @@ class MainWindow(QMainWindow):
         if channel!=self._current_channel:
             old=self.scan.channels.get(self._current_channel)
             new=self.scan.channels[channel]
+            # v0.0.41: lines and regions belong to their channel: those of the channel you leave stay with it, and
+            # the channel you open shows its own (copy and paste carry them over on purpose)
+            self._store_channel_rois(self._current_channel)
+            self._load_channel_rois(channel)
             if old and old.geometry.to_dict()!=new.geometry.to_dict():
-                self.viewer.roi=None
-                self.viewer.extra_rois.clear()
                 self.viewer.mask_overlay=None
             self.inspector.update_traces(self.scan)
             self._current_channel=channel
@@ -2855,6 +2907,13 @@ class MainWindow(QMainWindow):
         try:
             self.viewer.roi=roi_from_dict(rois.get('roi'))
             self.viewer.extra_rois[:]=[r for r in (roi_from_dict(x) for x in rois.get('extra') or []) if r]
+            # v0.0.41: the lines of the other channels of this scan
+            for name,entry in ((pending[2] if len(pending)>2 else None) or {}).items():
+                if name==self._current_channel or not isinstance(entry,dict):
+                    continue
+                self._channel_rois[(str(self.scan.path),name)]={
+                    'roi':roi_from_dict(entry.get('roi')),
+                    'extra':[r for r in (roi_from_dict(x) for x in entry.get('extra') or []) if r]}
             self.viewer.update()
             self._sync_selection_list()
         except Exception as exc:
@@ -2864,6 +2923,174 @@ class MainWindow(QMainWindow):
         # Styles also use worker-thread previews. Do not do full-image NumPy
         # allocations or percentiles in a Qt change handler / paint event.
         self._schedule_process()
+
+    # ---- v0.0.41: lines and regions of each channel, several selected, copy and paste
+    def _store_channel_rois(self,channel=None):
+        if self.scan is None:
+            return
+        channel=channel or self._current_channel
+        if not channel:
+            return
+        self._channel_rois[(str(self.scan.path),channel)]={'roi':self.viewer.roi,'extra':list(self.viewer.extra_rois),
+                                                            'styles':dict(self.viewer.line_styles),
+                                                            'colors':dict(self.viewer.line_colors)}
+
+    def _load_channel_rois(self,channel):
+        entry=self._channel_rois.get((str(self.scan.path),channel)) if self.scan is not None else None
+        self.viewer.roi=entry['roi'] if entry else None
+        self.viewer.extra_rois[:]=list(entry['extra']) if entry else []
+        # names and colours of lines belong to their channel too
+        self.viewer.line_styles=dict((entry or {}).get('styles') or {})
+        self.viewer.line_colors=dict((entry or {}).get('colors') or {})
+        self.viewer.selected_set=set()
+        self.viewer.selected_roi_index=-1
+        self._live_preview_roi=None
+        try:
+            self._sync_selection_list()
+        except Exception:
+            pass
+
+    def channel_rois_document(self):
+        """{channel: {'roi', 'extra'}} of the scan shown (the project keeps the lines of every channel)."""
+        if self.scan is None:
+            return {}
+        self._store_channel_rois()
+        path=str(self.scan.path)
+        out={}
+        for (scan_path,channel),entry in self._channel_rois.items():
+            if scan_path!=path or not (entry.get('roi') or entry.get('extra')):
+                continue
+            out[channel]={'roi':entry['roi'].to_dict() if entry.get('roi') else None,
+                          'extra':[r.to_dict() for r in entry.get('extra') or []]}
+        return out
+
+    def _items_selected(self,indexes):
+        if not indexes:
+            return
+        names={i:name for i,_c,name in self.viewer.line_appearance()}
+        if len(indexes)>1:
+            self.statusBar().showMessage(f'{len(indexes)} selected — Ctrl+C copies them, Delete removes them, the '
+                                         'Hand moves them together',6000)
+
+    def select_all_lines(self):
+        self.viewer.set_selection(range(len(self.viewer.all_rois())))
+
+    def _delete_selected_items(self):
+        chosen=self.viewer.selected_indexes()
+        if len(chosen)<=1:
+            self._delete_selection(chosen[0] if chosen else self.viewer.selected_roi_index)
+            return
+        for index in sorted(chosen,reverse=True):          # from the end, so the other indexes stay valid
+            self._delete_selection(index)
+        self.viewer.selected_set=set()
+
+    def copy_lines(self):
+        """Copy the selected lines and regions (all lines when nothing is selected)."""
+        if self.scan is None or self.viewer.geometry is None:
+            return
+        items=self.viewer.all_rois()
+        chosen=self.viewer.selected_indexes() or [i for i,r in enumerate(items) if r.kind=='line']
+        if not chosen:
+            self.statusBar().showMessage('Nothing to copy: draw or select a line first.',4000)
+            return
+        appearance={i:(colour,name) for i,colour,name in self.viewer.line_appearance()}
+        entries=[]
+        for i in chosen:
+            roi=items[i]
+            colour,name=appearance.get(i,('',''))
+            entries.append({'roi':roi.to_dict(),'color':colour,'name':name})
+        payload={'kind':'spm-studio-lines','version':1,'scan':str(self.scan.path),'channel':self._current_channel,
+                 'shape':list(self.viewer.geometry.shape),'items':entries}
+        MainWindow._line_clipboard=payload
+        try:
+            from PySide6.QtCore import QMimeData
+            data=QMimeData()
+            data.setData('application/x-spm-studio-lines',json.dumps(payload).encode('utf8'))
+            data.setText('\n'.join(f"{e['name'] or e['roi']['kind']}: "+' → '.join(
+                f'({c:.1f}, {r:.1f})' for c,r in e['roi']['points_px']) for e in entries))
+            QApplication.clipboard().setMimeData(data)
+        except Exception:
+            pass
+        self.statusBar().showMessage(f'{len(entries)} copied — open another channel (or scan) and press Ctrl+V',6000)
+
+    def _clipboard_lines(self):
+        try:
+            data=QApplication.clipboard().mimeData()
+            if data is not None and data.hasFormat('application/x-spm-studio-lines'):
+                return json.loads(bytes(data.data('application/x-spm-studio-lines')).decode('utf8'))
+        except Exception:
+            pass
+        return getattr(MainWindow,'_line_clipboard',None)
+
+    def paste_lines(self,*,plot_choice=None):
+        """Paste copied lines and regions here: same place on another channel (or scan), shifted a little when
+        pasted where they already are. Lines pasted onto another channel can be plotted with the copied ones (same
+        plot) or beside them (a new plot): ``plot_choice`` 'same' | 'new' | 'none' skips the question."""
+        payload=self._clipboard_lines()
+        if not payload or self.scan is None or self.viewer.geometry is None:
+            self.statusBar().showMessage('Nothing to paste: select lines and press Ctrl+C first.',4000)
+            return []
+        from ..core.models import ROI
+        from ..core.project import roi_from_dict
+        from ..core.multi_profiles import map_points
+        shape=tuple(self.viewer.geometry.shape)
+        source_shape=tuple(payload.get('shape') or shape)
+        same_place=payload.get('scan')==str(self.scan.path) and payload.get('channel')==self._current_channel
+        present={self.viewer.line_key(r) for r in self.viewer.all_rois()}
+        pasted=[]
+        for entry in payload.get('items') or []:
+            roi=roi_from_dict(entry.get('roi'))
+            if roi is None:
+                continue
+            pts=map_points(roi.points_px,source_shape,shape)
+            if same_place or tuple(map(tuple,pts)) in present:
+                pts=tuple((min(shape[1]-1.,c+6.),min(shape[0]-1.,r+6.)) for c,r in pts)
+            new=ROI(roi.kind,tuple(tuple(map(float,p)) for p in pts))
+            self.viewer.extra_rois.append(new)
+            if roi.kind=='line' and entry.get('color') and not same_place:
+                # on another channel the pasted line keeps its colour and name: the same line, compared
+                self.viewer.line_styles[self.viewer.line_key(new)]=(entry['color'],entry.get('name') or 'L')
+            pasted.append(new)
+        if not pasted:
+            return []
+        start=len(self.viewer.extra_rois)-len(pasted)
+        self.viewer.set_selection(range(start,len(self.viewer.extra_rois)),emit=False)
+        self._sync_selection_list()
+        self._queue_live_preview()
+        self._indicate_staleness()
+        self.statusBar().showMessage(f'{len(pasted)} pasted — the Hand moves them',6000)
+        lines=[r for r in pasted if r.kind=='line']
+        other_channel=payload.get('scan')==str(self.scan.path) and payload.get('channel')!=self._current_channel
+        if lines and other_channel:
+            choice=plot_choice or self._ask_plot_choice(len(lines),payload.get('channel'))
+            if choice in ('same','new'):
+                self._plot_pasted_lines(payload,lines,choice)
+        return pasted
+
+    def _ask_plot_choice(self,count,source):
+        box=QMessageBox(self)
+        box.setWindowTitle('Pasted lines')
+        box.setText(f'{count} line{"s" if count!=1 else ""} pasted on {self.channel_title(self._current_channel)}. '
+                    'Plot their profiles?')
+        box.setInformativeText(f'With the copied lines of {self.channel_title(source)} in the same plot, or in a new '
+                               'plot next to it.')
+        same=box.addButton('Same plot',QMessageBox.ButtonRole.AcceptRole)
+        new=box.addButton('New plot next to it',QMessageBox.ButtonRole.AcceptRole)
+        box.addButton('Not now',QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        clicked=box.clickedButton()
+        return 'same' if clicked is same else 'new' if clicked is new else 'none'
+
+    def _plot_pasted_lines(self,payload,lines,choice):
+        """Open Line profiles with the copied lines (on their channel) and the pasted ones (on this channel)."""
+        self.open_line_profiles()
+        dlg=getattr(self,'_line_profile_dialog',None)
+        if dlg is None:
+            return
+        try:
+            dlg.add_channel_lines(payload,lines,self._current_channel,choice)
+        except Exception as exc:
+            self._log(f'Pasted lines not plotted: {exc}',important=True)
 
     def open_line_profiles(self):
         if self.scan is None:
@@ -4248,7 +4475,8 @@ class MainWindow(QMainWindow):
                                   arrangement=str(self.settings.value('export_triple_arrangement','triangle')),
                                   formats=[f for f in str(self.settings.value('export_formats_v34','svg')).split(',') if f],
                                   other_scans=others,scan_loader=read_scan,
-                                  size_estimator=self._publication_size_estimate)
+                                  size_estimator=self._publication_size_estimate,
+                                  spec_preparer=lambda _d,specs:self._prepare_publication_specs(specs,quiet=True))
         # A profile saved from the dialog is listed and selected at once (no restart).
         dialog.profileSaved.connect(self._export_profile_saved)
         if dialog.exec()!=dialog.DialogCode.Accepted:return
@@ -4316,7 +4544,8 @@ class MainWindow(QMainWindow):
                       Path(destination),preset,formats,plot_config=self._plot_profile_for_run(),
                       transparent=dialog.transparent_background(),
                       arrangement=dialog.arrangement() if len(selected)>=2 else 'row',
-                      panel_letters=dialog.letters_enabled(),columns=dialog.columns())
+                      panel_letters=dialog.letters_enabled(),columns=dialog.columns(),
+                      options=dialog.export_options())
         def finished(_,path,send_to=send_to,caption=self.scan.path.stem):
             produced=list(path) if isinstance(path,(list,tuple)) else [path]
             for p in produced:self._export_done(p)
@@ -4406,7 +4635,8 @@ class MainWindow(QMainWindow):
             task=Task(self._job_token+1,estimate_publication_sizes,self.scan,selected,dialog.resolved_preset(),formats,
                       plot_config=self._plot_profile_for_run(),transparent=dialog.transparent_background(),
                       arrangement=dialog.arrangement() if len(selected)>=2 else 'row',
-                      panel_letters=dialog.letters_enabled(),columns=dialog.columns())
+                      panel_letters=dialog.letters_enabled(),columns=dialog.columns(),
+                      options=dialog.export_options())
         except Exception as exc:
             done(None,str(exc));return
         def failed(_token,message):
@@ -4422,7 +4652,8 @@ class MainWindow(QMainWindow):
     def _export_done(self,dest):
         note=''
         try:
-            info=json.loads(Path(str(dest)+'.provenance.json').read_text(encoding='utf-8'))
+            from ..core.backup import find_provenance
+            info=json.loads(find_provenance(dest).read_text(encoding='utf-8'))
             crop=info.get('tight_crop') or {}
             if crop:
                 w,h=crop.get('size_px',[0,0]);mw,mh=crop.get('size_mm',[0,0])
@@ -4514,16 +4745,22 @@ class MainWindow(QMainWindow):
         roots=[user]
         self.modules,issues=discover_modules(roots)
         self.browser.tools.clear()
-        for mod in sorted(self.modules.values(),key=lambda m:(m.category,m.name.lower())):
+        # v0.0.41: the tools are grouped under the heading of their category (module.json "category")
+        group=None
+        for mod in sorted(self.modules.values(),key=lambda m:(tool_group(m.category),m.name.lower())):
             # Old user-owned script folders can outlive package upgrades.
             if mod.id=='batch_scan_report' or 'physically informed' in mod.name.casefold():
                 continue
+            if tool_group(mod.category)!=group:
+                group=tool_group(mod.category)
+                self.browser.add_tool_heading(group)
             item=QListWidgetItem(mod.name)   # v0.0.5: no status glyph beside the name (it is in the tooltip)
             item.setData(Qt.ItemDataRole.UserRole,mod.id)
             item.setToolTip(f'{mod.category} · {mod.description} · {mod.status}')
             self.browser.tools.addItem(item)
         # Figure composer is a full interactive workspace, not a batch analysis.
         # Expose it beside ordinary scripts in the left Tools browser as requested.
+        self.browser.add_tool_heading('Figures and models')
         composer_item=QListWidgetItem('Spectroscopy figure composer (Δf(V), dI/dV, I(V), I(z) …)')
         composer_item.setData(Qt.ItemDataRole.UserRole,'__bias_figure_composer__')
         composer_item.setToolTip('Scan images + spectra of any method (choose the measurement type at the top) · '

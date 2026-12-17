@@ -45,3 +45,30 @@ def test_molecule_orientation_reaches_a_folder_made_by_an_earlier_release(tmp_pa
     shutil.rmtree(scripts / 'molecule_orientation')
     assert paths.install_new_factory_modules() == []
     assert not (scripts / 'molecule_orientation').exists()
+
+
+def test_v0041_a_missing_built_in_tool_comes_back_at_every_start(tmp_path, monkeypatch):
+    """However the folder lost it (an earlier copy that never happened, a folder deleted by hand), a built-in tool
+    is in the Tools list after the next start — unless it was removed on purpose in Settings › Library."""
+    from spm_studio.core import library, paths
+    scripts = tmp_path / 'scripts'
+    scripts.mkdir()
+    custom = tmp_path / 'custom'
+    custom.mkdir()
+    monkeypatch.setattr(paths, 'scripts_dir', lambda: scripts)
+    monkeypatch.setattr(paths, 'customization_dir', lambda: custom)
+    (scripts / '.factory_new_modules.json').write_text(json.dumps(['microscope_calibration', 'molecule_orientation']))
+    messages = paths.heal_missing_factory_modules()
+    bundled = {p.name for p in (ROOT / 'scripts').iterdir() if (p / 'module.json').is_file()}
+    assert {p.name for p in scripts.iterdir() if p.is_dir()} == bundled
+    assert 'molecule_orientation: built-in tool added to the Tools list' in messages
+    # an edited copy is never replaced
+    (scripts / 'molecule_orientation' / 'module.py').write_text('# my edit\n')
+    assert paths.heal_missing_factory_modules() == []
+    assert (scripts / 'molecule_orientation' / 'module.py').read_text() == '# my edit\n'
+    # removed on purpose in the Library: it stays away
+    monkeypatch.setattr(library, 'kind_dir', lambda kind: scripts if kind == 'scripts' else custom / kind)
+    monkeypatch.setattr(library, 'trash_dir', lambda: tmp_path / 'trash')
+    library.remove_item('scripts', 'molecule_orientation')
+    assert 'scripts/molecule_orientation' in paths.removed_factory_items()
+    assert paths.heal_missing_factory_modules() == [] and not (scripts / 'molecule_orientation').exists()

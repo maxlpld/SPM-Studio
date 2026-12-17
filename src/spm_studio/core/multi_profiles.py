@@ -19,7 +19,10 @@ LINE_COLORS = ['#0072B2', '#D55E00', '#009E73', '#CC79A7', '#E69F00', '#56B4E9',
 
 
 def line_color(index: int) -> str:
-    return LINE_COLORS[index % len(LINE_COLORS)]
+    """v0.0.41: the default colours of the app (the default palette, else blue in five fading steps, then the next
+    base colour). ``LINE_COLORS`` stays for code that imported it."""
+    from .palettes import color
+    return color(index)
 
 
 @dataclass
@@ -33,6 +36,7 @@ class LineSpec:
     inset: bool = False                  # draw in the inset of that graph
     visible: bool = True
     scan_width: float = 2.0               # exported scan overlay thickness factor
+    channel: str = ''                    # v0.0.41: '' = on every ticked channel; a name = on that channel only
 
     def to_dict(self):
         d = asdict(self)
@@ -47,7 +51,7 @@ class LineSpec:
                    name=str(d.get('name', 'Line')), color=str(d.get('color', '#0072B2')),
                    graph=int(d.get('graph', 1)), inset=bool(d.get('inset', False)),
                    visible=bool(d.get('visible', True)),
-                   scan_width=float(d.get('scan_width', 2.0)))
+                   scan_width=float(d.get('scan_width', 2.0)), channel=str(d.get('channel', '') or ''))
 
 
 def map_points(points_px, reference_shape, target_shape):
@@ -94,6 +98,8 @@ def compute_profiles(lines, channels):
         for line in lines:
             if not line.visible:
                 continue
+            if getattr(line, 'channel', '') and line.channel not in (ch.get('channel'), ch['name']):
+                continue                       # a line of another channel (pasted there, v0.0.41)
             pts = map_points(line.points_px, line.reference_shape, data.shape)
             size_m = ch.get('size_m')
             if size_m:
@@ -192,7 +198,9 @@ def build_figure(profiles, *, n_graphs=1, channels=None, normalize=False, plot_s
                         else:
                             y = y * mult
                         multi_ch = normalize and len(channels) > 1
-                        label = f'{p.line} · {p.channel}' if multi_ch else p.line
+                        # v0.0.41: the same line on two channels in one plot is named with its channel
+                        same_name = sum(1 for q in group if q.line == p.line) > 1
+                        label = f'{p.line} · {p.channel}' if (multi_ch or same_name) else p.line
                         target.plot(p.distance, y, color=p.color, lw=1.4 if target is ax else 1.0, label=label,
                                     ls=['-', '--', ':', '-.'][channels.index(p.channel) % 4] if multi_ch else '-')
                 dunit = (sel[0].distance_unit if sel else 'nm')

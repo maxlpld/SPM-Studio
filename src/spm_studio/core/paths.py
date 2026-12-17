@@ -315,6 +315,35 @@ def install_new_factory_modules(names=NEW_FACTORY_MODULES):
     return messages
 
 
+def heal_missing_factory_modules():
+    """v0.0.41: every built-in tool that is missing from the scripts folder is copied there again at each start.
+
+    0.0.39/0.0.40 depended on a one-time copy (``install_new_factory_modules``); when it did not happen, a new
+    tool such as Molecule orientation (Antoine Hinaut) stayed invisible for good. Now the only built-in tools that
+    stay away are those removed on purpose in Settings › Library (recorded as ``scripts/<folder>``). A folder of
+    the same name that exists is never touched: edited copies stay as they are.
+    """
+    import shutil
+    dest=scripts_dir()
+    bundled=bundled_studio_root()/'scripts'
+    if not bundled.is_dir():
+        return []
+    removed=removed_factory_items()
+    messages=[]
+    for source in sorted(bundled.iterdir()):
+        if not (source/'module.json').is_file():
+            continue
+        target=dest/source.name
+        if target.exists() or f'scripts/{source.name}' in removed:
+            continue
+        try:
+            shutil.copytree(source,target,ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
+            messages.append(f'{source.name}: built-in tool added to the Tools list')
+        except OSError as exc:
+            messages.append(f'{source.name}: built-in tool could not be added ({exc})')
+    return messages
+
+
 def _copy_missing_only(src,dst):
     """shutil.copytree callback that leaves already-present vendor files intact."""
     import shutil
@@ -1115,6 +1144,8 @@ GUIDES = (
     ('customization/shortcuts/README.md', 'shortcuts', 'customization'),
     # v0.0.39: looks of script figures (Figures row, Figure editor).
     ('customization/figure_presets/README.md', 'figure_presets', 'customization'),
+    # v0.0.41: saved colour palettes (every colour selector) and the default colours of the app.
+    ('customization/color_palettes/README.md', 'color_palettes', 'customization'),
     # v0.0.8: templates of the LaTeX and presentation editors.
     ('customization/latex_templates/README.md', 'latex_templates', 'customization'),
     ('customization/presentation_templates/README.md', 'presentation_templates', 'customization'),
