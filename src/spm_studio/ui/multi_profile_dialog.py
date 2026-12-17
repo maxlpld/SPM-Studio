@@ -23,21 +23,29 @@ from ..shared.color_picker import get_color   # v0.0.41: one colour selector wit
 
 
 class MultiProfileDialog(QDialog):
-    def __init__(self, main_window):
+    def __init__(self, main_window, embedded=False):
         super().__init__(main_window)
         self.setObjectName('MultiLineProfilesV32')
         self.setWindowTitle('Multi-line profiles')
-        self.resize(1320, 820)
+        # v0.0.42: shown inside the Image tools panel (plot on top, updated live) instead of its own window
+        self.embedded = bool(embedded)
+        if self.embedded:
+            self.setWindowFlags(Qt.WindowType.Widget)
+        else:
+            self.resize(1320, 820)
         self.mw = main_window
         self.lines: list[LineSpec] = []
         self._building = False
         self.figure = None
         root = QVBoxLayout(self)
-        intro = QLabel('Draw lines on the scan (Keep lines adds several), then import them and assign each to a graph.')
+        if self.embedded:
+            root.setContentsMargins(0, 0, 0, 0)
+        intro = QLabel('Draw lines on the scan: every line is plotted here, live. Shift: along or across the scan '
+                       'lines; Ctrl: as long as the last line.')
         intro.setObjectName('hint')
         intro.setWordWrap(True)
         root.addWidget(intro)
-        split = QSplitter(Qt.Orientation.Horizontal)
+        split = QSplitter(Qt.Orientation.Vertical if self.embedded else Qt.Orientation.Horizontal)
         root.addWidget(split, 1)
         left = QWidget(); lv = QVBoxLayout(left); lv.setContentsMargins(0, 0, 0, 0)
         self.table = QTableWidget(0, 7)
@@ -46,9 +54,14 @@ class MultiProfileDialog(QDialog):
         self.table.verticalHeader().setVisible(False)
         self.table.itemChanged.connect(self._table_changed)
         lv.addWidget(self.table, 2)
+        if self.embedded:
+            self.table.setMinimumHeight(120)
         row = QHBoxLayout()
-        for text, slot in (('Import lines from scan', self.import_from_scan), ('Remove selected', self.remove_selected),
-                           ('Send colours to scan', self.send_to_scan)):
+        # v0.0.42: lines come in by themselves (live); the remaining actions
+        actions = (('Remove selected', self.remove_selected),) if self.embedded else (
+            ('Import lines from scan', self.import_from_scan), ('Remove selected', self.remove_selected),
+            ('Send colours to scan', self.send_to_scan))
+        for text, slot in actions:
             b = QPushButton(text); b.clicked.connect(slot); row.addWidget(b)
         lv.addLayout(row)
         row = QHBoxLayout()
@@ -74,22 +87,35 @@ class MultiProfileDialog(QDialog):
         self.inset_pos.currentIndexChanged.connect(self.refresh)
         of.addRow('Inset position', self.inset_pos)
         lv.addWidget(opts)
-        exp = QHBoxLayout()
-        for text, slot in (('Export graphs…', self.export_graphs), ('Export CSV…', self.export_csv),
-                           ('Export scan with lines…', self.export_scan)):
-            b = QPushButton(text); b.clicked.connect(slot); exp.addWidget(b)
+        exp = QGridLayout() if self.embedded else QHBoxLayout()
+        for k, (text, slot) in enumerate((('Export graphs…', self.export_graphs), ('Export CSV…', self.export_csv),
+                                          ('Export scan with lines…', self.export_scan))):
+            b = QPushButton(text); b.clicked.connect(slot)
+            if self.embedded:
+                exp.addWidget(b, k // 2, k % 2)
+            else:
+                exp.addWidget(b)
         lv.addLayout(exp)
-        split.addWidget(left)
         right = QWidget(); rv = QVBoxLayout(right); rv.setContentsMargins(0, 0, 0, 0)
         from matplotlib.figure import Figure
         from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
         self.canvas = FigureCanvasQTAgg(Figure(figsize=(6, 4)))
+        if self.embedded:
+            self.canvas.setMinimumHeight(260)
         rv.addWidget(self.canvas, 1)
         self._plot_layout = rv
         self.status = QLabel(''); self.status.setWordWrap(True)
+        self.status.setObjectName('hint')
         rv.addWidget(self.status)
-        split.addWidget(right)
-        split.setSizes([560, 760])
+        if self.embedded:                       # the plot first, then the lines and their settings
+            split.addWidget(right)
+            split.addWidget(left)
+            split.setChildrenCollapsible(False)
+            split.setSizes([300, 520])
+        else:
+            split.addWidget(left)
+            split.addWidget(right)
+            split.setSizes([560, 760])
         self._fill_channels()
         self.import_from_scan()
 
@@ -164,7 +190,7 @@ class MultiProfileDialog(QDialog):
         self._rebuild_table()
         self.refresh()
         if not rois:
-            self.status.setText('No line on the scan yet: use Line ROI (tick Keep lines to draw several).')
+            self.status.setText('No line yet: draw one on the scan.')
 
     def add_channel_lines(self, payload, pasted, target_channel, choice):
         """v0.0.41: lines copied on one channel and pasted on another. The copied lines are plotted on their channel,
@@ -320,8 +346,42 @@ class MultiProfileDialog(QDialog):
                            graph_titles=titles, inset_position=self.inset_pos.currentText(), **kw)
         return fig, profiles
 
-    def refresh(self):
-        self.send_to_scan()
+    def preview_line(self, roi):
+        """Plot a line while it is being drawn (it becomes a real line when the mouse is released)."""
+        v = self.mw.viewer
+        if v.geometry is None or roi is None or len(roi.points_px) < 2:
+            return
+        pts = tuple(tuple(map(float, p)) for p in roi.points_px)
+        colour = line_color(len([r for r in v.all_rois() if r.kind == 'line']))
+        spec = LineSpec(pts, tuple(v.geometry.shape), f'L{len(self.lines) + 1}', colour, graph=1)
+        self.lines.append(spec)
+        try:
+            self.refresh(send=False)
+        finally:
+            self.lines.remove(spec)
+
+    def channel_switched(self):
+        """Another channel (or scan) is shown: its own lines are plotted; pasted lines bound to a channel stay."""
+        names = [self.channels.item(i).text() for i in range(self.channels.count())]
+        scan = self.mw.scan
+        if scan is None or names != list(scan.channels):
+            self.lines = []
+            self._fill_channels()
+        else:
+            self.lines = [l for l in self.lines if getattr(l, 'channel', '')]
+            current = self.mw.inspector.channel.currentText()
+            if current and current not in self._checked_channels():
+                for i in range(self.channels.count()):
+                    item = self.channels.item(i)
+                    if item.text() == current and not self._checked_channels():
+                        item.setCheckState(Qt.CheckState.Checked)
+            if not self._checked_channels():
+                self._fill_channels()
+        self.import_from_scan()
+
+    def refresh(self, send=True):
+        if send:
+            self.send_to_scan()
         try:
             fig, profiles = self._build()
         except Exception as exc:

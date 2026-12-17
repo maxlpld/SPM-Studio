@@ -26,11 +26,16 @@ def _qimage_rgba(img):
 
 
 class ManualMoleculeDialog(QDialog):
-    def __init__(self, main_window):
+    def __init__(self, main_window, embedded=False):
         super().__init__(main_window)
         self.setObjectName('ManualMoleculePlacementV32')
         self.setWindowTitle('Manual molecule placement')
-        self.resize(560, 820)
+        # v0.0.42: shown inside the Image tools panel when Molecules is the chosen tool
+        self.embedded = bool(embedded)
+        if self.embedded:
+            self.setWindowFlags(Qt.WindowType.Widget)
+        else:
+            self.resize(560, 820)
         self.mw = main_window
         self.molecules: list[Molecule] = []
         self.art = None            # trimmed QImage (visible molecule only)
@@ -39,6 +44,8 @@ class ManualMoleculeDialog(QDialog):
         self.art_path = ''
         self._sync = False
         root = QVBoxLayout(self)
+        if self.embedded:
+            root.setContentsMargins(0, 0, 0, 0)
         help_ = QLabel('Choose a drawing and its size, then click on the scan to place. '
                        'Continue chain repeats spacing and rotation.')
         help_.setObjectName('hint')
@@ -85,15 +92,21 @@ class ManualMoleculeDialog(QDialog):
             b = QPushButton(text); b.clicked.connect(slot); act.addWidget(b)
         grid.addLayout(act, 3, 0, 1, 4)
         root.addWidget(g)
-        g = QGroupBox('Continue chain'); h = QHBoxLayout(g)
+        g = QGroupBox('Continue chain')
         self.chain_n = QSpinBox(); self.chain_n.setRange(1, 500); self.chain_n.setValue(5); self.chain_n.setPrefix('+ ')
         self.chain_mode = QComboBox(); self.chain_mode.addItem('step of the last two', 'last'); self.chain_mode.addItem('average step of the chain', 'average')
         self.chain_clip = QCheckBox('stop at scan edge'); self.chain_clip.setChecked(True)
         b = QPushButton('Continue chain'); b.setObjectName('ContinueChainV32'); b.clicked.connect(self.extend_chain)
-        for w in (self.chain_n, self.chain_mode, self.chain_clip, b):
-            h.addWidget(w)
+        if self.embedded:                           # narrow panel: two rows
+            h = QGridLayout(g)
+            h.addWidget(self.chain_n, 0, 0); h.addWidget(self.chain_mode, 0, 1)
+            h.addWidget(self.chain_clip, 1, 0); h.addWidget(b, 1, 1)
+        else:
+            h = QHBoxLayout(g)
+            for w in (self.chain_n, self.chain_mode, self.chain_clip, b):
+                h.addWidget(w)
         root.addWidget(g)
-        exp = QHBoxLayout()
+        exp = QVBoxLayout() if self.embedded else QHBoxLayout()
         for text, slot in (('Export scan with molecules…', self.export), ('Save positions…', self.save), ('Load positions…', self.load)):
             b = QPushButton(text); b.clicked.connect(slot); exp.addWidget(b)
         root.addLayout(exp)

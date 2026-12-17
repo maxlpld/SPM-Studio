@@ -44,6 +44,7 @@ class ImageView(QWidget):
         self._press_inside_existing = False
         self.roi = None
         self.extra_rois = []
+        self.ghost_rois = []      # v0.0.42: (roi, colour, label) of lines drawn on the other channels
         self.selected_roi_index = -1
         self.mask_overlay = None
         self.tool_mask_overlay = None
@@ -332,6 +333,8 @@ class ImageView(QWidget):
                 if i<len(items):
                     self.set_roi_at(i,ROI(items[i].kind,tuple((x+dx,y+dy) for x,y in orig)))
             self._move['moved']=self._move['moved'] or abs(dx)+abs(dy)>0
+            if abs(dx)+abs(dy)>0:
+                self.roiEdited.emit()              # v0.0.42: the profiles follow the lines while they move
             self.update()
         elif self._band is not None:
             self.drag_current=position
@@ -656,6 +659,21 @@ class ImageView(QWidget):
                     painter.drawRect(target)
                 painter.restore()
             painter.restore()
+        # v0.0.42: the lines of the other channels of this scan stay visible, dashed and lighter (they are edited
+        # on their own channel)
+        if self.geometry is not None and not self._result:
+            painter.save()
+            for roi,colour,name in self.ghost_rois:
+                if roi.kind!='line' or len(roi.points_px)<2:
+                    continue
+                ghost=QColor(colour);ghost.setAlpha(150)
+                painter.setPen(QPen(ghost,1.6,Qt.PenStyle.DashLine,Qt.PenCapStyle.RoundCap))
+                pts=[QPointF(r.left()+(x+.5)/self.geometry.shape[1]*r.width(),
+                             r.top()+(y+.5)/self.geometry.shape[0]*r.height()) for x,y in roi.points_px]
+                painter.drawPolyline(pts)
+                if name:
+                    painter.drawText(QPointF(pts[-1].x()+6,pts[-1].y()-6),name)
+            painter.restore()
         appearance={i:(colour,name) for i,colour,name in self.line_appearance()}
         for roi_index,roi in enumerate(self.extra_rois + ([self.roi] if self.roi is not None else [])):
             painter.save()
@@ -710,8 +728,7 @@ class ImageView(QWidget):
                     absolute,turn=self.segment_angles(list(roi.points_px)+[nxt])
                     text=f'{absolute:.0f}°' + (f'  (turn {turn:+.0f}°)' if turn is not None else '')
                     painter.setPen(QColor('#71aee9'))
-                    painter.drawText(QPointF(self._poly_cursor.x()+10,self._poly_cursor.y()+16),
-                                     text+'   Shift+click: add segment · Ctrl: 15° steps')
+                    painter.drawText(QPointF(self._poly_cursor.x()+10,self._poly_cursor.y()+16),text)
                 painter.restore()
         if self.tool=='hand' and self._band is not None and self.drag_current is not None:
             painter.setPen(QPen(QColor('#71aee9'),1,Qt.PenStyle.DashLine))
@@ -727,14 +744,6 @@ class ImageView(QWidget):
                 p0,p1=self._drag_end_pixel(self.drag_current,mods)
                 end=self._to_screen(p1) if p1 is not None else self.drag_current
                 painter.drawLine(self.drag_start,end)
-                notes=[]
-                if mods & Qt.KeyboardModifier.ShiftModifier:notes.append('0°/90°')
-                if mods & Qt.KeyboardModifier.ControlModifier and self.previous_line_length():
-                    notes.append('same length')
-                hint=(' · '.join(notes)+'   ') if notes else ''
-                painter.setPen(QColor('#71aee9'))
-                painter.drawText(QPointF(end.x()+10,end.y()+16),
-                                 hint+'Shift: along / across the scan lines · Ctrl: as long as the last line')
         painter.end()
 
     def keyReleaseEvent(self,event):
