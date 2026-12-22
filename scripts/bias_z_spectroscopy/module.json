@@ -1,0 +1,233 @@
+{
+  "api_version": "1.0",
+  "id": "bias_z_spectroscopy",
+  "name": "Bias-Z spectroscopy",
+  "short_name": "biasz",
+  "version": "1.0.0",
+  "description": "Bias sweeps at several heights (OC M1): parabola fits with contact potential, maximum shift and width against height, drive or energy loss per cycle, and the effect of the oscillation amplitude between runs. Choose the folder of the runs; no scan is needed.",
+  "category": "Spectroscopy",
+  "mode": "analysis",
+  "status": "experimental",
+  "entrypoint": "module:run",
+  "interaction": "none",
+  "needs_scan": false,
+  "multi_scan": true,
+  "snapshot_channels": "selected",
+  "requires": [
+    "numpy",
+    "matplotlib"
+  ],
+  "selection": {
+    "tools": [],
+    "multiple": false,
+    "preview": "none"
+  },
+  "parameters": {
+    "runs_folder": {
+      "type": "folder",
+      "label": "Folder of the runs",
+      "group": "Measurements",
+      "default": "",
+      "description": "Folder holding the Bias-Z runs, as ZIPs or as folders; sub-folders are searched too. Every run found is analysed, sorted by amplitude; the same run found twice counts once."
+    },
+    "run_zip": {
+      "type": "file",
+      "label": "or one run (ZIP)",
+      "default": "",
+      "description": "Analyse only this ZIP instead of the folder. Leave empty to use the folder."
+    },
+    "sweeps": {
+      "type": "choice",
+      "label": "Sweeps",
+      "default": "both",
+      "choices": [
+        "both",
+        "forward",
+        "backward"
+      ],
+      "description": "Bias sweeps to use."
+    },
+    "half_window_mv": {
+      "type": "float",
+      "label": "Fit half-width (mV)",
+      "group": "Fit",
+      "default": 200.0,
+      "min": 0.001,
+      "max": 100000.0,
+      "description": "The parabola is fitted this far on each side of the measured maximum of every sweep. Shortened when the sweep ends earlier."
+    },
+    "width_drop_hz": {
+      "type": "float",
+      "label": "Width measured at (Hz)",
+      "default": 1.0,
+      "min": 1e-09,
+      "max": 1000000.0,
+      "description": "The parabola width is its full bias span this many Hz below the fitted maximum."
+    },
+    "quality_factor": {
+      "type": "float",
+      "label": "Quality factor Q",
+      "group": "Dissipation",
+      "default": 0.0,
+      "min": 0,
+      "max": 1000000000.0,
+      "description": "0 = the value saved in the run. Needed for the energy only; without it the excitation stays in mV."
+    },
+    "reference": {
+      "type": "choice",
+      "label": "Free oscillation given as",
+      "default": "ratio (nm/V)",
+      "choices": [
+        "ratio (nm/V)",
+        "ratio (pm/mV)",
+        "ratio (nm/mV)",
+        "free drive (mV)",
+        "drive saved in the run"
+      ],
+      "description": "How the free oscillation is known. A ratio (amplitude / excitation) is used for every run; a free drive belongs to one run. \"Drive saved in the run\": only when it was measured far from the surface."
+    },
+    "reference_value": {
+      "type": "float",
+      "label": "Ratio or free drive",
+      "default": 0.0,
+      "min": 0,
+      "max": 1000000000000.0,
+      "description": "In the unit chosen above. 0 = not known: the excitation stays in mV."
+    },
+    "energy": {
+      "type": "choice",
+      "label": "Energy",
+      "default": "excess over free",
+      "choices": [
+        "excess over free",
+        "total drive loss"
+      ],
+      "description": "Excess = E0 (U/U0 - 1), the loss added by the surface. Total = E0 U/U0."
+    },
+    "study_quantity": {
+      "type": "choice",
+      "label": "Quantity",
+      "group": "Amplitude study",
+      "default": "all",
+      "choices": [
+        "all",
+        "contact potential",
+        "maximum shift",
+        "parabola width",
+        "curvature",
+        "excitation",
+        "dissipation",
+        "fit error",
+        "R2",
+        "none"
+      ],
+      "description": "Compared between runs of different amplitude (two runs or more). \"all\" draws the main six; fit error and R2 can be chosen alone."
+    },
+    "study_height_nm": {
+      "type": "string",
+      "label": "At height Δz (nm)",
+      "default": "",
+      "description": "Empty = the height shared by the most runs (the lowest of them). Runs without this height (within 0.001 nm) are left out and listed in the table."
+    },
+    "study_bias_v": {
+      "type": "float",
+      "label": "At bias (V)",
+      "default": 0.0,
+      "min": -1000,
+      "max": 1000,
+      "description": "Bias at which excitation and dissipation are compared (interpolated between the two nearest samples)."
+    },
+    "values_per_run": {
+      "type": "string",
+      "label": "Values per run",
+      "group": "Calibration",
+      "default": "",
+      "advanced": true,
+      "description": "Values of single runs, by a part of their name:  KBr_A2: A=2, U0=14.5; KBr_A5: A=5, k=22   (A in nm, k in N/m, U0 = free drive in mV, Q). They come before every other value."
+    },
+    "amplitude_nm": {
+      "type": "float",
+      "label": "Peak amplitude (nm)",
+      "default": 0.0,
+      "min": 0,
+      "max": 1000000.0,
+      "advanced": true,
+      "description": "For every run. 0 = each run's own: saved setpoint, else its name (A=2nm) checked against the measured D1 amplitude, else the median of D1."
+    },
+    "stiffness_n_m": {
+      "type": "float",
+      "label": "Stiffness (N/m)",
+      "default": 0.0,
+      "min": 0,
+      "max": 1000000000.0,
+      "advanced": true,
+      "description": "0 = the value saved in the run, else 20 N/m. Check it for your cantilever."
+    },
+    "accept_reference": {
+      "type": "bool",
+      "label": "Accept an unusual free drive",
+      "default": false,
+      "advanced": true,
+      "description": "A free drive more than 10 times away from the measured excitation usually means a wrong unit, so no energy is given. Tick after checking the unit."
+    },
+    "only_runs": {
+      "type": "string",
+      "label": "Only runs containing",
+      "group": "Selection",
+      "default": "",
+      "advanced": true,
+      "description": "Part of the run name; empty = all runs."
+    },
+    "frequency_channel": {
+      "type": "string",
+      "label": "Frequency channel",
+      "default": "",
+      "advanced": true,
+      "description": "Part of the channel name; empty = the first OC M1 frequency shift of each run."
+    },
+    "excitation_channel": {
+      "type": "string",
+      "label": "Excitation channel",
+      "default": "",
+      "advanced": true,
+      "description": "Part of the channel name; empty = the first OC M1 excitation of each run."
+    },
+    "zoom_to_peaks": {
+      "type": "bool",
+      "label": "Zoom on the peaks",
+      "group": "Figure",
+      "default": false,
+      "advanced": true,
+      "description": "Draws only the bias range around each maximum. The fits do not change."
+    },
+    "exclude_extrapolated": {
+      "type": "bool",
+      "label": "Leave out extrapolated widths",
+      "default": true,
+      "advanced": true,
+      "description": "Amplitude study: a width that reaches outside the fitted window is not measured, only extrapolated."
+    },
+    "check_height_nm": {
+      "type": "string",
+      "label": "Fit check at Δz (nm)",
+      "default": "",
+      "advanced": true,
+      "description": "For \"Also save the fit check\". Empty = the sweep that could not be fitted, else the one with the largest error."
+    },
+    "save_fit_check": {
+      "type": "bool",
+      "label": "Also save the fit check",
+      "group": "Extra files",
+      "default": false,
+      "advanced": true,
+      "description": "One sweep of each run in detail: samples, parabola and residual."
+    },
+    "save_curves": {
+      "type": "bool",
+      "label": "Also save the curves (CSV)",
+      "default": false,
+      "advanced": true,
+      "description": "Every sample of the frequency shift with its fit and residual."
+    }
+  }
+}

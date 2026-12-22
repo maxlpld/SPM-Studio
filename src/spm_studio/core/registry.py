@@ -35,6 +35,9 @@ class ModuleInfo:
     multi_scan: bool = False
     # v0.0.39 (optional manifest key): who conceived and wrote the analysis; shown under the description
     author: str = ''
+    # v0.0.43 (optional manifest key): False for a script that reads its own files (chosen with a file / folder
+    # option) instead of the open scan: it runs with no scan open and is never attached to one
+    needs_scan: bool = True
 
     def wants(self, panel: str, *legacy_ids: str) -> bool:
         """True when the manifest asks for ``panel`` (older manifests: when the id is one of ``legacy_ids``)."""
@@ -100,6 +103,9 @@ def load_manifest(path: Path, *, builtin=False) -> ModuleInfo:
     panels = data.get('panels', [])
     if not isinstance(panels, list) or any(v not in PANELS for v in panels):
         raise ValueError('panels must be a list of: ' + ', '.join(PANELS))
+    needs_scan = data.get('needs_scan', True)
+    if type(needs_scan) is not bool:
+        raise ValueError('needs_scan must be true or false')
     module_py = path.parent / (ep.split(':')[0] + '.py')
     if not module_py.is_file():
         raise ValueError(f'Module entrypoint file missing: {module_py}')
@@ -109,7 +115,7 @@ def load_manifest(path: Path, *, builtin=False) -> ModuleInfo:
                       params, tuple(data.get('requires', [])),
                       str(data.get('status','operational')), builtin, interaction, snapshot_channels, selection, tuple(extras),
                       short_name, tuple(panels), bool(data.get('multi_scan', False)),
-                      str(data.get('author', '') or '').strip()[:200])
+                      str(data.get('author', '') or '').strip()[:200], needs_scan)
 
 
 def discover_modules(directories: list[Path]):

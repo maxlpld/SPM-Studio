@@ -459,7 +459,9 @@ class ModulePanel(QWidget):
         layer_overlay=bool(mod and _wants(mod,'layer_overlay','channel_overlay'))
         self.molecule_preview.setVisible(layer_overlay)
         self.gif_group.setVisible(layer_overlay)
-        self.display_group.setVisible(mod is not None)
+        needs_scan=mod is None or getattr(mod,'needs_scan',True)     # v0.0.43: scripts that read their own files
+        self.display_group.setVisible(mod is not None and needs_scan)
+        self.results_group.setVisible(needs_scan)                    # saved runs belong to a scan
         if layer_overlay:
             self.molecule_preview.setText('Select the second channel to show the live overlay here and on the scan.')
         artwork=bool(mod and _wants(mod,'molecule_artwork','molecule_placement'))

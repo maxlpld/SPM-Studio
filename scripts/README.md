@@ -78,6 +78,7 @@ the copy, so both stay usable.
 | `requires` | Every import outside the Python standard library (`numpy`, `scipy`, `matplotlib`, `skimage`, `PIL`). |
 | `selection` | `tools`: any of `line`, `rectangle`, `point`; `multiple`: keep several; `preview`: `none`, `profiles` (needs `line`), `histogram`. |
 | `multi_scan` | Optional `true` when one run reads several scans (`ctx.source_paths`): results are then named after the work folder. |
+| `needs_scan` | Optional `false` for a script that reads its own files, chosen with a `folder` or `file` option, instead of the open scan. It runs with no scan open (`ctx.data` is one empty pixel, `ctx.channel` is empty), its options are remembered, and without a project its results go next to the chosen files. Set `multi_scan` to `true` with it. Example: *Bias-Z spectroscopy*. |
 | `author` | Optional. Who conceived and wrote the analysis; shown under the description (*Idea and method: …*). Say it in the docstring of `module.py` and in the README too. |
 | `panels` | Optional app panels: `layer_overlay` (live channel overlay + GIF), `molecule_artwork` (artwork picker + live preview), `scan_picker`. |
 

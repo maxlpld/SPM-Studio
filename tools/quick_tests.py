@@ -40,6 +40,8 @@ TESTS = [
     "tests/test_v0039_figures.py",
     "tests/test_v0039_molecule_orientation.py",
     "tests/test_v0039_data_workspace_resume.py",
+    # v0.0.43: Bias-Z spectroscopy, scripts that need no scan
+    "tests/test_v0043_bias_z_spectroscopy.py",
 ]
 
 if __name__ == "__main__":
