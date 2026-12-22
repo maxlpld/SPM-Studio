@@ -109,6 +109,25 @@ def make_snapshot(run_dir, scan, channel, direction, selected_data, parameters, 
     context.write_text(json.dumps(info,ensure_ascii=False,default=str,indent=2),encoding='utf8')
     return context
 
+def make_scanless_snapshot(run_dir, parameters, source_paths, plot_config=None, plot_formats=None, results_dir=None,
+                           module_id='', short_name='', script_slugs=None):
+    """v0.0.43: the context of a script that reads its own files (``needs_scan: false``): the same file as
+    ``make_snapshot``, with an empty image, no channel and no scan."""
+    run_dir.mkdir(parents=True,exist_ok=False)
+    filename=run_dir/'arrays.npz'
+    np.savez(filename,**{'|':np.full((1,1),np.nan)})
+    info={'api_version':'1.0','scan_path':str(run_dir/'no_scan'),'channel':'','direction':'','unit':'',
+          'geometry':{'shape':[1,1]},'channel_geometries':{},'channel_units':{},'metadata':{},
+          'parameters':parameters,'source_paths':list(map(str,source_paths)),'roi':None,'processing':[],'rois':[],
+          'plot_config':plot_config or DEFAULT_PLOT,'plot_formats':list(plot_formats or ('svg',)),
+          'selected_key':'|','array_file':str(filename),'output_dir':str(run_dir),
+          'results_dir':str(results_dir) if results_dir else '','module_id':module_id,'short_name':short_name,
+          'script_slugs':dict(script_slugs or {})}
+    context=run_dir/'context.json'
+    context.write_text(json.dumps(info,ensure_ascii=False,default=str,indent=2),encoding='utf8')
+    return context
+
+
 TOOL_GROUPS={'KPFM':'KPFM','Topography':'Topography','Lattice':'Lattice and calibration',
              'Molecules':'Molecules','Overlays':'Overlays and placement','MultiFrame':'Stacks (MultiFrame)'}
 
@@ -179,6 +198,7 @@ class MainWindow(QMainWindow):
         self._syncing=False
         self._preserve_view=False
         self._last_roi=None
+        self._own_input_values={}      # v0.0.43: options of the scripts that need no scan, by script
         self._source_paths=[]
         self._crawlers=[]
         self.job=None
@@ -328,6 +348,7 @@ class MainWindow(QMainWindow):
         self._staleness_timer.setInterval(350)
         self._staleness_timer.timeout.connect(self._indicate_staleness)
         self.module_panel.changed.connect(self._staleness_timer.start)
+        self.module_panel.changed.connect(self._own_input_changed)
         self.module_panel.masksChanged.connect(self._on_masks_changed)
         self.module_panel.gifExportRequested.connect(self._export_overlay_gif)
         self.module_panel.gifEstimateRequested.connect(self._estimate_overlay_gif)
@@ -3277,7 +3298,7 @@ class MainWindow(QMainWindow):
 
     def _update_results_hint(self,module=None):
         module=module or self.modules.get(self._active_module_id())
-        if module is None or self.scan is None:
+        if module is None or (self.scan is None and (module.needs_scan or self._work_folder_unknown())):
             self.module_panel.set_results_folder('')
             return
         folder=self._script_results_folder(module)
@@ -3286,6 +3307,10 @@ class MainWindow(QMainWindow):
         except ValueError:
             shown=folder
         self.module_panel.set_results_folder(f'Results go to {shown}')
+
+    def _work_folder_unknown(self):
+        slot=self.projects.current() if hasattr(self,'projects') else None
+        return self.scan is None and not getattr(slot,'folder',None) and self._own_input_folder() is None
 
     def open_script_results(self):
         """Open this script's results folder (or Script results, or the work folder, whichever exists first)."""
@@ -3305,9 +3330,43 @@ class MainWindow(QMainWindow):
         from ..core.script_output import work_folder
         slot=self.projects.current() if hasattr(self,'projects') else None
         folder=getattr(slot,'folder',None) if slot is not None else None
+        if not folder:                    # v0.0.43: a script that reads its own files works where they are
+            folder=self._own_input_folder()
         if self.scan is not None:
             return work_folder(self.scan.path,folder)
         return Path(folder) if folder else Path(getattr(self,'last_export_dir',None) or Path.home())
+
+    def _own_input_folder(self):
+        """The folder chosen in the options of the active script when it needs no scan (else ``None``)."""
+        mod=self.modules.get(self._active_module_id())
+        if mod is None or mod.needs_scan or self.module_panel.module is not mod:
+            return None
+        values=self.module_panel.values()
+        chosen=[str(values.get(k) or '').strip() for kind in ('file','folder')
+                for k,d in mod.parameters.items() if d['type']==kind]
+        for text in filter(None,chosen):
+            path=Path(text).expanduser()
+            if path.is_dir():return path
+            if path.is_file():return path.parent
+        return None
+
+    def _own_input_changed(self):
+        """Options of a script that needs no scan: kept while other scans and tools are opened, and the line that
+        says where the results go follows the chosen folder."""
+        mod=self.module_panel.module
+        if mod is None or getattr(mod,'needs_scan',True):return
+        self._own_input_values[mod.id]=self.module_panel.values()
+        self._update_results_hint(mod)
+
+    def _restore_own_input(self,mod):
+        """The options last used with this script (this session, else the last run)."""
+        values=self._own_input_values.get(mod.id)
+        if values is None:
+            try:values=json.loads(str(self.settings.value('own_input_'+mod.id,'') or '{}'))
+            except ValueError:values={}
+        if isinstance(values,dict) and values:
+            try:self.module_panel.restore_values(values)
+            except (TypeError,ValueError) as exc:self._log(f'Last options of {mod.name} not restored: {exc}')
 
     def _results_root(self):
         from ..core.script_output import results_root
@@ -4975,6 +5034,9 @@ class MainWindow(QMainWindow):
         # bottom, hiding the molecule SVG file chooser at the top.
         self.module_tools_scroll.verticalScrollBar().setValue(0)
         self._refresh_saved_runs(restore_settings=True)
+        if module is not None and not module.needs_scan:
+            self._restore_own_input(module)
+            self._update_results_hint(module)
         pending=self._pending_tool_restore           # v0.0.20: tool settings saved with the project
         if pending and pending[0]==module_id and self.scan is not None:
             self._pending_tool_restore=None
@@ -5085,7 +5147,8 @@ class MainWindow(QMainWindow):
             self.channel_scroll.horizontalScrollBar().maximum()))
 
     def _refresh_saved_runs(self,restore_settings=False):
-        if self.scan is None or self.module_panel.module is None:
+        if self.scan is None or self.module_panel.module is None or not getattr(self.module_panel.module,'needs_scan',True):
+            self._displayed_run_id=None
             self.module_panel.show_runs([])
             return
         previous=self._displayed_run_id
@@ -5215,14 +5278,14 @@ class MainWindow(QMainWindow):
         return dialog
 
     def run_module(self):
-        if self.scan is None or self.processed is None:
+        item=self.browser.tools.currentItem()
+        mod=self.modules.get(item.data(Qt.ItemDataRole.UserRole)) if item is not None else None
+        if (self.scan is None or self.processed is None) and (mod is None or mod.needs_scan):
             self._log('Select a scan first',important=True)
             return
-        item=self.browser.tools.currentItem()
         if item is None:
             self._log('Select an analysis module from Tools',important=True)
             return
-        mod=self.modules.get(item.data(Qt.ItemDataRole.UserRole))
         if mod is None or mod.status not in ('operational','experimental') or mod.missing_dependencies():
             self._log('Selected module is unavailable; see Tool settings',important=True)
             return
@@ -5241,6 +5304,15 @@ class MainWindow(QMainWindow):
             params=validate_params(mod,self.module_panel.values())
         except (TypeError,ValueError) as exc:
             self._log(f'Module parameter error: {exc}',important=True)
+            return
+        if not mod.needs_scan:                # v0.0.43: the script reads its own files
+            self._own_input_values[mod.id]=dict(params)
+            self.settings.setValue('own_input_'+mod.id,json.dumps(params))
+            run_dir=self._begin_run(mod,True)
+            task=Task(self._job_token,make_scanless_snapshot,run_dir,params,self._source_paths,
+                      self._plot_profile_for_run(),self._run_formats,self._results_root(),mod.id,mod.short_name,
+                      {m.id:m.short_name for m in self.modules.values() if m.short_name})
+            self._start_task(task,self._snapshot_prepared,self._snapshot_failed)
             return
         key=self._selection_key()
         # Multi-scan runs cannot be identified by the active file hash alone.
@@ -5270,6 +5342,19 @@ class MainWindow(QMainWindow):
                         return
         except (OSError,ValueError,TypeError) as exc:
             self._log(f'Cache lookup skipped: {exc}')
+        run_dir=self._begin_run(mod,multi_scan)
+        token=self._job_token
+        task=Task(token,make_snapshot,run_dir,self.scan,key[1],key[2],self.processed,
+                  params,self._source_paths,self.viewer.roi or (self.viewer.extra_rois[-1] if self.viewer.extra_rois else None),self.pipelines.get(key,[]),
+                  list(self.viewer.extra_rois),{**self._plot_profile_for_run(),'viewer_config':self.viewer_config_for_run()},
+                  self._run_formats,mod.snapshot_channels,
+                  tuple(params[k] for k in mod.snapshot_parameter_channels if params.get(k)),
+                  self._results_root(),mod.id,mod.short_name,
+                  {m.id:m.short_name for m in self.modules.values() if m.short_name})
+        self._start_task(task,self._snapshot_prepared,self._snapshot_failed)
+
+    def _begin_run(self,mod,multi_scan):
+        """State shared by every kind of run; returns the folder it works in."""
         # v0.0.35: the run works in SPM Studio's own data folder; its results are published afterwards, flat, in
         # <work folder>/Script results/<script>/ (core/script_output.py)
         run_dir=staging_run_path(mod.id,time.strftime('%Y%m%d_%H%M%S'),uuid.uuid4().hex[:6])
@@ -5277,7 +5362,6 @@ class MainWindow(QMainWindow):
         self._run_work_folder=self._work_folder()
         self._run_formats=list(self._plot_formats_for_run())
         self._job_token+=1
-        token=self._job_token
         self._run_module=mod
         self._cancel_requested=False
         self._run_files=[]
@@ -5288,14 +5372,7 @@ class MainWindow(QMainWindow):
         if self._logs_open_on_run():          # v0.0.18: off by default (Settings › General)
             self.log_dock.show()
             self.logs.tabs.setCurrentIndex(0)
-        task=Task(token,make_snapshot,run_dir,self.scan,key[1],key[2],self.processed,
-                  params,self._source_paths,self.viewer.roi or (self.viewer.extra_rois[-1] if self.viewer.extra_rois else None),self.pipelines.get(key,[]),
-                  list(self.viewer.extra_rois),{**self._plot_profile_for_run(),'viewer_config':self.viewer_config_for_run()},
-                  self._run_formats,mod.snapshot_channels,
-                  tuple(params[k] for k in mod.snapshot_parameter_channels if params.get(k)),
-                  self._results_root(),mod.id,mod.short_name,
-                  {m.id:m.short_name for m in self.modules.values() if m.short_name})
-        self._start_task(task,self._snapshot_prepared,self._snapshot_failed)
+        return run_dir
 
     def _snapshot_failed(self,token,error):
         if token!=self._job_token:return
@@ -5429,6 +5506,18 @@ class MainWindow(QMainWindow):
                     self._last_results_folder=done['folder']
         except Exception as exc:
             self._log('Results not published (they stay in the run folder): '+str(exc),important=True)
+        if ok and not self._run_module.needs_scan:      # v0.0.43: not a result of the open scan: shown directly
+            try:
+                from ..core.script_output import figures
+                shown=figures(self._run_files)
+                if shown:
+                    self._active_result_module_id=self._run_module.id
+                    self._ensure_result_preview().set_reports([str(f) for f in shown],self._run_module.name)
+            except Exception as exc:
+                self._log('Results not shown: '+str(exc),important=True)
+        if not self._run_module.needs_scan:
+            self.job=None
+            return
         try:
             source_hash=json.loads(self._run_context.read_text(encoding='utf8')).get('source_sha256')
             record=make_record(self._run_context,self._run_module,ok,self._run_files,source_sha=source_hash)

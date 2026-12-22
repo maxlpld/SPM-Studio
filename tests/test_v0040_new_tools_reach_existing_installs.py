@@ -30,7 +30,7 @@ def test_molecule_orientation_reaches_a_folder_made_by_an_earlier_release(tmp_pa
     for name in sorted(ORIGINAL | {'microscope_calibration'}):          # what 0.0.38 had installed
         shutil.copytree(ROOT / 'scripts' / name, scripts / name, ignore=factory_sync.IGNORE)
     (scripts / '.factory_modules_installed_v041').write_text('')
-    (scripts / '.factory_new_modules.json').write_text(json.dumps(['microscope_calibration']))
+    (scripts / '.factory_new_modules.json').write_text(json.dumps(['microscope_calibration', 'bias_z_spectroscopy']))
     (scripts / 'my_own_tool').mkdir()                                     # the user's own script stays
     (scripts / 'my_own_tool' / 'module.json').write_text('{}')
     monkeypatch.setattr(paths, 'scripts_dir', lambda: scripts)

@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version 0.0.42" src="https://img.shields.io/badge/version-0.0.42-57758B">
+  <img alt="Version 0.0.43" src="https://img.shields.io/badge/version-0.0.43-57758B">
   <img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-3776AB">
   <img alt="Linux, Windows, macOS" src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS-555555">
   <img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-2E7D32">
@@ -188,6 +188,7 @@ You can also run the same uninstaller from an extracted release archive. Details
 
 | Tool | What it does |
 |---|---|
+| Bias-Z spectroscopy | Bias sweeps at several heights (OC M1): parabola fits, contact potential, width, energy loss per cycle and the effect of the oscillation amplitude between runs. Reads its own run folders or ZIPs, no scan needed. |
 | Channel overlay | Superimposes several calibrated channels with live opacity and per-channel colour maps. |
 | CPD / Bias histogram | Scan panels with mask fitting: amplitude, fitted μ, σ, uncertainties and R² in the legend. |
 | Flake / island height | Several line ROIs across an island; left/right edge heights and stripe statistics. |

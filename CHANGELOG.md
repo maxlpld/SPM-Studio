@@ -7,6 +7,29 @@ so write it for users. Add new versions **at the top**.
 The internal builds that preceded the GitHub project (0.7.0 – 0.8.3) are documented in
 [`docs/DEVELOPMENT_HISTORY.md`](docs/DEVELOPMENT_HISTORY.md).
 
+## 0.0.43 — 2026-12-22
+
+### New script: Bias-Z spectroscopy
+
+The offline *Bias-Z* analysis page is now a script of SPM Studio, in **Tools › Spectroscopy**. Choose the folder of
+the runs (ZIPs or folders) and press Run: **no scan has to be open**.
+
+- **Fits**: a parabola on every sweep (OC M1 frequency shift), with contact potential, maximum shift, width and fit
+  error against height, and the residuals, in one figure.
+- **Dissipation**: the measured excitation and, once Q and the free oscillation are given, the energy per cycle.
+- **Amplitude study**: contact potential, maximum shift, width, curvature, excitation and dissipation against the
+  oscillation amplitude, at a height shared by the runs, all in one figure.
+- Every run of the folder is analysed at once, sorted by amplitude, with tables for all of them. The Logs say which
+  sweeps were not fitted and what is missing for the energy.
+- The figures have the look of the other scripts and open in the Figure editor.
+- Same calculations as the page (v4). One correction: its `fits.csv` had the columns `SSE_Hz2` and `residual_SD_Hz`
+  exchanged.
+
+### For script authors
+
+- `"needs_scan": false` in `module.json`: a script that reads its own files runs with no scan open, keeps its options,
+  and saves its results next to these files when no project is open.
+
 ## 0.0.42 — 2026-12-17
 
 ### A cleaner, more premium window
